@@ -3,6 +3,17 @@
 const BASE_PATH  = document.querySelector?.('meta[name="base-path"]')?.getAttribute('content') || '';
 // Prefix an app-absolute path ("/board/x") with BASE_PATH for links and navigation.
 const appUrl     = p => BASE_PATH + p;
+
+// editor.js is an ES module: it runs after the classic scripts (deferred), possibly after afterAuth has
+// started — with cached assets and a fast server afterAuth can reach the notes module (which creates its
+// editor at once) first. Startup code that needs editor.js globals (createMarkdownEditor …) awaits this;
+// resolved by editor.js, or after 10 s so a failed editor load never blocks the page.
+let _editorReadyResolve;
+const editorReady = new Promise(resolve => {
+  _editorReadyResolve = resolve;
+  setTimeout(resolve, 10_000);
+});
+globalThis._editorLoaded = () => _editorReadyResolve();
 // Current path relative to BASE_PATH ("/focus", "/board/x", "/").
 const APP_PATH   = (() => {
   const p = window.location.pathname;

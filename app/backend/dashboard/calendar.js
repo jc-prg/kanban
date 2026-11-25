@@ -306,6 +306,30 @@ function buildIcs(event, uid) {
 // ---- Parse ----
 
 /**
+ * Start for the occurrence iterator of a long-running simple series: the original DTSTART moved
+ * forward by whole periods (k × INTERVAL days / weeks — wall-clock time, weekday and phase kept)
+ * to just before `skipUntil` (unix s). The iterator then emits exactly the original occurrences
+ * from there on, without walking years of past ones. Only for FREQ=DAILY / WEEKLY (BYDAY allowed),
+ * no COUNT (counting needs the start), no RDATE, one RRULE; null = iterate from DTSTART.
+ */
+function _alignedIterStart(ev, ve, skipUntil) {
+  try {
+    const rules = ve.getAllProperties('rrule');
+    if (rules.length !== 1 || ve.getFirstProperty('rdate')) return null;
+    const rule = rules[0].getFirstValue();
+    if (!rule || rule.count || (rule.freq !== 'DAILY' && rule.freq !== 'WEEKLY')) return null;
+    const parts = Object.keys(rule.parts || {}).filter(k => (rule.parts[k] || []).length);
+    if (parts.some(k => !(k === 'BYDAY' && rule.freq === 'WEEKLY'))) return null;
+    const stepDays = (rule.interval || 1) * (rule.freq === 'WEEKLY' ? 7 : 1);
+    const k = Math.floor((skipUntil - ev.startDate.toUnixTime()) / (stepDays * 86_400)) - 1;
+    if (k <= 0) return null;
+    const t = ev.startDate.clone();
+    t.adjust(k * stepDays, 0, 0, 0);
+    return t;
+  } catch { return null; }
+}
+
+/**
  * Parse an ICS string and return an array of event objects.
  * When windowStart/windowEnd (Date objects) are provided, recurring events
  * (RRULE) are expanded into individual occurrences that overlap the window
@@ -361,11 +385,32 @@ function parseEvents(icsString, { windowStart, windowEnd } = {}) {
         // iterator() replaces the RRULE base date and shifts the day-of-week
         // pattern, producing wrong occurrence dates.
         // We skip occurrences whose end falls before the window instead.
-        const iter  = ev.iterator();
+        // Cheap skip: an occurrence that starts more than the series duration (+ 2 days for
+        // zone offsets) before the window and has no override can't reach into it, so the
+        // costly getOccurrenceDetails is only run near the window. Old daily / weekly series
+        // walked thousands of occurrences through it on every request.
+        const durSec    = ev.duration ? ev.duration.toSeconds() : 0;
+        const excTimes  = new Set(Object.values(ev.exceptions || {}).map(x => { try { return x.recurrenceId.toUnixTime(); } catch { return NaN; } }));
+        const canSkip   = !(ev.rangeExceptions && ev.rangeExceptions.length);
+        const skipUntil = wStart.toUnixTime() - Math.max(0, durSec) - 2 * 86_400;
+        // Overrides moved into (or past) the window from an earlier occurrence: start before them
+        let alignUntil = skipUntil;
+        for (const x of Object.values(ev.exceptions || {})) {
+          try {
+            const xEnd = (x.endDate || x.startDate).toUnixTime();
+            if (xEnd > wStart.toUnixTime()) alignUntil = Math.min(alignUntil, x.recurrenceId.toUnixTime() - 86_400);
+          } catch { /* ignore */ }
+        }
+        const iter  = ev.iterator(_alignedIterStart(ev, ve, alignUntil) || undefined);
         let   next;
-        let   count = 0;
-        while ((next = iter.next()) && count++ < 5000) {
+        let   count = 0, walked = 0;
+        while ((next = iter.next()) && count < 5000 && walked++ < 200_000) {
           if (next.compare(wEnd) >= 0) break;
+          if (canSkip) {
+            const t = next.toUnixTime();
+            if (t < skipUntil && !excTimes.has(t)) continue;
+          }
+          count++;
           const details = ev.getOccurrenceDetails(next);
           const occEnd  = details.endDate || details.startDate;
           if (occEnd.compare(wStart) <= 0) continue; // ends before window — skip
@@ -654,6 +699,62 @@ function _buildReportBody(windowStart, windowEnd) {
 </C:comp-filter></C:comp-filter></C:filter></C:calendar-query>`;
 }
 
+/** REPORT body for one UID (single-event lookup without downloading the whole calendar). */
+function _buildUidReportBody(uid) {
+  const esc = String(uid).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  return `<?xml version="1.0" encoding="utf-8"?>\
+<C:calendar-query xmlns:D="DAV:" xmlns:C="urn:ietf:params:xml:ns:caldav">\
+<D:prop><D:getetag/><C:calendar-data/></D:prop>\
+<C:filter><C:comp-filter name="VCALENDAR"><C:comp-filter name="VEVENT">\
+<C:prop-filter name="UID"><C:text-match collation="i;octet">${esc}</C:text-match></C:prop-filter>\
+</C:comp-filter></C:comp-filter></C:filter></C:calendar-query>`;
+}
+
+// ---- Event cache ----
+
+/**
+ * Parsed REPORT results per account + collection + window, reused while the collection's
+ * change tag (CalendarServer `getctag`, else `DAV:sync-token` — Nextcloud, iCloud, Radicale,
+ * SOGo … report one) is unchanged: one tiny PROPFIND instead of the REPORT + ICS parsing +
+ * recurrence expansion. Within EVENT_CACHE_FRESH_MS of the last check it is reused without any
+ * request. Servers without a tag are never cached. Cleared per account on writes through the app.
+ */
+const _eventCache = new Map();   // key → { tag, at, checked, events }
+const EVENT_CACHE_MAX      = 40;
+const EVENT_CACHE_FRESH_MS = 60_000;        // answered without asking the server (CalDAV servers are often slow: ~1 s per request)
+const EVENT_CACHE_MAX_MS   = 30 * 60_000;   // safety net
+
+function clearCalendarEventCache(accountId) {
+  for (const k of _eventCache.keys()) if (accountId === undefined || k.startsWith(`${accountId}\n`)) _eventCache.delete(k);
+}
+
+const _CTAG_BODY = `<?xml version="1.0" encoding="utf-8"?>\
+<D:propfind xmlns:D="DAV:" xmlns:CS="http://calendarserver.org/ns/">\
+<D:prop><CS:getctag/><D:sync-token/></D:prop></D:propfind>`;
+
+/** The collection's change tag, or null when the server reports none (or the request fails). */
+async function _collectionTag(url, headers, signal) {
+  try {
+    const res = await fetch(url, {
+      method:  'PROPFIND',
+      headers: { ...headers, 'Content-Type': 'application/xml', 'Depth': '0' },
+      body:    _CTAG_BODY,
+      signal,
+    });
+    if (!res.ok) return null;
+    const xml = await responseText(res);
+    const m = /<(?:[\w-]+:)?getctag\b[^>]*>([^<]+)</i.exec(xml) || /<(?:[\w-]+:)?sync-token\b[^>]*>([^<]+)</i.exec(xml);
+    return m ? m[1].trim() : null;
+  } catch (err) {
+    if (err.name === 'AbortError') throw err;
+    return null;
+  }
+}
+
+function _cloneEvents(events) {
+  try { return structuredClone(events); } catch { return events.map(e => ({ ...e })); }
+}
+
 // ---- URL cache ----
 
 /**
@@ -669,7 +770,7 @@ function clearCalendarUrlCache(accountId) {
   else _urlCache.clear();
 }
 
-async function fetchRawEvents(account, timeoutMs = FETCH_TIMEOUT_MS, { lookaheadDays, rangeStart, rangeEnd } = {}) {
+async function fetchRawEvents(account, timeoutMs = FETCH_TIMEOUT_MS, { lookaheadDays, rangeStart, rangeEnd, uid } = {}) {
   const { type, url, user, password } = account;
   const headers = {};
   if (user && password) {
@@ -702,9 +803,29 @@ async function fetchRawEvents(account, timeoutMs = FETCH_TIMEOUT_MS, { lookahead
       const { url: calUrl } = await _resolveCalendarUrl(account, headers, controller.signal);
       const targetUrl = calUrl || _calendarUrlFallback(account);
 
-      const reportBody = parseOpts.windowStart
-        ? _buildReportBody(parseOpts.windowStart, parseOpts.windowEnd)
-        : _REPORT_BODY_ALL;
+      const reportBody = uid != null
+        ? _buildUidReportBody(uid)
+        : parseOpts.windowStart
+          ? _buildReportBody(parseOpts.windowStart, parseOpts.windowEnd)
+          : _REPORT_BODY_ALL;
+
+      // Unchanged collection → reuse the parsed result of the same window
+      const cacheKey = uid == null && account.id
+        ? `${account.id}\n${targetUrl}\n${parseOpts.windowStart?.toISOString() || ''}\n${parseOpts.windowEnd?.toISOString() || ''}`
+        : null;
+      const cached = cacheKey && _eventCache.get(cacheKey);
+      if (cached && Date.now() - cached.at < EVENT_CACHE_MAX_MS) {
+        if (Date.now() - cached.checked < EVENT_CACHE_FRESH_MS) return { events: _cloneEvents(cached.events), error: null };
+        const tag = await _collectionTag(targetUrl, headers, controller.signal);
+        if (tag && tag === cached.tag) {
+          cached.checked = Date.now();
+          return { events: _cloneEvents(cached.events), error: null };
+        }
+      }
+      // Tag and events in parallel (one round trip on slow servers). The tag is sent first; a change
+      // landing between the two at worst keeps a stale result until the next change or EVENT_CACHE_MAX_MS.
+      // Caught at once: a failed REPORT must not leave a rejected promise behind.
+      const tagPromise = cacheKey ? _collectionTag(targetUrl, headers, controller.signal).catch(() => null) : Promise.resolve(null);
 
       const res = await fetch(targetUrl, {
         method:  'REPORT',
@@ -725,6 +846,17 @@ async function fetchRawEvents(account, timeoutMs = FETCH_TIMEOUT_MS, { lookahead
             allEvents.push(ev);
           }
         } catch { /* skip malformed */ }
+      }
+
+      const tagBefore = await tagPromise;
+      if (cacheKey) {
+        if (tagBefore) {
+          _eventCache.delete(cacheKey);
+          _eventCache.set(cacheKey, { tag: tagBefore, at: Date.now(), checked: Date.now(), events: _cloneEvents(allEvents) });
+          while (_eventCache.size > EVENT_CACHE_MAX) _eventCache.delete(_eventCache.keys().next().value);
+        } else {
+          _eventCache.delete(cacheKey);
+        }
       }
     }
 
@@ -1152,6 +1284,7 @@ module.exports = {
   fetchCalendarAccount,
   testCalendarAccount,
   clearCalendarUrlCache,
+  clearCalendarEventCache,
   buildIcs,
   fetchRawIcs,
   patchMasterIcs,

@@ -8,12 +8,13 @@ const { getDashboardConfig, saveDashboardConfig, getMailAccount, getCalAccount, 
         getHiddenFolders, setHiddenFolders } = require('../global-db');
 const { getCouch, withHandler }                   = require('../db');
 const { DB_PREFIX, DOC_ID, NOTES_DOC_ID }         = require('../config');
-const { fetchCalendarAccount, fetchRawEvents, testCalendarAccount, clearCalendarUrlCache,
+const { sharedGet, sharedDbList } = require('../shared-reads');
+const { fetchCalendarAccount, fetchRawEvents, testCalendarAccount, clearCalendarUrlCache, clearCalendarEventCache,
         buildIcs, fetchRawIcs, patchMasterIcs, buildOccurrenceOverrideIcs, buildDeleteOccurrenceIcs,
         addCardRefIcs, resolveEventUrl, hrefToUrl, parseEvents } = require('../dashboard/calendar');
 const { decodeText } = require('../charset');
 const { validateCalendarEvent, validateCalendarCardLink, validateMailCardLink, validateMailSend, validateMailDraft, validMailFolderPath, schemaError } = require('../schemas');
-const { fetchMailAccount, fetchMailMessage, fetchMessageId, findMailByMessageId, fetchMailSource, fetchMailAttachment, fetchMailAttachments, fetchFolderMessages, fetchFolderSize, fetchMailboxSize, fetchThread, MAIL_SORTS, testMailAccount,
+const { fetchMailAccount, invalidateMailSummary, closeMailPool, fetchMailMessage, fetchMessageId, findMailByMessageId, fetchMailSource, fetchMailAttachment, fetchMailAttachments, fetchFolderMessages, fetchFolderSize, fetchMailboxSize, fetchThread, MAIL_SORTS, testMailAccount,
         listMailFolders, createMailFolder, deleteMailFolder, renameMailFolder, emptyMailFolder,
         markMailMessage, flagMailMessage, MAIL_FLAG_COLORS, markFolderRead, findDuplicateMessages, moveMailMessage, deleteMailMessage, sendMail, saveDraft, deleteDraft, findDrafts } = require('../dashboard/mail');
 
@@ -99,6 +100,19 @@ function _flattenPages(items) {
   return pages;
 }
 
+/**
+ * Reject after `ms` so one hanging account doesn't hold up an aggregate response
+ * (the others are answered; that account shows the error).
+ */
+const ACCOUNT_TIMEOUT_MS = 20_000;
+function _withTimeout(promise, ms = ACCOUNT_TIMEOUT_MS) {
+  let timer;
+  const timeout = new Promise((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`No answer within ${Math.round(ms / 1000)} s`)), ms);
+  });
+  return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
+}
+
 function _cardLastEdited(card) {
   let best = card.created || '';
   if (card.doneAt && card.doneAt > best) best = card.doneAt;
@@ -126,12 +140,11 @@ router.get('/dashboard/config', withHandler(async (req, res) => {
 router.get('/dashboard/recent', withHandler(async (req, res) => {
   const limit = Math.min(50, Math.max(1, parseInt(req.query.limit, 10) || 10));
   const couch = getCouch();
-  const allDbs = await couch.db.list();
+  const allDbs = await sharedDbList(couch);
   const boardNames = allDbs.filter(n => n.startsWith(DB_PREFIX)).map(n => n.slice(DB_PREFIX.length));
   const items = [];
   await Promise.allSettled(boardNames.map(async board => {
-    const db = couch.use(DB_PREFIX + board);
-    const [boardRes, notesRes] = await Promise.allSettled([db.get(DOC_ID), db.get(NOTES_DOC_ID)]);
+    const [boardRes, notesRes] = await Promise.allSettled([sharedGet(couch, DB_PREFIX + board, DOC_ID), sharedGet(couch, DB_PREFIX + board, NOTES_DOC_ID)]);
     if (boardRes.status === 'fulfilled') {
       const doc = boardRes.value;
       if (!doc.settings?.archived) {
@@ -170,6 +183,9 @@ router.put('/dashboard/config', writeRateLimit, withHandler(async (req, res) => 
 
   await saveDashboardConfig(merged);
   clearCalendarUrlCache();
+  clearCalendarEventCache();
+  invalidateMailSummary();
+  closeMailPool();
   res.json({ ok: true });
 }));
 
@@ -189,6 +205,13 @@ router.post('/dashboard/mail/:accountId/recent-folders', writeRateLimit, withHan
 }));
 
 // ---- Mail routes ----
+
+// Any change made through the app (flags, moves, deletes, sends, folder actions) drops the
+// account's cached overview, so Needs attention never shows a state the user just changed.
+router.use('/dashboard/mail/:accountId', (req, res, next) => {
+  if (req.method !== 'GET' && req.method !== 'HEAD') invalidateMailSummary(req.params.accountId);
+  next();
+});
 
 /** Optional ?folder= query param; undefined when absent, null when invalid. */
 function _folderParam(req) {
@@ -238,7 +261,8 @@ router.get('/dashboard/mail', withHandler(async (req, res) => {
   const config   = await getDashboardConfig();
   const accounts = config.mailAccounts || [];
 
-  const settled = await Promise.allSettled(accounts.map(acc => fetchMailAccount(acc, { withFlagged: true })));
+  const fresh    = req.query.fresh === '1';   // manual refresh: skip the overview cache
+  const settled = await Promise.allSettled(accounts.map(acc => _withTimeout(fetchMailAccount(acc, { withFlagged: true, fresh }))));
 
   const result = accounts.map((acc, i) => {
     const r = settled[i];
@@ -778,13 +802,20 @@ router.delete('/dashboard/mail/:accountId/message/:uid', writeRateLimit, withHan
 
 // ---- Calendar routes ----
 
+// Writes through the app drop the account's cached events (the change tag would catch them too,
+// but not on servers that update it lazily)
+router.use('/dashboard/calendar/:accountId', (req, res, next) => {
+  if (req.method !== 'GET' && req.method !== 'HEAD') clearCalendarEventCache(req.params.accountId);
+  next();
+});
+
 // GET /api/dashboard/calendar — fetch all configured calendar accounts (aggregated)
 router.get('/dashboard/calendar', withHandler(async (req, res) => {
   const config   = await getDashboardConfig();
   const accounts = config.calendarAccounts || [];
 
   const settled = await Promise.allSettled(
-    accounts.map(acc => fetchCalendarAccount(acc))
+    accounts.map(acc => _withTimeout(fetchCalendarAccount(acc)))
   );
 
   const result = accounts.map((acc, i) => {
@@ -837,10 +868,18 @@ router.get('/dashboard/calendar/:accountId/event/:uid', withHandler(async (req, 
   const account = await getCalAccount(req.params.accountId);
   if (!account) return res.status(404).json({ error: 'Account not found' });
 
-  const { events, error } = await fetchRawEvents(account).catch(err => ({ events: [], error: err.message }));
-  if (error) return res.status(502).json({ error });
-
-  const event = events.find(e => e.uid === req.params.uid);
+  const uid = req.params.uid;
+  // CalDAV: ask for this UID only; whole calendar only for iCal URLs or servers that ignore the filter
+  let event = null;
+  if ((account.type || 'caldav') !== 'ical-url') {
+    const r = await fetchRawEvents(account, undefined, { uid }).catch(() => null);
+    event = r?.events.find(e => e.uid === uid) || null;
+  }
+  if (!event) {
+    const { events, error } = await fetchRawEvents(account).catch(err => ({ events: [], error: err.message }));
+    if (error) return res.status(502).json({ error });
+    event = events.find(e => e.uid === uid);
+  }
   if (!event) return res.status(404).json({ error: 'Event not found' });
   res.json(event);
 }));

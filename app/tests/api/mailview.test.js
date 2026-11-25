@@ -72,11 +72,20 @@ class MockImapFlow {
   async list(opts) { imap.calls.push(['list', opts]); return imap.folders }
   async search(query, opts) {
     imap.calls.push(['search', query, opts])
+    if (query?.all) return _lockedMsgs().map(m => m.uid)
     return imap.searchByFolder ? (imap.searchByFolder[imap.locked] || []) : imap.search
   }
   async * fetch(range, query, opts) {
     imap.calls.push(['fetch', range, opts])
     if (opts?.uid) {
+      const open = /^(\d+):\*$/.exec(String(range))
+      if (open) {
+        // IMAP: "n:*" also returns the highest-UID message when n is above it
+        const msgs = _lockedMsgs(), from = Number(open[1])
+        const hits = msgs.filter(m => m.uid >= from)
+        for (const m of (hits.length ? hits : msgs.slice(-1))) yield m
+        return
+      }
       const uids = new Set(String(range).split(',').map(Number))
       for (const m of _lockedMsgs()) if (uids.has(m.uid)) yield m
     } else {
@@ -773,10 +782,18 @@ test('MVA-35 GET messages — date order cached per folder while UIDVALIDITY / U
   await request(app).get(`${API}/messages?folder=Cache`).set(AUTH)
   await request(app).get(`${API}/messages?folder=Cache&page=0`).set(AUTH)
   expect(calls('fetch').filter(c => c[1] === '1:*')).toHaveLength(1)
-  imap.messages.push(_msg(3)); imap.uidNext = 4                       // new mail → rescan
+  imap.messages.push(_msg(3)); imap.uidNext = 4                       // new mail → only the new UIDs fetched
   const res = await request(app).get(`${API}/messages?folder=Cache`).set(AUTH)
-  expect(calls('fetch').filter(c => c[1] === '1:*')).toHaveLength(2)
+  expect(calls('fetch').filter(c => c[1] === '1:*')).toHaveLength(1)
+  expect(calls('fetch').filter(c => c[1] === '3:*' && c[2]?.uid)).toHaveLength(1)
   expect(res.body.messages.map(m => m.id)).toEqual(['3', '2', '1'])
+  imap.messages = imap.messages.filter(m => m.uid !== 2)              // removed elsewhere → UID list checked, no rescan
+  const after = await request(app).get(`${API}/messages?folder=Cache`).set(AUTH)
+  expect(after.body.messages.map(m => m.id)).toEqual(['3', '1'])
+  expect(calls('fetch').filter(c => c[1] === '1:*')).toHaveLength(1)
+  imap.uidValidity = 8                                                // UIDVALIDITY changed → full rescan
+  await request(app).get(`${API}/messages?folder=Cache`).set(AUTH)
+  expect(calls('fetch').filter(c => c[1] === '1:*')).toHaveLength(2)
 })
 
 test('MVA-36 hidden folders — GET / PUT per account (settings), deduplicated, validated', async () => {
@@ -1122,7 +1139,9 @@ test('MVA-48 threads — unchanged folders are not scanned again (LIST-STATUS si
   imap.calls = []
   const fresh = await request(app).get(`${API}/messages?folder=INBOX&threads=1`).set(AUTH)
   expect(fresh.body.threads[0].messages.map(x => `${x.folder}/${x.id}`)).toEqual(['INBOX/1', 'Sent/5', 'INBOX/2', 'Archive/9', 'Sent/6'])
-  expect(calls('fetch').filter(c => c[1] === '1:*')).toHaveLength(1)
+  // Only the new message is fetched (incremental index), not the whole folder
+  expect(calls('fetch').filter(c => c[1] === '1:*')).toHaveLength(0)
+  expect(calls('fetch').some(c => c[1] === '6' && c[2]?.uid)).toBe(true)
 })
 
 // ---------------------------------------------------------------------------

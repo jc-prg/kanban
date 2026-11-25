@@ -32,7 +32,8 @@ const mockCouch = {
   },
   use: (fullName) => ({
     _name:  fullName,
-    get:    async () => ({ _id: 'board', _rev: '1-abc', columns: [] }),
+    // Aggregate routes read the board doc directly (shared-reads.js) — same fixtures as loadBoardData
+    get:    async () => ({ _id: 'board', _rev: '1-abc', ...(boardDataCtx.byName.get(fullName) || { columns: [] }) }),
     insert: async () => ({ ok: true, rev: '2-abc' }),
   }),
 }

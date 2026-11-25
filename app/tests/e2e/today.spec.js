@@ -66,7 +66,7 @@ async function mockApis(page, state) {
   } }));
   await page.route('**/api/dashboard/config', r => r.fulfill({ json: { calendarAccounts: [{ id: 'ca-e2e', label: 'Work', type: 'caldav', color: '#7c6af7' }], mailAccounts: [], cardSources: [], autoRefreshMs: 0 } }));
   await page.route('**/api/dashboard/mail-recent-folders', r => r.fulfill({ json: {} }));
-  await page.route('**/api/dashboard/mail', r => r.fulfill({ json: [] }));
+  await page.route(/\/api\/dashboard\/mail(\?.*)?$/, r => r.fulfill({ json: [] }));
   await page.route('**/api/dashboard/calendar/ca-e2e?**', r => r.fulfill({ json: { type: 'caldav', events: [
     { uid: 'ev1', title: 'Planning meeting', start: at(9), end: at(10) },
   ] } }));
@@ -263,7 +263,7 @@ test.describe('Today page', () => {
     await page.clock.install();
     await mockApis(page, state);
     let mailLoads = 0, cardLoads = 0;
-    await page.route('**/api/dashboard/mail', r => { mailLoads++; r.fulfill({ json: [] }); });
+    await page.route(/\/api\/dashboard\/mail(\?.*)?$/, r => { mailLoads++; r.fulfill({ json: [] }); });
     await page.route('**/api/today/widgets/cards?**', r => { cardLoads++; r.fulfill({ json: {
       date: TODAY, overdue: [], dueToday: [], startsToday: [], dueTomorrow: [], dueWeek: [], startsWeek: [], unread: [], todo: [],
       counts: { overdue: 0, dueToday: 0, startsToday: 0, dueTomorrow: 0, dueWeek: 0, startsWeek: 0, unread: 0, todo: 0 },
@@ -343,7 +343,8 @@ test.describe('Today page', () => {
     // In-app link to Today (same-origin referrer) and a reload: Today stays
     await page.evaluate(() => { location.href = '/today'; });
     await expect(page).toHaveURL(/\/today$/);
-    expect(await page.evaluate(() => window._lastViewDebug.reason)).toBe('opened from inside the app');
+    // The URL can match before the new document's head scripts ran (cached assets): wait for lastview.js
+    expect(await (await page.waitForFunction(() => window._lastViewDebug?.reason)).jsonValue()).toBe('opened from inside the app');
     await page.reload();   // (pagehide stores /today first — the reload rule itself: unit LV-2)
     await expect(page).toHaveURL(/\/today$/);
   });
@@ -405,7 +406,7 @@ test.describe('Today page', () => {
     const ops = [];   // [method, path, folder query, body folder]
     let moveUids = null, listLoads = 0;
     await page.route('**/api/dashboard/config', r => r.fulfill({ json: { calendarAccounts: [], mailAccounts: [{ id: 'ma-u', label: 'Work', color: '#0a0' }] } }));
-    await page.route('**/api/dashboard/mail', r => r.fulfill({ json: [] }));
+    await page.route(/\/api\/dashboard\/mail(\?.*)?$/, r => r.fulfill({ json: [] }));
     await page.route('**/api/dashboard/mail/ma-u/**', r => {
       const u = new URL(r.request().url());
       const p = u.pathname.replace('/api/dashboard/mail/ma-u', '');
@@ -478,7 +479,7 @@ test.describe('Today page', () => {
       date: new Date(Date.UTC(2026, 0, i)).toISOString(), size: 500, unread: false, flagged: false, flagColor: null }));
     const dels = [];
     await page.route('**/api/dashboard/config', r => r.fulfill({ json: { calendarAccounts: [], mailAccounts: [{ id: 'ma-k', label: 'Work', color: '#0a0' }] } }));
-    await page.route('**/api/dashboard/mail', r => r.fulfill({ json: [] }));
+    await page.route(/\/api\/dashboard\/mail(\?.*)?$/, r => r.fulfill({ json: [] }));
     await page.route('**/api/dashboard/mail/ma-k/**', r => {
       const p = new URL(r.request().url()).pathname.replace('/api/dashboard/mail/ma-k', '');
       if (p === '/folders') return r.fulfill({ json: { folders: [{ path: 'INBOX', name: 'INBOX', delimiter: '/', parent: '', specialUse: '\\Inbox', messages: 4, unseen: 0 }] } });
@@ -517,7 +518,7 @@ test.describe('Today page', () => {
     };
     await page.route('**/api/dashboard/config', r => r.fulfill({ json: { calendarAccounts: [], mailAccounts: [
       { id: 'ma-a', label: 'A', color: '#0a0' }, { id: 'ma-b', label: 'B', color: '#00a', sentFolder: 'Outbox' }] } }));
-    await page.route('**/api/dashboard/mail', r => r.fulfill({ json: [] }));
+    await page.route(/\/api\/dashboard\/mail(\?.*)?$/, r => r.fulfill({ json: [] }));
     await page.route(/\/api\/dashboard\/mail\/ma-[ab]\//, r => {
       const u = new URL(r.request().url());
       const [, acc, p] = u.pathname.match(/\/mail\/(ma-[ab])(\/.*)$/);
@@ -666,7 +667,7 @@ test.describe('Today page', () => {
       { id: '12', subject: 'Second unread', from: 'b@example.org', date: at(7), unread: true },
     ];
     let mailGets = 0;
-    await page.route('**/api/dashboard/mail', r => { mailGets++; r.fulfill({ json: [{ accountId: 'ma-e2e', label: 'Mail', messages: mails.filter(m => m.unread && !m.gone) }] }); });
+    await page.route(/\/api\/dashboard\/mail(\?.*)?$/, r => { mailGets++; r.fulfill({ json: [{ accountId: 'ma-e2e', label: 'Mail', messages: mails.filter(m => m.unread && !m.gone) }] }); });
     await page.route('**/api/dashboard/mail/ma-e2e/message/*', r => {
       const id = r.request().url().split('/').pop().split('?')[0];
       const m = mails.find(x => x.id === id);
@@ -811,7 +812,7 @@ test.describe('Today page', () => {
   test('E-T-11 a note page in the Notes tile opens the note detail panel; Edit opens the note dialog on Today; Save writes that board\'s notes', async ({ page }) => {
     const state = { layouts: { lg: { columns: [{ width: 1 }], tiles: [{ id: 'notes', col: 0, order: 0, size: '1/1' }] } } };
     await mockApis(page, state);
-    await page.route('**/api/today/widgets/notes', r => r.fulfill({ json: {
+    await page.route(/\/api\/today\/widgets\/notes(\?.*)?$/, r => r.fulfill({ json: {
       total: 1, boards: [{ board: 'e2e-today', pages: 1, webdav: false, items: [{ type: 'page', id: 'n-abc1', title: 'Meeting notes' }] }],
     } }));
     await mockBoard(page, 'e2e-today', { ...BOARD_TODAY, notes: { schemaVersion: 2, items: [{ type: 'folder', id: 'f-1', title: 'Team', children: [
@@ -1046,7 +1047,7 @@ test.describe('Today page', () => {
     const state = { layouts: { lg: { columns: [{ width: 1 }], tiles: [{ id: 'notes', col: 0, order: 0, size: '1/1' }] } } };
     await mockApis(page, state);
     const page_ = (id, title) => ({ type: 'page', id, title });
-    await page.route('**/api/today/widgets/notes', r => r.fulfill({ json: { total: 3, boards: [
+    await page.route(/\/api\/today\/widgets\/notes(\?.*)?$/, r => r.fulfill({ json: { total: 3, boards: [
       { board: 'b-one', pages: 2, webdav: false, items: [
         { type: 'folder', id: 'f1', title: 'Projects', children: [{ type: 'folder', id: 'f2', title: 'Archive', children: [page_('n-1', 'Old plan')] }] },
         page_('n-2', 'Ideas'),
@@ -1307,7 +1308,7 @@ test.describe('Today page', () => {
   test('E-T-24 Edit from a full-screen detail panel opens the card / note dialog in full screen', async ({ page }) => {
     const state = { layouts: { lg: { columns: [{ width: 1 }], tiles: [{ id: 'notes', col: 0, order: 0, size: '1/1' }] } } };
     await mockApis(page, state);
-    await page.route('**/api/today/widgets/notes', r => r.fulfill({ json: {
+    await page.route(/\/api\/today\/widgets\/notes(\?.*)?$/, r => r.fulfill({ json: {
       total: 1, boards: [{ board: 'e2e-today', pages: 1, webdav: false, items: [{ type: 'page', id: 'n-abc1', title: 'Meeting notes' }] }],
     } }));
     await mockBoard(page, 'e2e-today', { ...BOARD_TODAY, notes: { schemaVersion: 2, items: [{ type: 'page', id: 'n-abc1', title: 'Meeting notes', description: 'hi' }] } }, state);
@@ -1525,7 +1526,7 @@ test.describe('Today page', () => {
       date: '2026-11-01T10:00:00.000Z', size: 500, unread: false, flagged: false, flagColor: null, ...extra });
     const flagged = [msg('2', 'Old contract', { flagged: true, flagColor: 'green', date: '2025-03-01T10:00:00.000Z' })];
     await page.route('**/api/dashboard/config', r => r.fulfill({ json: { calendarAccounts: [], mailAccounts: [{ id: 'ma-f', label: 'Work', color: '#0a0' }] } }));
-    await page.route('**/api/dashboard/mail', r => r.fulfill({ json: [{ accountId: 'ma-f', label: 'Work', folder: 'INBOX',
+    await page.route(/\/api\/dashboard\/mail(\?.*)?$/, r => r.fulfill({ json: [{ accountId: 'ma-f', label: 'Work', folder: 'INBOX',
       messages: [], flagged: flagged.filter(m => m.flagColor), flaggedTotal: flagged.filter(m => m.flagColor).length, error: null }] }));
     await page.route('**/api/dashboard/mail/ma-f/**', r => {
       const url = new URL(r.request().url());
@@ -1589,7 +1590,7 @@ test.describe('Today page', () => {
     const msg = { id: '7', subject: 'Project kickoff', messageId: '<7@ex.com>', from: 'Jane <jane@ex.com>', to: 'me@ex.com',
       date: '2026-11-01T10:00:00.000Z', size: 500, unread: true, flagged: false, flagColor: null };
     await page.route('**/api/dashboard/config', r => r.fulfill({ json: { calendarAccounts: [], mailAccounts: [{ id: 'ma-o', label: 'Work', color: '#0a0' }] } }));
-    await page.route('**/api/dashboard/mail', r => r.fulfill({ json: [{ accountId: 'ma-o', label: 'Work', folder: 'INBOX', messages: [msg], flagged: [], flaggedTotal: 0, error: null }] }));
+    await page.route(/\/api\/dashboard\/mail(\?.*)?$/, r => r.fulfill({ json: [{ accountId: 'ma-o', label: 'Work', folder: 'INBOX', messages: [msg], flagged: [], flaggedTotal: 0, error: null }] }));
     // 1×1 PNG served for the mail's image attachments (the dialog preview loads them from the mail)
     const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
     const attachmentLoads = [];
@@ -1629,7 +1630,7 @@ test.describe('Today page', () => {
     const msg = (id, subject, extra = {}) => ({ id, subject, messageId: `<${id}@ex.com>`, from: 'Jane <jane@ex.com>', to: 'me@ex.com',
       date: '2026-11-01T10:00:00.000Z', size: 500, unread: true, flagged: false, flagColor: null, ...extra });
     await page.route('**/api/dashboard/config', r => r.fulfill({ json: { calendarAccounts: [], mailAccounts: [{ id: 'ma-o', label: 'Work', color: '#0a0', webInterfaceUrl: 'https://webmail.example/', smtp: { host: 'smtp.example' } }] } }));
-    await page.route('**/api/dashboard/mail', r => r.fulfill({ json: [{ accountId: 'ma-o', label: 'Work', folder: 'Work/In', webInterfaceUrl: 'https://webmail.example/',
+    await page.route(/\/api\/dashboard\/mail(\?.*)?$/, r => r.fulfill({ json: [{ accountId: 'ma-o', label: 'Work', folder: 'Work/In', webInterfaceUrl: 'https://webmail.example/',
       messages: [msg('5', 'Budget question')], flagged: [], flaggedTotal: 0, error: null }] }));
     const requested = [];
     await page.route('**/api/dashboard/mail/ma-o/**', r => {
@@ -1689,7 +1690,7 @@ test.describe('Today page', () => {
     const msg = { id: '5', subject: 'Budget question', messageId: '<5@ex.com>', from: 'Jane <jane@ex.com>', to: 'me@ex.com',
       date: '2026-11-01T10:00:00.000Z', size: 500, unread: true, flagged: false, flagColor: null };
     await page.route('**/api/dashboard/config', r => r.fulfill({ json: { calendarAccounts: [], mailAccounts: [{ id: 'ma-o', label: 'Work', color: '#0a0', smtp: { host: 'smtp.example', fromAddress: 'me@ex.com' } }] } }));
-    await page.route('**/api/dashboard/mail', r => r.fulfill({ json: [{ accountId: 'ma-o', label: 'Work', folder: 'INBOX', messages: [msg], flagged: [], flaggedTotal: 0, error: null }] }));
+    await page.route(/\/api\/dashboard\/mail(\?.*)?$/, r => r.fulfill({ json: [{ accountId: 'ma-o', label: 'Work', folder: 'INBOX', messages: [msg], flagged: [], flaggedTotal: 0, error: null }] }));
     await page.route('**/api/dashboard/mail/ma-o/**', r => {
       const p = new URL(r.request().url()).pathname.replace('/api/dashboard/mail/ma-o', '');
       if (r.request().method() !== 'GET') return r.fulfill({ json: { ok: true } });
@@ -1761,7 +1762,7 @@ test.describe('Today page', () => {
     await mockApis(page, state);
     let sent = null;
     await page.route('**/api/dashboard/config', r => r.fulfill({ json: { calendarAccounts: [], mailAccounts: [{ id: 'ma-o', label: 'Work', color: '#0a0', smtp: { host: 'smtp.example', fromAddress: 'me@ex.com' } }] } }));
-    await page.route('**/api/dashboard/mail', r => r.fulfill({ json: [{ accountId: 'ma-o', label: 'Work', folder: 'INBOX', messages: [], flagged: [], flaggedTotal: 0, error: null }] }));
+    await page.route(/\/api\/dashboard\/mail(\?.*)?$/, r => r.fulfill({ json: [{ accountId: 'ma-o', label: 'Work', folder: 'INBOX', messages: [], flagged: [], flaggedTotal: 0, error: null }] }));
     await page.route('**/api/dashboard/mail/ma-o/**', r => {
       const p = new URL(r.request().url()).pathname.replace('/api/dashboard/mail/ma-o', '');
       if (p === '/send') {
@@ -1825,7 +1826,7 @@ test.describe('Today page', () => {
     await mockApis(page, state);
     let sent = null;
     await page.route('**/api/dashboard/config', r => r.fulfill({ json: { calendarAccounts: [], mailAccounts: [{ id: 'ma-o', label: 'Work', color: '#0a0', smtp: { host: 'smtp.example', fromAddress: 'me@ex.com' } }] } }));
-    await page.route('**/api/dashboard/mail', r => r.fulfill({ json: [{ accountId: 'ma-o', label: 'Work', folder: 'INBOX', messages: [], flagged: [], flaggedTotal: 0, error: null }] }));
+    await page.route(/\/api\/dashboard\/mail(\?.*)?$/, r => r.fulfill({ json: [{ accountId: 'ma-o', label: 'Work', folder: 'INBOX', messages: [], flagged: [], flaggedTotal: 0, error: null }] }));
     await page.route('**/api/dashboard/mail/ma-o/**', r => {
       const p = new URL(r.request().url()).pathname.replace('/api/dashboard/mail/ma-o', '');
       if (p === '/send') {
@@ -1927,7 +1928,7 @@ test.describe('Today page', () => {
     const msgs = [1, 2, 3].map(i => ({ id: String(i), subject: `Mail ${i}`, messageId: `<${i}@ex.com>`, from: 'Jane <jane@ex.com>', to: 'me@ex.com',
       date: new Date(Date.UTC(2026, 0, i)).toISOString(), size: 500, unread: false, flagged: false, flagColor: null }));
     await page.route('**/api/dashboard/config', r => r.fulfill({ json: { calendarAccounts: [], mailAccounts: [{ id: 'ma-d', label: 'Work', color: '#0a0' }] } }));
-    await page.route('**/api/dashboard/mail', r => r.fulfill({ json: [] }));
+    await page.route(/\/api\/dashboard\/mail(\?.*)?$/, r => r.fulfill({ json: [] }));
     await page.route('**/api/dashboard/mail/ma-d/**', r => {
       const p = new URL(r.request().url()).pathname.replace('/api/dashboard/mail/ma-d', '');
       if (p === '/folders') return r.fulfill({ json: { folders: [{ path: 'INBOX', name: 'INBOX', delimiter: '/', parent: '', specialUse: '\\Inbox', messages: 3, unseen: 0 },
@@ -1984,7 +1985,7 @@ test.describe('Today page', () => {
     let draftList = [];   // what GET …/drafts answers
     const form = req => JSON.parse(req.postDataBuffer().toString('utf8').match(/name="payload"\r\n\r\n([\s\S]*?)\r\n--/)[1]);
     await page.route('**/api/dashboard/config', r => r.fulfill({ json: { calendarAccounts: [], mailAccounts: [{ id: 'ma-r', label: 'Work', color: '#0a0', smtp: { host: 'smtp.example', fromAddress: 'me@ex.com' } }] } }));
-    await page.route('**/api/dashboard/mail', r => r.fulfill({ json: [] }));
+    await page.route(/\/api\/dashboard\/mail(\?.*)?$/, r => r.fulfill({ json: [] }));
     await page.route('**/api/dashboard/mail/ma-r/**', r => {
       const req = r.request(), url = new URL(req.url());
       const p = url.pathname.replace('/api/dashboard/mail/ma-r', '');
@@ -2076,7 +2077,7 @@ test.describe('Today page', () => {
       unread: true, flagged: false, flagColor: null, hasAttachments: i % 10 === 0, duplicate: (i + 1) % 40 === 0 }));
     const lists = [], patches = [];
     await page.route('**/api/dashboard/config', r => r.fulfill({ json: { calendarAccounts: [], mailAccounts: [{ id: 'ma-l', label: 'Work', color: '#0a0' }] } }));
-    await page.route('**/api/dashboard/mail', r => r.fulfill({ json: [] }));
+    await page.route(/\/api\/dashboard\/mail(\?.*)?$/, r => r.fulfill({ json: [] }));
     await page.route('**/api/dashboard/mail/ma-l/**', r => {
       const url = new URL(r.request().url());
       const p = url.pathname.replace('/api/dashboard/mail/ma-l', '');
@@ -2348,7 +2349,7 @@ test.describe('Today page', () => {
     ];
     const lists = [], deletes = [], moves = [];
     await page.route('**/api/dashboard/config', r => r.fulfill({ json: { calendarAccounts: [], mailAccounts: [{ id: 'ma-t', label: 'Work', color: '#0a0', user: 'me@ex.com' }] } }));
-    await page.route('**/api/dashboard/mail', r => r.fulfill({ json: [] }));
+    await page.route(/\/api\/dashboard\/mail(\?.*)?$/, r => r.fulfill({ json: [] }));
     await page.route('**/api/dashboard/mail/ma-t/**', r => {
       const url = new URL(r.request().url());
       const p = url.pathname.replace('/api/dashboard/mail/ma-t', '');
@@ -2576,7 +2577,7 @@ test.describe('Today page', () => {
       date: '2026-11-01T10:00:00.000Z', size: 500, unread: true, flagged: false, flagColor: null };
     await page.route('**/api/dashboard/config', r => r.fulfill({ json: { calendarAccounts: [], mailAccounts: [{ id: 'ma-o', label: 'Work', color: '#0a0',
       ...(smtp ? { smtp: { host: 'smtp.example', fromAddress: 'me@ex.com' } } : {}) }] } }));
-    await page.route('**/api/dashboard/mail', r => r.fulfill({ json: [{ accountId: 'ma-o', label: 'Work', folder: 'INBOX', messages: [msg], flagged: [], flaggedTotal: 0, error: null }] }));
+    await page.route(/\/api\/dashboard\/mail(\?.*)?$/, r => r.fulfill({ json: [{ accountId: 'ma-o', label: 'Work', folder: 'INBOX', messages: [msg], flagged: [], flaggedTotal: 0, error: null }] }));
     await page.route('**/api/dashboard/mail/ma-o/**', r => {
       const p = new URL(r.request().url()).pathname.replace('/api/dashboard/mail/ma-o', '');
       if (r.request().method() !== 'GET') return r.fulfill({ json: { ok: true } });
@@ -2807,7 +2808,7 @@ test.describe('Today page', () => {
     await mockApis(page, state);
     const boards = Array.from({ length: 60 }, (_, i) => ({ board: `board-${i}`, pages: 1, webdav: false,
       items: [{ type: 'page', id: `n-p${i}`, title: `Page ${i}` }] }));
-    await page.route('**/api/today/widgets/notes', r => r.fulfill({ json: { boards, total: 60 } }));
+    await page.route(/\/api\/today\/widgets\/notes(\?.*)?$/, r => r.fulfill({ json: { boards, total: 60 } }));
     await page.setViewportSize({ width: 1280, height: 640 });
     await page.goto('/today');
     const col  = page.locator('.today-col').nth(1);
@@ -3567,7 +3568,7 @@ test.describe('Today page — phone', () => {
   test('E-T-20 note detail on a phone: table and attachments are not fixed, the whole panel scrolls', async ({ page }) => {
     const state = { layouts: { sm: { columns: [{ width: 1 }], tiles: [{ id: 'notes', col: 0, order: 0, size: 'container' }] } } };
     await mockApis(page, state);
-    await page.route('**/api/today/widgets/notes', r => r.fulfill({ json: {
+    await page.route(/\/api\/today\/widgets\/notes(\?.*)?$/, r => r.fulfill({ json: {
       total: 1, boards: [{ board: 'e2e-today', pages: 1, webdav: false, items: [{ type: 'page', id: 'n-abc1', title: 'Meeting notes' }] }],
     } }));
     await mockBoard(page, 'e2e-today', { ...BOARD_TODAY, notes: { schemaVersion: 2, items: [{ type: 'page', id: 'n-abc1', title: 'Meeting notes',
@@ -3598,7 +3599,7 @@ test.describe('Today page — phone', () => {
       { id: '12', subject: 'Second unread', from: 'b@example.org', date: at(7), unread: true },
     ];
     const mailCalls = [];
-    await page.route('**/api/dashboard/mail', r => r.fulfill({ json: [{ accountId: 'ma-e2e', label: 'Mail', messages: mails.filter(m => m.unread && !m.gone) }] }));
+    await page.route(/\/api\/dashboard\/mail(\?.*)?$/, r => r.fulfill({ json: [{ accountId: 'ma-e2e', label: 'Mail', messages: mails.filter(m => m.unread && !m.gone) }] }));
     await page.route('**/api/dashboard/mail/ma-e2e/folders', r => r.fulfill({ json: { folders: [
       { path: 'INBOX', name: 'INBOX', delimiter: '/' }, { path: 'Archive', name: 'Archive', delimiter: '/' },
     ] } }));

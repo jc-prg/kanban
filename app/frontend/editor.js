@@ -933,6 +933,7 @@ window.isEditorActive       = isEditorActive;
 window.appendToEditor       = appendToEditor;
 window.addAttachmentLink    = addAttachmentLink;
 window.scrollEditorToTop    = scrollEditorToTop;
+window._editorLoaded?.();   // startup code waiting for these globals (state.js: editorReady) may go on
 window.closeModalFind       = editorId => {
   const st = _findState.get(editorId);
   if (st) _closeFindBar(st);

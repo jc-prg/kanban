@@ -889,3 +889,75 @@ test('DB-53 calendar feeds in a legacy charset: Content-Type charset honoured, i
   const res = await request(app).get('/api/dashboard/calendar/ca-ical').set(AUTH)
   expect(res.body.events[0].title).toBe('Dank für Ihr Interesse')
 })
+
+// ---- Recurrence: aligned iterator start for long-running series (performance) ----
+
+test('DB-54 parseEvents — old DAILY / WEEKLY series: same occurrences as a full walk, override and EXDATE kept', () => {
+  const { parseEvents } = require('../../backend/dashboard/calendar')
+  const ics = (dtstart, rrule, extra = '') => `BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VEVENT\r\nUID:s@x\r\n` +
+    `DTSTART;TZID=Europe/Berlin:${dtstart}\r\nDTEND;TZID=Europe/Berlin:${dtstart.slice(0, 9)}235900\r\n` +
+    `RRULE:${rrule}\r\nSUMMARY:S\r\n${extra}END:VEVENT\r\nEND:VCALENDAR\r\n`
+  const win = (a, b) => ({ windowStart: new Date(a), windowEnd: new Date(b) })
+  const starts = evs => evs.map(e => e.start).sort()
+
+  // Daily from 2008 — more than 5000 occurrences before the window (used to vanish)
+  const daily = parseEvents(ics('20080101T090000', 'FREQ=DAILY'), win('2026-03-27T00:00:00Z', '2026-04-01T00:00:00Z'))
+  expect(daily).toHaveLength(5)
+  expect(daily.map(e => e.start)).toContain('2026-03-28T08:00:00.000Z')   // CET
+  expect(daily.map(e => e.start)).toContain('2026-03-30T07:00:00.000Z')   // CEST after the DST switch
+
+  // Bi-weekly TU / TH: the aligned walk must keep the phase — compare with a window close to DTSTART
+  const rule = 'FREQ=WEEKLY;INTERVAL=2;BYDAY=TU,TH'
+  const near = parseEvents(ics('20251104T100000', rule), win('2026-10-01T00:00:00Z', '2026-12-01T00:00:00Z'))
+  const far  = parseEvents(ics('20101109T100000', rule), win('2026-10-01T00:00:00Z', '2026-12-01T00:00:00Z'))
+  expect(starts(far)).toEqual(starts(near))
+  expect(near.length).toBeGreaterThan(6)
+
+  // Override moved into the window from before it + EXDATE inside it
+  const extra = 'EXDATE;TZID=Europe/Berlin:20261126T090000\r\n'
+  const withExc = ics('20080101T090000', 'FREQ=DAILY', extra).replace('END:VCALENDAR',
+    'BEGIN:VEVENT\r\nUID:s@x\r\nRECURRENCE-ID;TZID=Europe/Berlin:20261101T090000\r\n' +
+    'DTSTART;TZID=Europe/Berlin:20261125T140000\r\nDTEND;TZID=Europe/Berlin:20261125T150000\r\nSUMMARY:Moved\r\nEND:VEVENT\r\nEND:VCALENDAR')
+  const evs = parseEvents(withExc, win('2026-11-25T00:00:00Z', '2026-11-28T00:00:00Z'))
+  expect(evs.find(e => e.title === 'Moved')?.start).toBe('2026-11-25T13:00:00.000Z')
+  expect(evs.some(e => e.start === '2026-11-26T08:00:00.000Z')).toBe(false)
+  expect(evs.filter(e => e.title === 'S')).toHaveLength(2)   // 25th and 27th
+})
+
+test('DB-55 calendar cache: servers with a ctag are answered from the cache (≤ 60 s without a request, then a tag check); writes clear it', async () => {
+  const { clearCalendarEventCache } = require('../../backend/dashboard/calendar')
+  clearCalendarEventCache()
+  _storedConfig = { mailAccounts: [], calendarAccounts: [_calAccount({ id: 'ca-tag' })] }
+  const ics = makeIcs('uid-tag@ex', '20260304T090000Z', '20260304T100000Z', 'Tagged')
+  let ctag = 'v1'
+  const calls = []
+  vi.stubGlobal('fetch', async (url, opts = {}) => {
+    calls.push(opts.method || 'GET')
+    if (opts.method === 'PROPFIND' && String(opts.body).includes('getctag'))
+      return { ok: true, status: 207, text: async () => `<d:multistatus xmlns:d="DAV:" xmlns:cs="http://calendarserver.org/ns/"><d:response><d:propstat><d:prop><cs:getctag>${ctag}</cs:getctag></d:prop></d:propstat></d:response></d:multistatus>` }
+    return { ok: true, status: 207, text: async () => calDavXml(ics) }
+  })
+  const url = '/api/dashboard/calendar/ca-tag?from=2026-03-02&to=2026-03-09'
+  const reports = () => calls.filter(m => m === 'REPORT').length
+
+  expect((await request(app).get(url).set(AUTH)).body.events).toHaveLength(1)
+  expect(reports()).toBe(1)
+  const n = calls.length
+  expect((await request(app).get(url).set(AUTH)).body.events).toHaveLength(1)
+  expect(calls.length).toBe(n)                        // fresh: no request at all
+
+  vi.useFakeTimers({ toFake: ['Date'] })
+  try {
+    vi.setSystemTime(Date.now() + 61_000)
+    await request(app).get(url).set(AUTH)
+    expect(reports()).toBe(1)                         // tag unchanged → PROPFIND only
+    vi.setSystemTime(Date.now() + 61_000)
+    ctag = 'v2'
+    await request(app).get(url).set(AUTH)
+    expect(reports()).toBe(2)                         // changed elsewhere → fetched again
+  } finally { vi.useRealTimers() }
+
+  await request(app).delete('/api/dashboard/calendar/ca-tag/event/nope').set(AUTH)   // any write clears the account's cache
+  await request(app).get(url).set(AUTH)
+  expect(reports()).toBe(3)
+})

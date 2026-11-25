@@ -1735,6 +1735,7 @@ async function afterAuth() {
   await _overlayViewsFromUrl();
   await load();
   if (typeof ensureScheduledColumn === 'function' && state.settings?.scheduledColumnId && state.columns.find(c => c.id === state.settings.scheduledColumnId)) ensureScheduledColumn();
+  await editorReady;   // the notes module creates its Markdown editor right away (editor.js globals)
   window._notesModule = _createNotesModule();
   // If the sidebar was open on last visit, open it immediately and show a
   // loading indicator so the panel is visible while notes are being fetched.

@@ -2,6 +2,7 @@
 // "Today" provider: date-relevant cards across all active (non-archived) boards.
 const { getCouch }         = require('../db');
 const { DB_PREFIX, DOC_ID } = require('../config');
+const { sharedGet, sharedDbList } = require('../shared-reads');
 
 const MAX_PER_LIST = 50;
 
@@ -53,12 +54,12 @@ function classifyBoardCards(board, doc, today, out) {
 
 async function fetchTodayCards(today) {
   const couch  = getCouch();
-  const dbs    = await couch.db.list();
+  const dbs    = await sharedDbList(couch);
   const boards = dbs.filter(n => n.startsWith(DB_PREFIX)).map(n => n.slice(DB_PREFIX.length));
   // dueWeek / startsWeek: tomorrow … today + 6 (agenda in 7-day mode)
   const out = { overdue: [], dueToday: [], startsToday: [], dueTomorrow: [], dueWeek: [], startsWeek: [], unread: [], todo: [] };
   await Promise.allSettled(boards.map(async board => {
-    const doc = await couch.use(DB_PREFIX + board).get(DOC_ID);
+    const doc = await sharedGet(couch, DB_PREFIX + board, DOC_ID);
     if (doc.settings?.archived) return;
     classifyBoardCards(board, doc, today, out);
   }));

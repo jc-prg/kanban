@@ -4,6 +4,7 @@
 const { getCouch }                        = require('../db');
 const { getWebdavDb, getWebdavAccounts }  = require('../global-db');
 const { DB_PREFIX, DOC_ID, NOTES_DOC_ID } = require('../config');
+const { sharedGet, sharedDbList } = require('../shared-reads');
 const { freshenWebdavNotes }              = require('../../notes-webdav/backend/webdav-handlers');
 
 const MAX_DEPTH = 8;
@@ -36,16 +37,15 @@ async function _webdavEnabled(board, accounts) {
   } catch { return false; }
 }
 
-async function fetchNoteTrees() {
+async function fetchNoteTrees({ waitMs = 3000 } = {}) {
   const couch  = getCouch();
-  const dbs    = await couch.db.list();
+  const dbs    = await sharedDbList(couch);
   const names  = dbs.filter(n => n.startsWith(DB_PREFIX)).map(n => n.slice(DB_PREFIX.length));
   const boards = [];
   const accounts = getWebdavAccounts().catch(() => []);   // loaded once, only awaited when needed
-  await freshenWebdavNotes(names);   // WebDAV boards: notes added / changed in Nextcloud or Obsidian show up here too
+  await freshenWebdavNotes(names, { waitMs });   // WebDAV boards: notes added / changed in Nextcloud or Obsidian show up here too
   await Promise.allSettled(names.map(async board => {
-    const db = couch.use(DB_PREFIX + board);
-    const [boardRes, notesRes] = await Promise.allSettled([db.get(DOC_ID), db.get(NOTES_DOC_ID)]);
+    const [boardRes, notesRes] = await Promise.allSettled([sharedGet(couch, DB_PREFIX + board, DOC_ID), sharedGet(couch, DB_PREFIX + board, NOTES_DOC_ID)]);
     if (boardRes.status !== 'fulfilled' || boardRes.value.settings?.archived) return;
     if (notesRes.status !== 'fulfilled') return;   // board without notes
     const stats = { pages: 0 };

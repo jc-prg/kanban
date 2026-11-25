@@ -8,20 +8,21 @@ let dbSizeBytes = 0;
 
 function getDbSizeBytes() { return dbSizeBytes; }
 
-function computeDirSize(dir) {
-  let total = 0;
-  try {
-    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
-      const full = path.join(dir, entry.name);
-      if (entry.isDirectory()) total += computeDirSize(full);
-      else if (entry.isFile()) try { total += fs.statSync(full).size; } catch {}
-    }
-  } catch {}
-  return total;
+async function computeDirSize(dir) {
+  let entries;
+  try { entries = await fs.promises.readdir(dir, { withFileTypes: true }); } catch { return 0; }
+  const sizes = await Promise.all(entries.map(async entry => {
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) return computeDirSize(full);
+    if (entry.isFile()) try { return (await fs.promises.stat(full)).size; } catch {}
+    return 0;
+  }));
+  return sizes.reduce((a, b) => a + b, 0);
 }
 
-function refreshDbSize() {
-  dbSizeBytes = computeDirSize(COUCHDB_DATA_DIR);
+// Async walk: the CouchDB data directory used to be read synchronously, blocking every request meanwhile
+async function refreshDbSize() {
+  dbSizeBytes = await computeDirSize(COUCHDB_DATA_DIR);
 }
 
 async function runBackup() {
@@ -34,10 +35,10 @@ async function runBackup() {
       try {
         const db = couch.use(DB_PREFIX + name);
         const data = await loadBoardData(db);
-        fs.writeFileSync(path.join(JSON_BACKUP_DIR, `kanban-${name}-board.json`), JSON.stringify(data, null, 2), 'utf-8');
+        await fs.promises.writeFile(path.join(JSON_BACKUP_DIR, `kanban-${name}-board.json`), JSON.stringify(data, null, 2), 'utf-8');
         try {
           const { _id, _rev, ...notesData } = await db.get(NOTES_DOC_ID);
-          fs.writeFileSync(path.join(JSON_BACKUP_DIR, `kanban-${name}-notes.json`), JSON.stringify(notesData, null, 2), 'utf-8');
+          await fs.promises.writeFile(path.join(JSON_BACKUP_DIR, `kanban-${name}-notes.json`), JSON.stringify(notesData, null, 2), 'utf-8');
         } catch (e) { if (e.statusCode !== 404) console.error(`Notes backup for board "${name}" failed:`, e.message); }
       } catch (e) { console.error(`Backup for board "${name}" failed:`, e.message); }
     }

@@ -1,6 +1,8 @@
 require('dotenv').config();
 const express = require('express');
 const helmet  = require('helmet');
+const compression = require('compression');
+const crypto  = require('crypto');
 const path    = require('path');
 const fs      = require('fs');
 
@@ -58,6 +60,9 @@ app.use(helmet({
   referrerPolicy: { policy: 'strict-origin-when-cross-origin' },
 }));
 
+// gzip / deflate JSON, HTML, JS and CSS (the frontend is ~2 MB uncompressed)
+app.use(compression());
+
 app.use(express.json({ limit: '10mb' }));
 // Everything below lives on a router so it can be mounted under BASE_PATH
 // (proxy forwards the prefix) and at "/" (proxy strips the prefix).
@@ -69,18 +74,67 @@ const APP_VERSION = require('../package.json').version;
 // BASE_PATH and expose it to the frontend via <meta name="base-path">.
 // TEST_INSTANCE=1 adds a "Test" label (with the app version, hidden on small screens) to the header and "[TEST] " to the page title
 // (<meta name="test-instance"> — state.js keeps the prefix when the frontend changes the title).
+const FRONTEND_DIR = path.join(__dirname, '..', 'frontend');
+const NOTES_FRONTEND_DIR = path.join(__dirname, '..', 'notes-webdav', 'frontend');
+
+// Cache busting: every local .js / .css / image URL in index.html gets `?v=<content hash>`, and
+// such versioned requests are served `immutable` for a year — a changed file gets a new URL.
+// Hashes are kept per file and recomputed when its mtime / size change (local runs edit files live).
+const _assetHashes = new Map();   // file → { key, hash }
+async function _assetVersion(urlPath) {
+  const rel  = urlPath.split('?')[0];
+  const file = rel.startsWith('/notes-webdav/')
+    ? path.join(NOTES_FRONTEND_DIR, rel.slice('/notes-webdav/'.length))
+    : path.join(FRONTEND_DIR, rel);
+  if (!file.startsWith(FRONTEND_DIR) && !file.startsWith(NOTES_FRONTEND_DIR)) return null;
+  try {
+    const st  = await fs.promises.stat(file);
+    const key = `${st.mtimeMs}:${st.size}`;
+    const hit = _assetHashes.get(file);
+    if (hit?.key === key) return hit.hash;
+    const hash = crypto.createHash('sha1').update(await fs.promises.readFile(file)).digest('hex').slice(0, 10);
+    _assetHashes.set(file, { key, hash });
+    return hash;
+  } catch { return null; }
+}
+
+let _spaCache = null;   // { key, html } — rewritten index.html, rebuilt when it or an asset changes
+async function _spaHtml() {
+  const st  = await fs.promises.stat(SPA_HTML);
+  let html  = await fs.promises.readFile(SPA_HTML, 'utf8');
+  const urls = [...new Set([...html.matchAll(/\s(?:href|src)="(\/(?!\/)[^"?#]+\.(?:js|css|png|svg|ico|json))"/g)].map(m => m[1]))];
+  const versions = await Promise.all(urls.map(_assetVersion));
+  const key = `${st.mtimeMs}:${st.size}:${versions.join(',')}`;
+  if (_spaCache?.key === key) return _spaCache.html;
+  const ver = new Map(urls.map((u, i) => [u, versions[i]]));
+  html = html
+    .replace(/(\s(?:href|src))="(\/(?!\/)[^"]*)"/g, (m, attr, u) => {
+      const v = ver.get(u);
+      return `${attr}="${BASE_PATH}${u}${v ? `?v=${v}` : ''}"`;
+    })
+    .replace('<head>', `<head>\n<meta name="base-path" content="${BASE_PATH}">`);
+  if (TEST_INSTANCE)
+    html = html.replace('<header>', `<header>\n  <span class="test-instance-label" title="Test instance (TEST_INSTANCE=1), v${APP_VERSION}">Test<span class="test-instance-version"> v${APP_VERSION}</span></span>`)
+      .replace('<head>', '<head>\n<meta name="test-instance" content="1">')
+      .replace('<title>', '<title>[TEST] ');
+  _spaCache = { key, html };
+  return html;
+}
+
 async function sendSpa(req, res, next) {
   try {
-    let html = (await fs.promises.readFile(SPA_HTML, 'utf8'))
-      .replace(/(\s(?:href|src))="\/(?!\/)/g, `$1="${BASE_PATH}/`)
-      .replace('<head>', `<head>\n<meta name="base-path" content="${BASE_PATH}">`);
-    if (TEST_INSTANCE)
-      html = html.replace('<header>', `<header>\n  <span class="test-instance-label" title="Test instance (TEST_INSTANCE=1), v${APP_VERSION}">Test<span class="test-instance-version"> v${APP_VERSION}</span></span>`)
-        .replace('<head>', '<head>\n<meta name="test-instance" content="1">')
-        .replace('<title>', '<title>[TEST] ');
-    res.type('html').send(html);
+    res.set('Cache-Control', 'no-cache');   // always revalidate the page itself; assets carry ?v=
+    res.type('html').send(await _spaHtml());
   } catch (err) { next(err); }
 }
+
+// Versioned asset URLs (?v=…) never change their content; unversioned ones are revalidated (ETag)
+const STATIC_OPTS = {
+  index: false,
+  setHeaders(res) {
+    if (res.req?.query?.v) res.set('Cache-Control', 'public, max-age=31536000, immutable');
+  },
+};
 
 // Today is the entry point; the old overview (/), Focus (/focus, /dashboard) and quick-add (/inbox)
 // URLs redirect there and keep their query (?cal= / ?mail= deep links, ?board= for the inbox modal).
@@ -93,8 +147,8 @@ function toToday(extra = '') {
   };
 }
 site.get(['/', '/index.html'], toToday());
-site.use(express.static(path.join(__dirname, '..', 'frontend'), { index: false }));
-site.use('/notes-webdav', express.static(path.join(__dirname, '..', 'notes-webdav', 'frontend')));
+site.use(express.static(FRONTEND_DIR, STATIC_OPTS));
+site.use('/notes-webdav', express.static(NOTES_FRONTEND_DIR, STATIC_OPTS));
 
 if (LOG_API_RESPONSES) {
   const REDACT_REQ_KEYS = new Set(['password']);

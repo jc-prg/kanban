@@ -22,11 +22,6 @@ function _fmtAddrList(list) {
   return (list || []).map(_fmtAddr).filter(Boolean).join(', ');
 }
 
-function _preview(buf) {
-  if (!buf) return '';
-  return decodeText(buf).replace(/\s+/g, ' ').trim().slice(0, 120);
-}
-
 function _fmtDate(d) {
   if (!d) return null;
   return d instanceof Date ? d.toISOString() : String(d);
@@ -41,6 +36,8 @@ function _makeClient(account) {
     auth:              { user, pass: password },
     logger:            false,
     connectionTimeout: TIMEOUT_MS,
+    greetingTimeout:   TIMEOUT_MS,
+    socketTimeout:     150_000,   // > POOL_IDLE_MS, so pooled connections close on our terms
   });
 }
 
@@ -48,27 +45,125 @@ function _folderOf(account, folder) {
   return folder || account.folder || 'INBOX';
 }
 
-/** Connect, lock `folder`, run fn(client), always release + logout. */
-async function _withMailbox(account, folder, fn) {
+/** Log out, or drop the socket when the connection is already broken. */
+async function _closeClient(client) {
+  try { await client.logout(); } catch { try { client.close(); } catch { /* gone */ } }
+}
+
+// ---- Connection pool ----
+// Every request used to open its own connection: TCP + TLS + LOGIN (often 0.3–1 s) before the first
+// command. Connections are now kept per account (key includes the credentials) and reused:
+// ≤ POOL_MAX per account (further requests wait), closed after POOL_IDLE_MS unused. A connection is
+// handed out exclusively; on return its mailbox is deselected without expunging (EXAMINE + CLOSE —
+// CLOSE removes \Deleted messages only in a read-write selection), so the next user always gets a
+// fresh SELECT and up-to-date UIDNEXT / EXISTS / HIGHESTMODSEQ (the caches compare those).
+
+const POOL_MAX     = 5;
+const POOL_IDLE_MS = 100_000;
+const _pools = new Map();   // key → { idle: [{ client, timer }], busy: Set, waiters: [] }
+
+function _poolKey(account) {
+  const { id, host, port, tls, user, password } = account;
+  const secret = crypto.createHash('sha1').update(String(password || '')).digest('hex').slice(0, 12);
+  return `${id}\n${host}\n${port}\n${tls !== false}\n${user}\n${secret}`;
+}
+
+function _poolOf(account) {
+  const key = _poolKey(account);
+  let pool = _pools.get(key);
+  if (!pool) { pool = { idle: [], busy: new Set(), waiters: [] }; _pools.set(key, pool); }
+  return pool;
+}
+
+async function _acquire(account) {
+  const pool = _poolOf(account);
+  for (;;) {
+    while (pool.idle.length) {
+      const { client, timer } = pool.idle.pop();   // most recently used first
+      clearTimeout(timer);
+      if (client.usable === true) { pool.busy.add(client); return { client, pool }; }
+      _closeClient(client);
+    }
+    if (pool.busy.size < POOL_MAX) break;
+    await new Promise(resolve => pool.waiters.push(resolve));
+  }
   const client = _makeClient(account);
-  await client.connect();
-  const lock = await client.getMailboxLock(_folderOf(account, folder));
+  client.on?.('error', () => {});   // a dropped socket must not crash the process; usable turns false
+  pool.busy.add(client);
   try {
-    return await fn(client);
+    await client.connect();
+  } catch (err) {
+    pool.busy.delete(client);
+    pool.waiters.shift()?.();
+    await _closeClient(client);
+    throw err;
+  }
+  return { client, pool };
+}
+
+/** Return a connection: deselect its mailbox (no expunge), then park it — or close it when broken. */
+async function _release({ client, pool }, { broken = false } = {}) {
+  let keep = !broken && client.usable === true && [..._pools.values()].includes(pool);   // pool gone = settings changed
+  if (keep && client.mailbox) {
+    try {
+      const path = client.mailbox.path;
+      if (!client.mailbox.readOnly) await client.mailboxOpen(path, { readOnly: true });
+      await client.mailboxClose();
+    } catch { keep = false; }
+    if (client.mailbox) keep = false;
+  }
+  pool.busy.delete(client);
+  if (keep && client.usable === true) {
+    const entry = { client, timer: null };
+    entry.timer = setTimeout(() => {
+      const i = pool.idle.indexOf(entry);
+      if (i >= 0) pool.idle.splice(i, 1);
+      _closeClient(client);
+    }, POOL_IDLE_MS);
+    entry.timer.unref?.();
+    pool.idle.push(entry);
+  } else {
+    _closeClient(client);
+  }
+  pool.waiters.shift()?.();
+}
+
+/** Close every pooled connection (account settings changed). */
+function closeMailPool() {
+  for (const pool of _pools.values()) {
+    for (const { client, timer } of pool.idle) { clearTimeout(timer); _closeClient(client); }
+    pool.idle.length = 0;
+  }
+  _pools.clear();   // busy connections are closed when they come back (their pool is gone)
+}
+
+/** Connect (or reuse), lock `folder`, run fn(client), always release the lock and the connection. */
+async function _withMailbox(account, folder, fn) {
+  const lease = await _acquire(account);
+  let lock = null, broken = false;
+  try {
+    lock = await lease.client.getMailboxLock(_folderOf(account, folder));
+    return await fn(lease.client);
+  } catch (err) {
+    broken = !lease.client.usable;
+    throw err;
   } finally {
-    lock.release();
-    await client.logout();
+    lock?.release();
+    _release(lease, { broken });   // not awaited: deselecting runs after the answer is sent
   }
 }
 
-/** Connect without selecting a mailbox (folder management). */
+/** Connection without a selected mailbox (folder management, several folders in turn). */
 async function _withClient(account, fn) {
-  const client = _makeClient(account);
-  await client.connect();
+  const lease = await _acquire(account);
+  let broken = false;
   try {
-    return await fn(client);
+    return await fn(lease.client);
+  } catch (err) {
+    broken = !lease.client.usable;
+    throw err;
   } finally {
-    await client.logout();
+    _release(lease, { broken });
   }
 }
 
@@ -97,7 +192,7 @@ function flagChanges(color) {
   return { add, remove };
 }
 
-function _summary(msg, withPreview) {
+function _summary(msg) {
   const { attachments } = _findBodyParts(msg.bodyStructure);
   const flags = msg.flags;
   return {
@@ -107,7 +202,6 @@ function _summary(msg, withPreview) {
     to:             _fmtAddrList(msg.envelope?.to),
     date:           _fmtDate(msg.envelope?.date),
     messageId:      msg.envelope?.messageId || '',
-    ...(withPreview ? { preview: _preview(msg.bodyParts?.get('text')) } : {}),
     unread:         !flags?.has('\\Seen'),
     flagged:        !!flags?.has('\\Flagged'),
     flagColor:      flagColor(flags),
@@ -128,50 +222,78 @@ const FLAGGED_LIMIT = 50;   // flagged messages per account in the Today overvie
  * however old. Returns { messages, flagged, flaggedTotal }.
  * Throws on connection/auth errors (caller decides how to surface them).
  */
-async function fetchMailAccount(account, { withFlagged = false } = {}) {
+// Overview cache: reused while the folder's SELECT signature is unchanged (UIDVALIDITY, UIDNEXT,
+// EXISTS and — with CONDSTORE — HIGHESTMODSEQ, which also moves on flag changes). Servers without
+// a modseq only reuse it for SUMMARY_NO_MODSEQ_MS, so flag changes made elsewhere still show up.
+// Changes made through this app clear it (invalidateMailSummary).
+const _summaryCache = new Map();   // `${accountId}\n${folder}\n${withFlagged}` → { sig, at, value }
+const SUMMARY_NO_MODSEQ_MS = 2 * 60_000;
+const SUMMARY_MAX_MS       = 15 * 60_000;
+
+function _summarySig(mb) {
+  if (!mb) return null;
+  return `${mb.uidValidity}:${mb.uidNext}:${mb.exists}:${mb.highestModseq ?? ''}`;
+}
+
+/** Drop the cached overview of an account (after moves, flags, sends … made through the app). */
+function invalidateMailSummary(accountId) {
+  for (const k of _summaryCache.keys()) if (!accountId || k.startsWith(`${accountId}\n`)) _summaryCache.delete(k);
+}
+
+async function fetchMailAccount(account, { withFlagged = false, fresh = false } = {}) {
   const { folder = 'INBOX', maxMessages = 20 } = account;
-  const client = _makeClient(account);
-
-  await client.connect();
-  const lock = await client.getMailboxLock(folder);
-  try {
-    const total = client.mailbox?.exists ?? 0;
-    if (total === 0) return { messages: [], flagged: [], flaggedTotal: 0 };
-
-    const start = Math.max(1, total - maxMessages + 1);
-    const msgs  = [];
-
-    for await (const msg of client.fetch(`${start}:*`, {
-      uid:           true,
-      envelope:      true,
-      bodyParts:     ['text'],
-      bodyStructure: true,
-      flags:         true,
-    })) {
-      const { to, answered, forwarded, size, ...summary } = _summary(msg, true);
-      msgs.push(summary);
+  const cacheKey = `${account.id}\n${folder}\n${withFlagged}`;
+  return _withMailbox(account, folder, async client => {
+    const sig = _summarySig(client.mailbox);
+    const hit = _summaryCache.get(cacheKey);
+    const age = hit ? Date.now() - hit.at : Infinity;
+    if (!fresh && hit && sig && hit.sig === sig && age < SUMMARY_MAX_MS
+        && (client.mailbox?.highestModseq != null || age < SUMMARY_NO_MODSEQ_MS)) {
+      return structuredClone(hit.value);
     }
-
-    let flagged = [], flaggedTotal = 0;
-    if (withFlagged) {
-      const uids = (await client.search({ flagged: true }, { uid: true })) || [];
-      flaggedTotal = uids.length;
-      // Highest UIDs = most recently arrived; the shown ones are then sorted by date
-      const pick = [...uids].sort((a, b) => b - a).slice(0, FLAGGED_LIMIT);
-      if (pick.length) {
-        for await (const msg of client.fetch(pick.join(','), _LIST_QUERY, { uid: true })) {
-          const { to, answered, forwarded, size, ...summary } = _summary(msg, false);
-          flagged.push(summary);
-        }
-        flagged.sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')));
-      }
+    const value = await _fetchSummary(client, { maxMessages, withFlagged });
+    if (sig) {
+      _summaryCache.set(cacheKey, { sig, at: Date.now(), value: structuredClone(value) });
+      if (_summaryCache.size > 50) _summaryCache.delete(_summaryCache.keys().next().value);
     }
+    return value;
+  });
+}
 
-    return { messages: msgs.reverse(), flagged, flaggedTotal };   // newest first
-  } finally {
-    lock.release();
-    await client.logout();
+async function _fetchSummary(client, { maxMessages, withFlagged }) {
+  const total = client.mailbox?.exists ?? 0;
+  if (total === 0) return { messages: [], flagged: [], flaggedTotal: 0 };
+
+  const start = Math.max(1, total - maxMessages + 1);
+  const msgs  = [];
+
+  // No body parts: the overview shows envelope + flags only (BODY[TEXT] pulled whole attachments)
+  for await (const msg of client.fetch(`${start}:*`, {
+    uid:           true,
+    envelope:      true,
+    bodyStructure: true,
+    flags:         true,
+  })) {
+    const { to, answered, forwarded, size, ...summary } = _summary(msg);
+    msgs.push(summary);
   }
+
+  let flagged = [], flaggedTotal = 0;
+  if (withFlagged) {
+    const uids = (await client.search({ flagged: true }, { uid: true })) || [];
+    flaggedTotal = uids.length;
+    // Highest UIDs = most recently arrived; the shown ones are then sorted by date
+    const pick = [...uids].sort((a, b) => b - a).slice(0, FLAGGED_LIMIT);
+    if (pick.length) {
+      for await (const msg of client.fetch(pick.join(','), _LIST_QUERY, { uid: true })) {
+        const { to, answered, forwarded, size, ...summary } = _summary(msg);
+        flagged.push(summary);
+      }
+      flagged.sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')));
+    }
+  }
+
+  return { messages: msgs.reverse(), flagged, flaggedTotal };   // newest first
 }
 
 // ---- Fetch one full message ----
@@ -592,34 +714,96 @@ async function _folderIndex(client, account, folder) {
   const sig = _mailboxSig(client);
   const hit = sig && _folderIndexCache.get(key);
   if (hit && hit.sig === sig) return hit;
-  const items = [], raw = [];
-  if (client.mailbox?.exists) {
-    const query = { uid: true, envelope: true, internalDate: true, size: true, headers: ['references'] };
-    for await (const msg of client.fetch('1:*', query)) {
-      items.push({ uid: msg.uid, t: _itemTime(msg), from: _senderKey(msg.envelope?.from?.[0]),
-        mid: (msg.envelope?.messageId || '').trim(), irt: _firstMsgId(msg.envelope?.inReplyTo),
-        refs: _parseReferences(msg.headers) });
-      raw.push({ uid: msg.uid, envelope: msg.envelope, internalDate: msg.internalDate, size: msg.size });
+  const query = { uid: true, envelope: true, internalDate: true, size: true, headers: ['references'] };
+  const toItem = msg => ({ uid: msg.uid, t: _itemTime(msg), from: _senderKey(msg.envelope?.from?.[0]),
+    mid: (msg.envelope?.messageId || '').trim(), irt: _firstMsgId(msg.envelope?.inReplyTo),
+    refs: _parseReferences(msg.headers) });
+  const toRaw = msg => ({ uid: msg.uid, envelope: msg.envelope, internalDate: msg.internalDate, size: msg.size });
+
+  // Same UIDVALIDITY: only fetch the new messages (UID ≥ the old UIDNEXT) and drop the removed ones —
+  // a big folder used to be fetched whole on every new mail
+  const delta = hit && _indexDelta(client, hit);
+  let items, raw;
+  if (delta) {
+    const added = [], addedRaw = [];
+    if (delta.fromUid) {
+      for await (const msg of client.fetch(`${delta.fromUid}:*`, query, { uid: true })) {
+        if (msg.uid < delta.fromUid) continue;   // "n:*" also returns the last message when n > its UID
+        added.push(toItem(msg)); addedRaw.push(toRaw(msg));
+      }
+    }
+    items = hit.items.concat(added);
+    raw   = hit.raw.concat(addedRaw);
+    if (items.length !== (client.mailbox?.exists ?? 0)) {
+      // Removed (or, on odd servers, added below UIDNEXT): reconcile with the server's UID list
+      const keep  = await _currentUids(client);
+      const known = new Set(items.map(it => it.uid));
+      items = items.filter(it => keep.has(it.uid));
+      raw   = raw.filter(it => keep.has(it.uid));
+      const missing = [...keep].filter(u => !known.has(u));
+      for (let i = 0; i < missing.length; i += _FETCH_CHUNK) {
+        for await (const msg of client.fetch(missing.slice(i, i + _FETCH_CHUNK).join(','), query, { uid: true })) {
+          items.push(toItem(msg)); raw.push(toRaw(msg));
+        }
+      }
+    }
+  } else {
+    items = []; raw = [];
+    if (client.mailbox?.exists) {
+      for await (const msg of client.fetch('1:*', query)) { items.push(toItem(msg)); raw.push(toRaw(msg)); }
     }
   }
-  const index = { sig, items, dupes: new Set(findDuplicateUids(raw)) };
+  const mb = client.mailbox || {};
+  const index = { sig, uidValidity: mb.uidValidity, uidNext: mb.uidNext, items, raw, dupes: new Set(findDuplicateUids(raw)) };
   if (sig) _cachePut(_folderIndexCache, key, index);
   return index;
 }
 
+/** For an index of the same UIDVALIDITY: { fromUid } = first UID to fetch (0 = none new); null = rebuild. */
+function _indexDelta(client, hit) {
+  const mb = client.mailbox || {};
+  if (hit.uidValidity == null || mb.uidValidity == null || String(hit.uidValidity) !== String(mb.uidValidity)) return null;
+  if (hit.uidNext == null || mb.uidNext == null || mb.uidNext < hit.uidNext) return null;
+  return { fromUid: mb.uidNext > hit.uidNext ? hit.uidNext : 0 };
+}
+
+/** Set of the UIDs in the selected mailbox. */
+async function _currentUids(client) {
+  return new Set((await client.search({ all: true }, { uid: true })) || []);
+}
+
 /** UIDs of the selected mailbox's messages with attachments (same rule as `hasAttachments` of the summaries). */
-async function _attachmentUids(client, account, folder) {
+async function _attachmentUids(client, account, folder, { rebuild = false } = {}) {
   const key = `${account.id}\n${folder}`;
   const sig = _mailboxSig(client);
-  const hit = sig && _attachIndexCache.get(key);
+  const hit = !rebuild && sig && _attachIndexCache.get(key);
   if (hit && hit.sig === sig) return hit.uids;
-  const uids = new Set();
-  if (client.mailbox?.exists) {
-    for await (const msg of client.fetch('1:*', { uid: true, bodyStructure: true })) {
-      if (_findBodyParts(msg.bodyStructure).attachments.length) uids.add(msg.uid);
+  const delta = hit && _indexDelta(client, hit);
+  let uids, count;
+  if (delta) {
+    uids = new Set(hit.uids); count = hit.count;
+    if (delta.fromUid) {
+      for await (const msg of client.fetch(`${delta.fromUid}:*`, { uid: true, bodyStructure: true }, { uid: true })) {
+        if (msg.uid < delta.fromUid) continue;
+        count++;
+        if (_findBodyParts(msg.bodyStructure).attachments.length) uids.add(msg.uid);
+      }
+    }
+    if (count !== (client.mailbox?.exists ?? 0)) {
+      // Can't tell which of the unknown UIDs have attachments without the list of scanned ones: rescan
+      return _attachmentUids(client, account, folder, { rebuild: true });
+    }
+  } else {
+    uids = new Set(); count = 0;
+    if (client.mailbox?.exists) {
+      for await (const msg of client.fetch('1:*', { uid: true, bodyStructure: true })) {
+        count++;
+        if (_findBodyParts(msg.bodyStructure).attachments.length) uids.add(msg.uid);
+      }
     }
   }
-  if (sig) _cachePut(_attachIndexCache, key, { sig, uids });
+  const mb = client.mailbox || {};
+  if (sig) _cachePut(_attachIndexCache, key, { sig, uidValidity: mb.uidValidity, uidNext: mb.uidNext, count, uids });
   return uids;
 }
 
@@ -1361,6 +1545,8 @@ async function findDrafts(account, inReplyTo) {
 
 module.exports = {
   MAIL_FLAG_COLORS,
+  invalidateMailSummary,
+  closeMailPool,
   saveDraft,
   deleteDraft,
   findDrafts,

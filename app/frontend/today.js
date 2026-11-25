@@ -254,6 +254,11 @@ function _todayFetchJson(url) {
 
 function _todayToday() { return _todayLocalDay(new Date()); }
 
+// Kind of the running Today load: 'quiet' (auto-refresh), 'manual' (refresh button, settings) or
+// 'first'. Quiet loads let the server answer from what it has (notes: no wait for the WebDAV check);
+// manual ones skip the server's mail overview cache.
+let _todayLoadKind = 'first';
+
 function _todayCardsUrl() { return `/api/today/widgets/cards?date=${_todayToday()}`; }
 
 function _todayFmtTime(iso) {
@@ -437,7 +442,7 @@ const TODAY_TILES = {
   notes: {
     title: 'Notes',
     desc: 'Browse the note pages of all active boards and open one directly',
-    load: () => _todayFetchJson('/api/today/widgets/notes'),
+    load: () => _todayFetchJson(`/api/today/widgets/notes${_todayLoadKind === 'quiet' ? '?quiet=1' : ''}`),
     render: _todayRenderNotes,
     actions: () => [
       { icon: SVGICONS.search(12, 12), title: _todayNotesSearch ? 'Hide the filter' : 'Filter pages', active: _todayNotesSearch,
@@ -1026,6 +1031,7 @@ async function loadToday({ quiet = false } = {}) {
     return;
   }
   _todayFetchMemo = new Map();
+  _todayLoadKind = quiet ? 'quiet' : _todayLoadedOnce ? 'manual' : 'first';
   if (!quiet && _todayLoadedOnce) _todayWeatherCache = null;   // manual refresh / settings change: fresh weather (the first load reuses the bar's)
   _todayStale = false;
   const fetchedAt = document.getElementById('dashboardFetchedAt');
@@ -1481,7 +1487,7 @@ function _todayCycleAttMode() {
 async function _todayLoadAttention() {
   const [cards, mail] = await Promise.all([
     _todayFetchJson(_todayCardsUrl()),
-    _todayFetchJson('/api/dashboard/mail').catch(() => []),
+    _todayFetchJson(`/api/dashboard/mail${_todayLoadKind === 'manual' ? '?fresh=1' : ''}`).catch(() => []),
   ]);
   return { cards, mail };
 }
@@ -2547,6 +2553,7 @@ async function _todayNotesFor(board) {
     if (r.ok) webdavEnabled = !!(await r.json()).enabled;
   } catch { /* notes still load from CouchDB */ }
   if (!nm) {
+    await editorReady;
     window._notesModule = _createNotesModule({
       apiBase:   `/api/${encodeURIComponent(board)}`,
       boardName: board,

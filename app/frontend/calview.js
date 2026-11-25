@@ -344,7 +344,7 @@ function _cvInitFromUrl() {
   _cvMode = mode;
   const date = params.get('date');
   _cvAnchor = date && /^\d{4}-\d{2}-\d{2}$/.test(date) ? _cvParseYmd(date) : new Date();
-  if (_cvIsOpen()) { _cvRender(); return _cvLoad(); }
+  if (_cvIsOpen()) { _cvRender(); return _cvLoad({ cached: true }); }
   return _cvShow();
 }
 
@@ -358,7 +358,7 @@ function _cvNavigate(anchor, mode, focusDay = null) {
   _cvAnchor = anchor;
   _cvSetUrl(false);
   _cvRender();
-  _cvLoad();
+  _cvLoad({ cached: true });
 }
 
 // ---- Data ----
@@ -373,22 +373,57 @@ async function _cvAccounts() {
   } catch { return []; }
 }
 
-async function _cvLoad() {
+// Range cache: week / month back and forth is instant, and after each load the neighbouring
+// ranges are fetched in the background. Entries live _CV_CACHE_MS; every load that isn't plain
+// navigation (refresh, edits, drags, deletes) clears the cache.
+const _CV_CACHE_MS  = 2 * 60_000;
+const _CV_CACHE_MAX = 12;
+const _cvCache = new Map();   // `${accountId}|${from}|${to}` → { at, promise }
+
+function _cvFetchRange(accountId, from, to, { cached = false } = {}) {
+  const key = `${accountId}|${from}|${to}`;
+  const hit = _cvCache.get(key);
+  if (cached && hit && Date.now() - hit.at < _CV_CACHE_MS) return hit.promise;
+  const promise = fetch(`/api/dashboard/calendar/${encodeURIComponent(accountId)}?from=${from}&to=${to}`)
+    .then(r => r.json().then(d => r.ok ? d : { events: [], error: d.error || `HTTP ${r.status}` }))
+    .catch(err => ({ events: [], error: err.message }));
+  _cvCache.delete(key);
+  _cvCache.set(key, { at: Date.now(), promise });
+  promise.then(d => { if (d.error && _cvCache.get(key)?.promise === promise) _cvCache.delete(key); });   // errors are not kept
+  while (_cvCache.size > _CV_CACHE_MAX) _cvCache.delete(_cvCache.keys().next().value);
+  return promise;
+}
+
+/** Server query bounds of a view range — padded by a day: the server filters by UTC dates, the view by local dates. */
+function _cvQueryRange(range) {
+  return { from: _cvYmd(_cvAddDays(range.start, -1)), to: _cvYmd(_cvAddDays(range.end, 1)) };
+}
+
+/** Fetch the previous / next range of the current view in the background (idle time). */
+function _cvPrefetchAround(mode, anchor, accounts) {
+  const run = () => {
+    for (const dir of [1, -1]) {
+      const { from, to } = _cvQueryRange(_cvRange(mode, _cvStep(mode, anchor, dir)));
+      for (const acc of accounts) _cvFetchRange(acc.accountId, from, to, { cached: true });
+    }
+  };
+  (window.requestIdleCallback || (fn => setTimeout(fn, 300)))(run);
+}
+
+/** `cached`: navigation — reuse ranges loaded in the last minutes. Otherwise (refresh, after edits) all are fetched anew. */
+async function _cvLoad({ cached = false } = {}) {
+  if (!cached) _cvCache.clear();
   const seq   = ++_cvLoadSeq;
-  const range = _cvRange(_cvMode, _cvAnchor);
-  // Pad by a day on both sides: the server filters by UTC dates, the view by local dates
-  const from  = _cvYmd(_cvAddDays(range.start, -1));
-  const to    = _cvYmd(_cvAddDays(range.end, 1));
+  const mode  = _cvMode, anchor = _cvAnchor;
+  const range = _cvRange(mode, anchor);
+  const { from, to } = _cvQueryRange(range);
   const accounts = await _cvAccounts();
   _cvAccountList = accounts;
   document.getElementById('calViewBody').classList.add('calview-loading');
 
-  const results = await Promise.all(accounts.map(acc =>
-    fetch(`/api/dashboard/calendar/${encodeURIComponent(acc.accountId)}?from=${from}&to=${to}`)
-      .then(r => r.json().then(d => r.ok ? d : { events: [], error: d.error || `HTTP ${r.status}` }))
-      .catch(err => ({ events: [], error: err.message }))
-  ));
+  const results = await Promise.all(accounts.map(acc => _cvFetchRange(acc.accountId, from, to, { cached: true })));
   if (seq !== _cvLoadSeq) return;
+  _cvPrefetchAround(mode, anchor, accounts);
 
   _cvEvents = new Map();
   _cvErrors = [];

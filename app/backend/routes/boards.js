@@ -4,33 +4,37 @@ const fs      = require('fs');
 const path    = require('path');
 const { writeRateLimit }                          = require('../auth');
 const { getCouch, validBoardName, getBoardDb, loadBoardData } = require('../db');
+const { sharedGet, sharedDbList } = require('../shared-reads');
 const { DB_PREFIX, DOC_ID, ATTACHMENTS_DIR }      = require('../config');
 
-function getBoardAttachStats(name) {
+/** Board document without CouchDB's `_id` / `_rev` (what loadBoardData returns). */
+function _stripMeta({ _id, _rev, ...data }) { return data; }
+
+/** Count / size of a board's attachment files (async — this runs for every board on each GET /boards). */
+async function getBoardAttachStats(name) {
   const boardDir = path.join(ATTACHMENTS_DIR, name);
   let count = 0, size = 0;
-  if (!fs.existsSync(boardDir)) return { count, size };
-  for (const sub of fs.readdirSync(boardDir)) {
-    const subDir = path.join(boardDir, sub);
+  let subs;
+  try { subs = await fs.promises.readdir(boardDir, { withFileTypes: true }); } catch { return { count, size }; }
+  await Promise.all(subs.filter(d => d.isDirectory()).map(async d => {
+    const subDir = path.join(boardDir, d.name);
     try {
-      if (!fs.statSync(subDir).isDirectory()) continue;
-      for (const file of fs.readdirSync(subDir).filter(n => !n.startsWith('.'))) {
-        count++;
-        size += fs.statSync(path.join(subDir, file)).size;
-      }
+      const files = (await fs.promises.readdir(subDir)).filter(n => !n.startsWith('.'));
+      const stats = await Promise.all(files.map(f => fs.promises.stat(path.join(subDir, f)).catch(() => null)));
+      for (const st of stats) if (st) { count++; size += st.size; }
     } catch {}
-  }
+  }));
   return { count, size };
 }
 
 router.get('/boards', async (req, res) => {
   try {
     const couch = getCouch();
-    const all = await couch.db.list();
+    const all = await sharedDbList(couch);
     const names = all.filter(n => n.startsWith(DB_PREFIX)).map(n => n.slice(DB_PREFIX.length)).sort();
     const boards = await Promise.all(names.map(async name => {
       try {
-        const data = await loadBoardData(couch.use(DB_PREFIX + name));
+        const data = _stripMeta(await sharedGet(couch, DB_PREFIX + name, DOC_ID));
         const hideDone        = data.settings?.hideDoneInOverview !== false;
         const visibleCards    = col => col.cards.filter(c => !c.text?.startsWith('#'));
         const trackedCards    = col => col.cards.filter(c => !c.text?.startsWith('#') && !(hideDone && c.done));
@@ -60,7 +64,7 @@ router.get('/boards', async (req, res) => {
           ...(inProgressCount > 0 ? [{ pos: inProgressPos, type: 'inprogress', count: inProgressCount, columns: inProgressCols }] : []),
           ...trackedEntries,
         ].sort((a, b) => a.pos - b.pos).map(({ pos, ...rest }) => rest);
-        const { count: attachCount, size: attachSize } = getBoardAttachStats(name);
+        const { count: attachCount, size: attachSize } = await getBoardAttachStats(name);
         return { name, description: data.settings?.description || '', archived: data.settings?.archived || false, totalCards, columnBadges, attachCount, attachSize };
       } catch (e) {
         return { name, description: '', totalCards: 0, columnBadges: [], attachCount: 0, attachSize: 0 };
@@ -80,7 +84,7 @@ router.get('/achievements/range', async (req, res) => {
     const from = req.query.from || fromD.toISOString().slice(0, 10);
 
     const couch = getCouch();
-    const all   = await couch.db.list();
+    const all   = await sharedDbList(couch);
     const names = all.filter(n => n.startsWith(DB_PREFIX)).map(n => n.slice(DB_PREFIX.length));
 
     // Build per-day buckets for the requested range
@@ -96,7 +100,7 @@ router.get('/achievements/range', async (req, res) => {
 
     await Promise.all(names.map(async name => {
       try {
-        const data = await loadBoardData(couch.use(DB_PREFIX + name));
+        const data = _stripMeta(await sharedGet(couch, DB_PREFIX + name, DOC_ID));
         if (data.settings?.archived) return;
         for (const col of data.columns) {
           for (const card of col.cards) {
@@ -143,14 +147,14 @@ router.get('/achievements/today', async (req, res) => {
   try {
     const today = req.query.date || new Date().toISOString().slice(0, 10);
     const couch = getCouch();
-    const all   = await couch.db.list();
+    const all   = await sharedDbList(couch);
     const names = all.filter(n => n.startsWith(DB_PREFIX)).map(n => n.slice(DB_PREFIX.length));
     let created = 0, moved = 0, done = 0, inboxCreated = 0, hasPast = false;
     const createdBoards = {}, movedBoards = {}, doneBoards = {}, inboxCreatedBoards = {};
     const createdCards = [], movedCards = [], doneCards = [], inboxCreatedCards = [];
     await Promise.all(names.map(async name => {
       try {
-        const data = await loadBoardData(couch.use(DB_PREFIX + name));
+        const data = _stripMeta(await sharedGet(couch, DB_PREFIX + name, DOC_ID));
         if (data.settings?.archived) return;
         for (const col of data.columns) {
           for (const card of col.cards) {
@@ -220,7 +224,7 @@ router.post('/boards/:name/rename', writeRateLimit, async (req, res) => {
       if (err.statusCode === 412) return res.status(409).json({ error: 'A board with that name already exists' });
       throw err;
     }
-    const data = await loadBoardData(couch.use(DB_PREFIX + name));
+    const data = _stripMeta(await sharedGet(couch, DB_PREFIX + name, DOC_ID));
     await couch.use(DB_PREFIX + newName).insert({ _id: DOC_ID, ...data });
     await couch.db.destroy(DB_PREFIX + name);
     res.json({ ok: true });

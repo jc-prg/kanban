@@ -33,7 +33,8 @@ const PROVIDERS = {
   },
   weather: { fetch: settings => fetchWeather(settings) },
   cvapp:   { fetch: settings => fetchApplications(settings) },
-  notes:   { fetch: () => fetchNoteTrees() },
+  // Auto-refresh (?quiet=1): answer from the index, the WebDAV check runs in the background
+  notes:   { fetch: (settings, req) => fetchNoteTrees({ waitMs: req.query.quiet === '1' ? 0 : 3000 }) },
 };
 
 async function _loadConfig() {
