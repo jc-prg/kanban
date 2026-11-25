@@ -368,3 +368,40 @@ img.att-img--loading {
 }
 @keyframes att-img-shimmer { from { background-position: 100% 0; } to { background-position: -100% 0; } }
 @media (prefers-reduced-motion: reduce) { img.att-img--loading { animation: none; } }
+
+/* Footnotes like Obsidian (footnotes.js): [^id] → superscript number, list at the end with ↩ back links,
+   hover popover with the footnote text (menu format), the jump target flashes */
+.footnote-ref { line-height: 0; }
+.footnote-ref a {
+  color: var(--accent);
+  cursor: pointer;
+  text-decoration: none;
+  font-size: 0.8em;
+  padding: 0 1px;
+}
+.footnote-ref a:hover { text-decoration: underline; }
+section.footnotes { font-size: 0.9em; color: var(--text-muted); margin-top: 12px; }
+section.footnotes hr { border: none; border-top: 1px solid var(--border); margin: 8px 0; }
+section.footnotes ol { margin: 0; padding-left: 22px; }
+section.footnotes li { margin: 3px 0; border-radius: 3px; }
+.footnote-backref { cursor: pointer; text-decoration: none; color: var(--text-muted); margin-left: 2px; }
+.footnote-backref:hover { color: var(--accent); }
+.fn-flash { animation: fn-flash 1.6s ease-out; }
+@keyframes fn-flash { from { background: color-mix(in srgb, var(--accent) 30%, transparent); } to { background: transparent; } }
+@media (prefers-reduced-motion: reduce) { .fn-flash { animation: none; outline: 2px solid var(--accent); } }
+.fn-popover.card-desc-preview {
+  position: fixed;
+  z-index: 10100;
+  display: none;
+  width: max-content;
+  padding: 8px 10px;
+  font-size: 0.8rem;
+  line-height: 1.5;
+  background: var(--menu-bg);
+  border: 1px solid var(--menu-border);
+  box-shadow: var(--menu-shadow);
+  border-radius: 8px;
+  cursor: default;
+}
+.fn-popover.card-desc-preview:hover { background: var(--menu-bg); border-color: var(--menu-border); }
+.fn-popover-empty { color: var(--text-muted); font-style: italic; }

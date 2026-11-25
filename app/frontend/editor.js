@@ -137,9 +137,12 @@ function _annotateBlocks(el, text) {
   if (!window.marked) return;
   const tokens = marked.lexer(text);
   const infos = [];
+  const fnDefs = new Map();   // footnote id → source of its definition (rendered as the list at the end, footnotes.js)
   let pos = 0;
   for (const token of tokens) {
-    if (token.type !== 'space') {
+    if (token.type === 'footnoteDef') {
+      if (!fnDefs.has(token.id)) fnDefs.set(token.id, { pos, len: token.raw.length });
+    } else if (token.type !== 'space') {
       infos.push({ pos, len: token.raw.length });
       if (token.items) {
         let iPos = pos;
@@ -165,6 +168,10 @@ function _annotateBlocks(el, text) {
         li.dataset.scLen = linfo.len;
       }
     }
+  }
+  for (const li of el.querySelectorAll(':scope > section.footnotes li[data-fn-id]')) {
+    const def = fnDefs.get(li.dataset.fnId);
+    if (def) { li.dataset.sc = def.pos; li.dataset.scLen = def.len; }
   }
 }
 
@@ -297,21 +304,26 @@ function _activateEditor(id, srcPos, viewFraction) {
   entry.preview.style.display = 'none';
   entry.editorWrap.style.display = '';
 
+  const view = entry.view;
+  // The editor was display: none — let CodeMirror measure its real size before it draws.
+  view.requestMeasure();
   if (srcPos !== undefined) {
-    const clampedPos = Math.max(0, Math.min(entry.view.state.doc.length, srcPos));
-    entry.view.dispatch({ selection: { anchor: clampedPos } });
-    requestAnimationFrame(() => {
-      const scroller = entry.view.scrollDOM;
-      const cursorCoords = entry.view.coordsAtPos(clampedPos);
-      if (cursorCoords && viewFraction !== undefined) {
-        const editorRect = scroller.getBoundingClientRect();
-        const targetY = editorRect.top + viewFraction * scroller.clientHeight;
-        scroller.scrollTop += cursorCoords.top - targetY;
-      }
+    const clampedPos = Math.max(0, Math.min(view.state.doc.length, srcPos));
+    // Scroll through CodeMirror (scrollIntoView effect), never via scrollTop from outside: CodeMirror only
+    // draws the lines it measured as visible, and a scrollTop set afterwards left its viewport at the old
+    // position — only the cursor line was drawn, the text before and after it stayed blank (same fix as the CV-App).
+    const scroller = view.scrollDOM;
+    const yMargin = viewFraction !== undefined
+      ? Math.max(4, Math.min(viewFraction * scroller.clientHeight - 10, scroller.clientHeight * 0.85))
+      : scroller.clientHeight / 3;
+    view.dispatch({
+      selection: { anchor: clampedPos },
+      effects: EditorView.scrollIntoView(clampedPos, { y: 'start', yMargin }),
     });
   }
 
-  entry.view.focus();
+  view.focus();
+  requestAnimationFrame(() => view.requestMeasure());
 }
 
 function _deactivateEditor(id) {
@@ -420,6 +432,7 @@ function createMarkdownEditor(id, { onChange, onPreview, sanitizeOpts } = {}) {
 
   // Click preview → switch to editor, placing cursor at the clicked position
   preview.addEventListener('click', e => {
+    if (e.target.closest('.footnote-ref, .footnote-backref')) return;   // jump inside the preview (footnotes.js)
     const previewRect = preview.getBoundingClientRect();
     const viewFraction = Math.max(0, Math.min(1, (e.clientY - previewRect.top) / preview.clientHeight));
 

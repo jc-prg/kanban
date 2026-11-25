@@ -3,7 +3,7 @@
  * E2E — 3.3 Column & card CRUD
  *
  * Each test resets the board to a known seed state before running.
- * Scenarios: E-B-1 … E-B-11, UR-E-1 … UR-E-5 (unread state)
+ * Scenarios: E-B-1 … E-B-13, UR-E-1 … UR-E-5 (unread state)
  */
 const { test, expect } = require('@playwright/test');
 const path = require('path');
@@ -151,6 +151,62 @@ test.describe('3.3 Column & card CRUD', () => {
     await expect(page.locator('#dialogBackdrop')).toBeVisible();
     await page.click('#dialogOkBtn');
     await expect(page.locator('.card').filter({ hasText: 'First Card' })).toHaveCount(0);
+  });
+
+  // E-B-12 -----------------------------------------------------------------
+  test('E-B-12: click into a scrolled preview → editor draws the lines around the cursor, not only the cursor line', async ({ page }) => {
+    const desc = Array.from({ length: 150 }, (_, i) => `Sentence number ${i + 1} of the long description. ` + 'Lorem ipsum dolor sit amet, consectetur adipiscing elit. '.repeat(6)).join('\n\n');
+    const seed = structuredClone(SEED_STATE);
+    seed.columns[0].cards[0].description = desc;
+    await apiPut(`/api/${BOARD}/board`, seed);
+    await page.reload();
+    await page.locator('.card').filter({ hasText: 'First Card' }).first().click();
+    await expect(page.locator('#modal')).toBeVisible();
+    const preview = page.locator('#cardDesc-mount .cm-preview');
+    await expect(preview).toContainText('Sentence number 150');
+    // Scroll the preview into the middle and click a paragraph in its lower part
+    await preview.evaluate(el => { el.scrollTop = el.scrollHeight / 2; });
+    const target = await preview.evaluate(el => {
+      const r = el.getBoundingClientRect();
+      const p = [...el.querySelectorAll('p')].find(p => p.getBoundingClientRect().top > r.top + r.height * 0.6);
+      const pr = p.getBoundingClientRect();
+      return { x: pr.left + 20, y: pr.top + pr.height / 2, text: p.textContent };
+    });
+    await page.mouse.click(target.x, target.y);
+    await expect(page.locator('#cardDesc-mount .cm-editor')).toBeVisible();
+    await page.waitForTimeout(300);
+    // Every probe point across the editor's visible area lands on a drawn line (undrawn lines are a .cm-gap / blank)
+    const probe = await page.locator('#cardDesc-mount .cm-scroller').evaluate(sc => {
+      const r = sc.getBoundingClientRect();
+      const x = r.left + r.width / 2, misses = [], texts = new Set();
+      for (let y = r.top + 14; y < r.bottom - 14; y += 15) {
+        const line = document.elementFromPoint(x, y)?.closest('.cm-line');
+        if (!line) misses.push(Math.round(y - r.top)); else texts.add(line.textContent.trim());
+      }
+      return { misses, texts: [...texts] };
+    });
+    expect(probe.misses).toEqual([]);
+    expect(probe.texts).toContain(target.text.trim());
+  });
+
+  // E-B-13 -----------------------------------------------------------------
+  test('E-B-13: Obsidian footnotes in the card preview — numbers, list at the end, jump + popover', async ({ page }) => {
+    const seed = structuredClone(SEED_STATE);
+    seed.columns[0].cards[0].description = 'Claim one[^src] and two^[inline note].\n\n[^src]: The **source**\n';
+    await apiPut(`/api/${BOARD}/board`, seed);
+    await page.reload();
+    await page.locator('.card').filter({ hasText: 'First Card' }).first().click();
+    const preview = page.locator('#cardDesc-mount .cm-preview');
+    await expect(preview.locator('sup.footnote-ref')).toHaveText(['1', '2']);
+    await expect(preview.locator('section.footnotes li')).toHaveCount(2);
+    await expect(preview).not.toContainText('[^src]');
+    await preview.locator('sup.footnote-ref').first().hover();
+    await expect(page.locator('.fn-popover')).toBeVisible();
+    await expect(page.locator('.fn-popover strong')).toHaveText('source');
+    // Clicking a reference jumps to the footnote and does not open the editor
+    await preview.locator('sup.footnote-ref a').first().click();
+    await expect(preview.locator('section.footnotes li').first()).toHaveClass(/fn-flash/);
+    await expect(page.locator('#cardDesc-mount .cm-editor')).toBeHidden();
   });
 
   // E-B-7 ------------------------------------------------------------------
