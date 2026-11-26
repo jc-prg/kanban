@@ -66,10 +66,11 @@ const SEED_STATE = {
   ],
 };
 
-/** Ctrl+F, then pick a category in the overview. */
+/** Ctrl+F on the board page (opens with the card search), then switch the category via the header icons. */
 async function openFind(page, mode = 'cards') {
   await page.keyboard.press('Control+f');
-  await page.click(`#searchOverview [data-mode="${mode}"]`);
+  await expect(page.locator('#searchToggleCards')).toHaveClass(/active/);
+  if (mode !== 'cards') await page.click(`#searchToggle${mode[0].toUpperCase()}${mode.slice(1)}`);
 }
 
 async function resetBoard() {
@@ -94,17 +95,16 @@ test.describe('3.5 Search', () => {
   });
 
   // E-S-1 ------------------------------------------------------------------
-  test('E-S-1: Ctrl+F opens the Find dialog with the category overview; a pick shows its search', async ({ page }) => {
+  test('E-S-1: Ctrl+F on a board opens the Find dialog directly with the card search', async ({ page }) => {
     await expect(page.locator('#searchBackdrop')).toBeHidden();
     await page.keyboard.press('Control+f');
     await expect(page.locator('#searchBackdrop')).toBeVisible();
-    await expect(page.locator('#searchOverview')).toBeVisible();
-    await expect(page.locator('#searchMain')).toBeHidden();
-    await expect(page.locator('.search-scope')).toBeHidden();
-    await page.click('#searchOverview [data-mode="cards"]');
     await expect(page.locator('#searchOverview')).toBeHidden();
+    await expect(page.locator('#searchMain')).toBeVisible();
+    await expect(page.locator('.search-scope')).toBeVisible();
     await expect(page.locator('#searchText')).toBeFocused();
     await expect(page.locator('#searchToggleCards')).toHaveClass(/active/);
+    await expect(page.locator('#searchColumnList label')).toHaveCount(2);   // this board's column filter
   });
 
   // E-S-2 ------------------------------------------------------------------
@@ -180,7 +180,7 @@ test.describe('3.5 Search', () => {
   });
 
   // E-S-7 ------------------------------------------------------------------
-  test('E-S-7: panel layout, overview, icon switch; Events: 3 characters, account, date range, result opens the detail panel', async ({ page }) => {
+  test('E-S-7: panel layout, icon switch; Events: 3 characters, account, date range, result opens the detail panel; overview on Today', async ({ page }) => {
     const calls = [];
     // One handler for the whole search API (the last registered handler for a URL runs first)
     await page.route('**/api/today/search**', r => {
@@ -199,23 +199,15 @@ test.describe('3.5 Search', () => {
 
     await page.keyboard.press('Control+f');
     const modal = page.locator('#searchBackdrop .search-modal');
-    // Panel format: header bar with the title and a close icon; the overview lists all four categories
+    // Panel format: header bar with the title and a close icon; the board page starts with cards
     await expect(modal).toHaveClass(/panel-modal/);
-    await expect(modal.locator('.panel-modal-bar .panel-hdr-title')).toHaveText('Find');
+    await expect(modal.locator('.panel-modal-bar .panel-hdr-title')).toHaveText('Find cards');
     await expect(page.locator('#searchCloseBtn')).toBeHidden();
-    const tiles = page.locator('#searchOverview .search-ov-btn');
-    await expect(tiles.filter({ visible: true })).toHaveCount(4);
-    expect(await tiles.evaluateAll(els => els.map(e => e.dataset.mode))).toEqual(['cards', 'pages', 'events', 'mail']);
-    await expect(tiles.first().locator('svg')).toBeVisible();
-    // 2 × 2, centred in the dialog
-    const boxes = await tiles.evaluateAll(els => els.map(e => { const r = e.getBoundingClientRect(); return [Math.round(r.x), Math.round(r.y)]; }));
-    expect(boxes[0][1]).toBe(boxes[1][1]);
-    expect(boxes[2][1]).toBe(boxes[3][1]);
-    expect(boxes[0][0]).toBe(boxes[2][0]);
-    const ov = await page.locator('#searchOverview').boundingBox(), first = await tiles.first().boundingBox(), last = await tiles.last().boundingBox();
-    expect(Math.abs((first.x - ov.x) - (ov.x + ov.width - last.x - last.width))).toBeLessThan(2);
+    await expect(page.locator('#searchOverview')).toBeHidden();
+    await expect(page.locator('#searchToggleEvents')).toBeVisible();   // sources loaded
 
-    await page.click('#searchOverview [data-mode="events"]');
+    await page.click('#searchToggleEvents');
+    await expect(modal.locator('.panel-modal-bar .panel-hdr-title')).toHaveText('Find events');
     // Header switch: icons only (label in the tooltip)
     await expect(page.locator('#searchToggleEvents')).toHaveClass(/active/);
     await expect(page.locator('#searchToggleEvents')).toHaveText('');
@@ -261,11 +253,34 @@ test.describe('3.5 Search', () => {
     await expect(page.locator('#dashboardDetailTitle')).toHaveText('ACME kickoff');
     await page.click('#dashboardDetailClose');
 
-    // Every Find starts with the overview; the close icon closes the dialog
+    // Every Find on a board starts with cards again; the close icon closes the dialog
     await page.keyboard.press('Control+f');
-    await expect(page.locator('#searchOverview')).toBeVisible();
+    await expect(page.locator('#searchToggleCards')).toHaveClass(/active/);
+    await expect(page.locator('#searchOverview')).toBeHidden();
     await modal.locator('.panel-modal-bar .dashboard-detail-close').click();
     await expect(page.locator('#searchBackdrop')).toBeHidden();
+
+    // Today: Find opens with the overview of all four categories — 2 × 2, centred in the dialog
+    await page.goto('/today');
+    await page.locator('#headerMenuBtn').waitFor();
+    await page.click('#headerMenuBtn');
+    await page.click('#menuFindCard');
+    await expect(page.locator('#searchOverview')).toBeVisible();
+    await expect(page.locator('#searchMain')).toBeHidden();
+    await expect(page.locator('.search-scope')).toBeHidden();
+    await expect(page.locator('#searchTitle')).toHaveText('Find');
+    const tiles = page.locator('#searchOverview .search-ov-btn');
+    await expect(tiles.filter({ visible: true })).toHaveCount(4);
+    expect(await tiles.evaluateAll(els => els.map(e => e.dataset.mode))).toEqual(['cards', 'pages', 'events', 'mail']);
+    await expect(tiles.first().locator('svg')).toBeVisible();
+    const boxes = await tiles.evaluateAll(els => els.map(e => { const r = e.getBoundingClientRect(); return [Math.round(r.x), Math.round(r.y)]; }));
+    expect(boxes[0][1]).toBe(boxes[1][1]);
+    expect(boxes[2][1]).toBe(boxes[3][1]);
+    expect(boxes[0][0]).toBe(boxes[2][0]);
+    const ov = await page.locator('#searchOverview').boundingBox(), first = await tiles.first().boundingBox(), last = await tiles.last().boundingBox();
+    expect(Math.abs((first.x - ov.x) - (ov.x + ov.width - last.x - last.width))).toBeLessThan(2);
+    await page.click('#searchOverview [data-mode="cards"]');
+    await expect(page.locator('#searchToggleCards')).toHaveClass(/active/);
   });
 
   // E-S-8 ------------------------------------------------------------------
@@ -300,9 +315,9 @@ test.describe('3.5 Search', () => {
     });
 
     await page.keyboard.press('Control+f');
-    await expect(page.locator('#searchOverview [data-mode="mail"]')).toBeVisible();
-    await expect(page.locator('#searchOverview [data-mode="events"]')).toBeHidden();   // no calendar accounts
-    await page.click('#searchOverview [data-mode="mail"]');
+    await expect(page.locator('#searchToggleMail')).toBeVisible();
+    await expect(page.locator('#searchToggleEvents')).toBeHidden();   // no calendar accounts
+    await page.click('#searchToggleMail');
     await expect(page.locator('#searchToggleEvents')).toBeHidden();
     await expect(page.locator('#searchAccountFilters')).toBeVisible();
     await expect(page.locator('#searchRangeFilters')).toBeVisible();
@@ -401,7 +416,7 @@ test.describe('3.5 Search', () => {
       await expect(page.locator('.column')).toHaveCount(2, { timeout: 10_000 });
       await page.click('#headerMenuBtn');
       await page.click('#menuFindCard');
-      await page.click('#searchOverview [data-mode="cards"]');
+      await expect(page.locator('#searchToggleCards')).toHaveClass(/active/);
       // Rows = distinct bottoms of the visible filter controls (rows align at the bottom); none sticks out of the dialog
       const rows = sel => page.evaluate(sel => {
         const els = [...document.querySelectorAll(sel)].filter(e => e.offsetParent && e.getBoundingClientRect().width);

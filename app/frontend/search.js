@@ -1,5 +1,7 @@
-// Find dialog (header menu "Find", Ctrl+F). Opens with an overview of the categories (Cards, Pages,
-// Events, Mail — big icons); after a pick, an icon switch in the header bar changes between them.
+// Find dialog (header menu "Find", Ctrl+F). Where it opens depends on where it is called from: an open
+// mail view → mail search, an open calendar view → event search, a board page → card search, Today →
+// an overview of the categories (Cards, Pages, Events, Mail — big icons); the icon switch in the header
+// bar changes between them.
 // Cards / pages: this board (board page) or all boards (Today), filtered in the browser. Events and
 // mail are searched server-side (GET /api/today/search/:type, ≥ 3 characters) with account and date
 // range filters, mail also by folder; their results open the detail panel.
@@ -15,16 +17,26 @@
   const MIN_CHARS   = 3;
   const DEBOUNCE_MS = 350;
   const REMOTE = new Set(['events', 'mail']);
+  const TITLES = { cards: 'cards', pages: 'pages', events: 'events', mail: 'mail' };   // header: "Find <type>"
   let _sources     = null;        // { types, mailAccounts, calendarAccounts } — GET /api/today/search
   const _folders   = new Map();   // mail account id → folder list (promise)
   const _account   = { events: '', mail: '' };   // account filter per mode ('' = all)
   // parts: slot id → { status, items, total, error, truncated, acc }; message: shown instead of results (invalid range)
   let _remote      = { key: '', parts: {}, ctrl: null, timer: 0, message: '' };
+  let _openSeq     = 0;           // discards a start mode resolved after a newer open / close
+
+  /** Category Find starts with: the open mail / calendar view's, else cards on a board page, else the overview. */
+  function startMode() {
+    if (typeof _mvIsOpen === 'function' && _mvIsOpen()) return 'mail';
+    if (typeof _cvIsOpen === 'function' && _cvIsOpen()) return 'events';
+    return ROUTE === 'board' ? 'cards' : null;
+  }
 
   /** Overview of the categories (no mode) or one category's search. */
   function setSearchMode(mode) {
     if (REMOTE.has(mode) && !(_sources?.types || []).includes(mode)) mode = null;
     searchMode = mode;
+    document.getElementById('searchTitle').textContent = mode ? `Find ${TITLES[mode]}` : 'Find';
     document.getElementById('searchOverview').hidden = !!mode;
     document.getElementById('searchMain').hidden     = !mode;
     document.querySelector('.search-scope').hidden    = !mode;
@@ -110,7 +122,7 @@
     if ([...sel.options].some(o => o.value === keep)) sel.value = keep;
   }
 
-  /** `text`: prefill the search text (Find tile's detailed find). */
+  /** `text`: prefill the search text (Find tile's detailed find). Start category: see `startMode`. */
   window.openSearch = function ({ text } = {}) {
     // Board page: this board's cards / notes; Today: all boards (results open in place)
     dashMode = ROUTE !== 'board';
@@ -122,10 +134,22 @@
 
     document.getElementById('searchBackdrop').style.display = 'flex';
     if (typeof text === 'string' && text) document.getElementById('searchText').value = text;
-    setSearchMode(null);   // start with the overview of the categories
-    loadSources();
+    const sources = loadSources();
     renderPriorityFilter();
     if (!dashMode) renderColumnFilter();
+    const mode = startMode(), seq = ++_openSeq;
+    if (REMOTE.has(mode)) {
+      // Mail / events need the sources first (accounts); nothing is shown until then
+      if (mode === 'mail' && typeof _mvAccountId !== 'undefined' && _mvAccountId) _account.mail = _mvAccountId;
+      document.getElementById('searchOverview').hidden = true;
+      document.getElementById('searchMain').hidden     = true;
+      document.querySelector('.search-scope').hidden    = true;
+      sources.then(() => {
+        if (seq === _openSeq && document.getElementById('searchBackdrop').style.display !== 'none') setSearchMode(mode);
+      });
+    } else {
+      setSearchMode(mode);
+    }
 
     if (dashMode) {
       _dashLoaded    = false;

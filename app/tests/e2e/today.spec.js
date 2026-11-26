@@ -1361,6 +1361,49 @@ test.describe('Today page', () => {
     await expect(page.locator('#boardSwitchMenu .board-switch-item')).toHaveText(['alpha', 'e2e-today']);
   });
 
+  test('E-T-79 Find starts where it is called: overview on Today, events from the calendar view, mail (the open account) from the mail view', async ({ page }) => {
+    const state = { layouts: LAYOUTS };
+    await mockApis(page, state);
+    await page.route('**/api/today/search**', r => r.fulfill({ json: { types: ['cards', 'notes', 'events', 'mail'],
+      mailAccounts: [{ id: 'ma-a', label: 'Work' }, { id: 'ma-s', label: 'Home' }], calendarAccounts: [{ id: 'ca-e2e', label: 'Work' }] } }));
+    await page.route('**/api/dashboard/mail-hidden-folders', r => r.fulfill({ json: { folders: {} } }));
+    await page.route('**/api/dashboard/mail/ma-s/**', r => {
+      const p = new URL(r.request().url()).pathname.replace('/api/dashboard/mail/ma-s', '');
+      if (p === '/folders') return r.fulfill({ json: { folders: [{ path: 'INBOX', name: 'INBOX', delimiter: '/', parent: '', specialUse: '\\Inbox', messages: 0, unseen: 0 }] } });
+      if (p === '/messages') return r.fulfill({ json: { messages: [], total: 0, page: 0, pageSize: 50 } });
+      return r.fulfill({ json: { size: 0, messages: 0 } });
+    });
+    const find = async () => { await page.click('#headerMenuBtn'); await page.click('#menuFindCard'); };
+
+    // Today: the category overview
+    await page.goto('/today');
+    await page.locator('.today-tile[data-tile="agenda"]').waitFor();
+    await find();
+    await expect(page.locator('#searchOverview')).toBeVisible();
+    await expect(page.locator('#searchMain')).toBeHidden();
+    await page.keyboard.press('Escape');
+
+    // Calendar view: the event search
+    await page.goto('/today?cal=week');
+    await expect(page.locator('#calView')).toBeVisible();
+    await page.keyboard.press('Control+f');
+    await expect(page.locator('#searchToggleEvents')).toHaveClass(/active/);
+    await expect(page.locator('#searchOverview')).toBeHidden();
+    await expect(page.locator('#searchText')).toBeFocused();
+    await page.keyboard.press('Escape');
+
+    // Mail view: the mail search, the open account preselected
+    await page.route('**/api/dashboard/config', r => r.fulfill({ json: { calendarAccounts: [], mailAccounts: [{ id: 'ma-a', label: 'Work' }, { id: 'ma-s', label: 'Home' }] } }));
+    await page.goto('/today?mail=ma-s&folder=INBOX');
+    await expect(page.locator('#mailView')).toBeVisible();
+    await find();
+    await expect(page.locator('#searchToggleMail')).toHaveClass(/active/);
+    await expect(page.locator('#searchOverview')).toBeHidden();
+    await expect(page.locator('#searchAccount')).toHaveValue('ma-s');
+    await expect(page.locator('#searchTitle')).toHaveText('Find mail');
+    await expect(page.locator('#searchText')).toBeFocused();
+  });
+
   test('E-T-28 calendar / mail view open over a board without loading Today; close returns to the board', async ({ page }) => {
     const state = { layouts: LAYOUTS };
     await mockApis(page, state);
