@@ -1,6 +1,6 @@
 {
   "name": "kanban",
-  "version": "1.20.15",
+  "version": "1.20.16",
   "description": "## Setup & Start",
   "main": "backend/server.js",
   "scripts": {
