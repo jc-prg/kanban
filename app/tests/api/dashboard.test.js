@@ -961,3 +961,31 @@ test('DB-55 calendar cache: servers with a ctag are answered from the cache (≤
   await request(app).get(url).set(AUTH)
   expect(reports()).toBe(3)
 })
+
+test('DB-56 calendar cache: ?fresh=1 (Refresh button) skips the 60 s window — tag checked, REPORT only when it changed', async () => {
+  const { clearCalendarEventCache } = require('../../backend/dashboard/calendar')
+  clearCalendarEventCache()
+  _storedConfig = { mailAccounts: [], calendarAccounts: [_calAccount({ id: 'ca-fr' })] }
+  const ics = makeIcs('uid-fr@ex', '20260304T090000Z', '20260304T100000Z', 'Fresh')
+  let ctag = 'v1'
+  const calls = []
+  vi.stubGlobal('fetch', async (url, opts = {}) => {
+    calls.push(opts.method || 'GET')
+    if (opts.method === 'PROPFIND' && String(opts.body).includes('getctag'))
+      return { ok: true, status: 207, text: async () => `<d:multistatus xmlns:d="DAV:" xmlns:cs="http://calendarserver.org/ns/"><d:response><d:propstat><d:prop><cs:getctag>${ctag}</cs:getctag></d:prop></d:propstat></d:response></d:multistatus>` }
+    return { ok: true, status: 207, text: async () => calDavXml(ics) }
+  })
+  const url = '/api/dashboard/calendar/ca-fr?from=2026-03-02&to=2026-03-09'
+  const reports = () => calls.filter(m => m === 'REPORT').length
+  const tagChecks = () => calls.filter(m => m === 'PROPFIND').length
+
+  await request(app).get(url).set(AUTH)
+  expect(reports()).toBe(1)
+  const tags = tagChecks()
+  expect((await request(app).get(`${url}&fresh=1`).set(AUTH)).body.events).toHaveLength(1)
+  expect(tagChecks()).toBe(tags + 1)                  // asked the server at once
+  expect(reports()).toBe(1)                           // tag unchanged → cache
+  ctag = 'v2'
+  expect((await request(app).get(`${url}&fresh=1`).set(AUTH)).body.events).toHaveLength(1)
+  expect(reports()).toBe(2)                           // changed → fetched again within the 60 s
+})

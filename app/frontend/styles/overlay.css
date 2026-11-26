@@ -929,6 +929,8 @@
 
 .card-info-table th,
 .card-info-table td { text-align: left; padding: 5px 8px; vertical-align: top; }
+.card-info-sep { margin: 0; cursor: pointer; vertical-align: middle; }
+.card-info-table th label { cursor: pointer; }
 
 .card-info-table th {
   color: var(--text-muted);

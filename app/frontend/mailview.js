@@ -720,6 +720,13 @@ async function _mvReload() {
   ]);
 }
 
+/** Refresh button: folder trees (unread counts), the open folder's list and size; the open message stays. */
+async function _mvRefresh() {
+  if (!_mvAccounts.length || !_mvAccountId) return _mvReload();
+  _mvLoadFolderSize();
+  await Promise.all([..._mvAccounts.map(a => _mvLoadFolders(a.accountId)), _mvLoadList(0)]);
+}
+
 async function _mvLoadFolders(accountId) {
   try {
     const data = await _mvJson(_mvApi(accountId, '/folders?status=1'));
@@ -3548,6 +3555,8 @@ document.addEventListener('DOMContentLoaded', () => {
     if (head) _mvLoadMailboxSize(head.dataset.mvAccount);
   });
   document.getElementById('mailViewClose').addEventListener('click', closeMailView);
+  // Refresh: only the mail view (the page behind it is left alone)
+  document.getElementById('mailViewRefresh').addEventListener('click', () => _mvRefresh());
   document.getElementById('mailViewCompose').addEventListener('click', () => _mvOpenCompose('new'));
   document.getElementById('mailViewSettings').addEventListener('click', () => openSettingsDialog('mail-accounts'));
   document.getElementById('mailViewFoldersBtn').addEventListener('click', () => _mvSetPane('folders'));

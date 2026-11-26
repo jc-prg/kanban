@@ -770,7 +770,7 @@ function clearCalendarUrlCache(accountId) {
   else _urlCache.clear();
 }
 
-async function fetchRawEvents(account, timeoutMs = FETCH_TIMEOUT_MS, { lookaheadDays, rangeStart, rangeEnd, uid } = {}) {
+async function fetchRawEvents(account, timeoutMs = FETCH_TIMEOUT_MS, { lookaheadDays, rangeStart, rangeEnd, uid, fresh = false } = {}) {
   const { type, url, user, password } = account;
   const headers = {};
   if (user && password) {
@@ -815,7 +815,8 @@ async function fetchRawEvents(account, timeoutMs = FETCH_TIMEOUT_MS, { lookahead
         : null;
       const cached = cacheKey && _eventCache.get(cacheKey);
       if (cached && Date.now() - cached.at < EVENT_CACHE_MAX_MS) {
-        if (Date.now() - cached.checked < EVENT_CACHE_FRESH_MS) return { events: _cloneEvents(cached.events), error: null };
+        // `fresh` (manual refresh): always ask the server whether the collection changed
+        if (!fresh && Date.now() - cached.checked < EVENT_CACHE_FRESH_MS) return { events: _cloneEvents(cached.events), error: null };
         const tag = await _collectionTag(targetUrl, headers, controller.signal);
         if (tag && tag === cached.tag) {
           cached.checked = Date.now();
@@ -873,14 +874,14 @@ async function fetchRawEvents(account, timeoutMs = FETCH_TIMEOUT_MS, { lookahead
  * Fetch events for an account, filtered to the lookahead window.
  * Returns { events: Event[], error: string|null } — never throws.
  */
-async function fetchCalendarAccount(account, { lookaheadDays, rangeStart, rangeEnd } = {}) {
+async function fetchCalendarAccount(account, { lookaheadDays, rangeStart, rangeEnd, fresh = false } = {}) {
   try {
     if (rangeStart && rangeEnd) {
-      const { events } = await fetchRawEvents(account, FETCH_TIMEOUT_MS, { rangeStart, rangeEnd });
+      const { events } = await fetchRawEvents(account, FETCH_TIMEOUT_MS, { rangeStart, rangeEnd, fresh });
       return { events: filterRange(events, rangeStart, rangeEnd), error: null };
     }
     const days = lookaheadDays ?? account.lookaheadDays ?? 7;
-    const { events } = await fetchRawEvents(account, FETCH_TIMEOUT_MS, { lookaheadDays: days });
+    const { events } = await fetchRawEvents(account, FETCH_TIMEOUT_MS, { lookaheadDays: days, fresh });
     return { events: filterEvents(events, days), error: null };
   } catch (err) {
     return { events: [], error: err.message };

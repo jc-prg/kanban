@@ -1404,6 +1404,60 @@ test.describe('Today page', () => {
     await expect(page.locator('#searchText')).toBeFocused();
   });
 
+  test('E-T-80 view Refresh reloads only that view: calendar (fresh) / mail (folders, open folder, the open message stays); also over a board', async ({ page }) => {
+    const state = { layouts: LAYOUTS };
+    await mockApis(page, state);
+    await mockBoard(page, 'e2e-today', BOARD_TODAY, state);
+    await page.route('**/api/dashboard/mail-hidden-folders', r => r.fulfill({ json: { folders: {} } }));
+    await page.route('**/api/dashboard/mail/ma-r/**', r => {
+      const p = new URL(r.request().url()).pathname.replace('/api/dashboard/mail/ma-r', '');
+      if (p === '/folders') return r.fulfill({ json: { folders: [{ path: 'INBOX', name: 'INBOX', delimiter: '/', parent: '', specialUse: '\\Inbox', messages: 1, unseen: 0 }] } });
+      if (p === '/messages') return r.fulfill({ json: { messages: [{ id: '5', subject: 'Hello there', from: 'a@x', date: '2026-11-20T10:00:00Z', seen: true }], total: 1, page: 0, pageSize: 50 } });
+      if (p === '/message/5') return r.fulfill({ json: { id: '5', subject: 'Hello there', from: 'a@x', to: 'me@x', date: '2026-11-20T10:00:00Z', text: 'Body', attachments: [], seen: true } });
+      return r.fulfill({ json: { size: 0, messages: 0 } });
+    });
+    const calls = [];
+    page.on('request', r => { if (r.url().includes('/api/')) calls.push(new URL(r.url()).pathname + new URL(r.url()).search); });
+    const settle = () => page.waitForLoadState('networkidle');
+    const other = list => list.filter(u => u.startsWith('/api/today/') || /\/api\/dashboard\/mail(\?|$)/.test(u) || u.startsWith('/api/e2e-today/'));
+
+    // Calendar view on Today: only its range, past the server's short cache
+    await page.goto('/today?cal=week');
+    await expect(page.locator('#calView')).toBeVisible();
+    await settle();
+    calls.length = 0;
+    await page.click('#calViewRefresh');
+    await expect.poll(() => calls.filter(u => u.startsWith('/api/dashboard/calendar/ca-e2e?')).length).toBe(1);
+    expect(calls.find(u => u.startsWith('/api/dashboard/calendar/ca-e2e?'))).toContain('fresh=1');
+    await settle();
+    expect(other(calls)).toEqual([]);
+
+    // Mail view: folders + open folder; the open message stays
+    await page.route('**/api/dashboard/config', r => r.fulfill({ json: { calendarAccounts: [], mailAccounts: [{ id: 'ma-r', label: 'Work' }] } }));
+    await page.goto('/today?mail=ma-r&folder=INBOX');
+    await page.locator('#mailView .mv-msg', { hasText: 'Hello there' }).click();
+    await expect(page.locator('#mailViewReader')).toContainText('me@x');
+    await settle();
+    calls.length = 0;
+    await page.click('#mailViewRefresh');
+    await expect.poll(() => calls.some(u => u.startsWith('/api/dashboard/mail/ma-r/folders'))).toBe(true);
+    await expect.poll(() => calls.some(u => u.startsWith('/api/dashboard/mail/ma-r/messages'))).toBe(true);
+    await settle();
+    expect(other(calls)).toEqual([]);
+    expect(calls.filter(u => u === '/api/dashboard/config')).toEqual([]);
+    await expect(page.locator('#mailViewReader')).toContainText('me@x');
+
+    // Over a board: the button works there too and leaves the board alone
+    await page.goto('/board/e2e-today?mail=ma-r&folder=INBOX');
+    await expect(page.locator('#mailView .mv-msg', { hasText: 'Hello there' })).toBeVisible();
+    await settle();
+    calls.length = 0;
+    await page.click('#mailViewRefresh');
+    await expect.poll(() => calls.some(u => u.startsWith('/api/dashboard/mail/ma-r/messages'))).toBe(true);
+    await settle();
+    expect(other(calls)).toEqual([]);
+  });
+
   test('E-T-28 calendar / mail view open over a board without loading Today; close returns to the board', async ({ page }) => {
     const state = { layouts: LAYOUTS };
     await mockApis(page, state);

@@ -504,8 +504,6 @@ async function initToday() {
     else closeMailView();
   });
   document.getElementById('dashboardRefreshBtn').addEventListener('click', _todayRefreshAll);
-  // Calendar / mail view: the refresh icon sits in the view header (the app header button is hidden then)
-  for (const id of ['calViewRefresh', 'mailViewRefresh']) document.getElementById(id).addEventListener('click', _todayRefreshAll);
   // Phones: full-screen calendar / mail view (header icon), kept per browser
   _todaySetViewFs(_todayViewFs());
   document.querySelectorAll('[data-view-fs]').forEach(b => b.addEventListener('click', () => _todaySetViewFs(!_todayViewFs())));

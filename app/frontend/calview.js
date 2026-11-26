@@ -380,11 +380,12 @@ const _CV_CACHE_MS  = 2 * 60_000;
 const _CV_CACHE_MAX = 12;
 const _cvCache = new Map();   // `${accountId}|${from}|${to}` → { at, promise }
 
-function _cvFetchRange(accountId, from, to, { cached = false } = {}) {
+function _cvFetchRange(accountId, from, to, { cached = false, fresh = false } = {}) {
   const key = `${accountId}|${from}|${to}`;
   const hit = _cvCache.get(key);
   if (cached && hit && Date.now() - hit.at < _CV_CACHE_MS) return hit.promise;
-  const promise = fetch(`/api/dashboard/calendar/${encodeURIComponent(accountId)}?from=${from}&to=${to}`)
+  // fresh: the server asks the calendar whether it changed instead of answering from its 60 s window
+  const promise = fetch(`/api/dashboard/calendar/${encodeURIComponent(accountId)}?from=${from}&to=${to}${fresh ? '&fresh=1' : ''}`)
     .then(r => r.json().then(d => r.ok ? d : { events: [], error: d.error || `HTTP ${r.status}` }))
     .catch(err => ({ events: [], error: err.message }));
   _cvCache.delete(key);
@@ -410,8 +411,9 @@ function _cvPrefetchAround(mode, anchor, accounts) {
   (window.requestIdleCallback || (fn => setTimeout(fn, 300)))(run);
 }
 
-/** `cached`: navigation — reuse ranges loaded in the last minutes. Otherwise (refresh, after edits) all are fetched anew. */
-async function _cvLoad({ cached = false } = {}) {
+/** `cached`: navigation — reuse ranges loaded in the last minutes. Otherwise (refresh, after edits) all are fetched anew;
+ *  `fresh` (Refresh button): also past the server's short event cache. */
+async function _cvLoad({ cached = false, fresh = false } = {}) {
   if (!cached) _cvCache.clear();
   const seq   = ++_cvLoadSeq;
   const mode  = _cvMode, anchor = _cvAnchor;
@@ -421,7 +423,7 @@ async function _cvLoad({ cached = false } = {}) {
   _cvAccountList = accounts;
   document.getElementById('calViewBody').classList.add('calview-loading');
 
-  const results = await Promise.all(accounts.map(acc => _cvFetchRange(acc.accountId, from, to, { cached: true })));
+  const results = await Promise.all(accounts.map(acc => _cvFetchRange(acc.accountId, from, to, { cached: !fresh, fresh })));
   if (seq !== _cvLoadSeq) return;
   _cvPrefetchAround(mode, anchor, accounts);
 
@@ -1261,6 +1263,8 @@ document.addEventListener('DOMContentLoaded', () => {
   const body = document.getElementById('calViewBody');
 
   document.getElementById('calViewClose').addEventListener('click', closeCalView);
+  // Refresh: only the calendar view (the page behind it is left alone)
+  document.getElementById('calViewRefresh').addEventListener('click', () => _cvLoad({ fresh: true }));
   document.getElementById('calViewPrev').addEventListener('click', () => _cvNavigate(_cvStep(_cvMode, _cvAnchor, -1)));
   document.getElementById('calViewNext').addEventListener('click', () => _cvNavigate(_cvStep(_cvMode, _cvAnchor, 1)));
   document.getElementById('calViewToday').addEventListener('click', () => _cvNavigate(new Date()));

@@ -142,6 +142,41 @@ test.describe('3.3 Column & card CRUD', () => {
     await expect(page.locator('.card').filter({ hasText: 'Edited Card' })).toBeVisible();
   });
 
+  // E-B-14 -----------------------------------------------------------------
+  test('E-B-14: card info "Separator" checkbox follows a "# " title and adds / removes it', async ({ page }) => {
+    // Card dialog: the inline card info edits the title field
+    await page.locator('.card').filter({ hasText: 'First Card' }).first().click();
+    await expect(page.locator('#modal')).toBeVisible();
+    await page.click('#cardInfoBtn');
+    const box = page.locator('#cardInfoInlineContent [data-ci="separator"]');
+    await expect(box).not.toBeChecked();
+    await box.check();
+    await expect(page.locator('#cardText')).toHaveValue('# First Card');
+    await box.uncheck();
+    await expect(page.locator('#cardText')).toHaveValue('First Card');
+    await page.fill('#cardText', '# Typed');
+    await expect(box).toBeChecked();
+    await page.fill('#cardText', 'Typed');
+    await expect(box).not.toBeChecked();
+    await box.check();
+    await page.click('#modalSubmitBtn');
+    await expect(page.locator('#modal')).toBeHidden();
+    await expect(page.locator('.card.card--label').filter({ hasText: 'Typed' })).toBeVisible();
+
+    // Info dialog: a separator card is ticked; unticking saves the card without "# "
+    await page.evaluate(() => openCardInfo(state.columns[0].cards.find(c => c.id === 'id-lab1')));
+    const dlgBox = page.locator('#cardInfoContent [data-ci="separator"]');
+    await expect(dlgBox).toBeChecked();
+    const saved = waitForBoardSave(page);
+    await dlgBox.uncheck();
+    await expect(page.locator('#cardInfoContent .card-info-title')).toHaveText('Section Label');
+    await saved;
+    await expect(page.locator('.card:not(.card--label)').filter({ hasText: 'Section Label' })).toBeVisible();
+    await page.click('#cardInfoCloseBtn');
+    await page.reload();
+    await expect(page.locator('.card:not(.card--label)').filter({ hasText: 'Section Label' })).toBeVisible();
+  });
+
   // E-B-6 ------------------------------------------------------------------
   test('E-B-6: delete card via context menu → card removed', async ({ page }) => {
     const card = page.locator('.card').filter({ hasText: 'First Card' }).first();

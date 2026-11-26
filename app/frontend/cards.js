@@ -123,9 +123,9 @@ document.addEventListener('DOMContentLoaded', () => {
       const inlineEl = document.getElementById('cardInfoInline');
       const wasHidden = inlineEl.style.display === 'none';
       setCardSection('cardInfoInline', 'cardInfoBtn', wasHidden);
-      if (wasHidden) _renderCardInfoContent(card, document.getElementById('cardInfoInlineContent'), false);
+      if (wasHidden) _renderCardInfoContent(card, document.getElementById('cardInfoInlineContent'), false, false, { titleField: true });
     } else {
-      openCardInfo(card);
+      openCardInfo(card, { titleField: true });
     }
   });
 
@@ -1297,11 +1297,22 @@ async function _copyCardAttachments(srcBoard, srcCardId, dstBoard, dstCardId) {
 
 let dateEditMode = false;
 
+// Separator cards: the title starts with '#' (render.js shows them as a label without it).
+// Checking adds "# ", unchecking removes the leading '#' and the spaces after it.
+function _isSeparatorText(text) { return String(text || '').startsWith('#'); }
+function _separatorText(text, on) {
+  const t = String(text || '');
+  if (on) return _isSeparatorText(t) ? t : `# ${t}`;
+  return t.replace(/^#\s*/, '');
+}
+
 // Renders card info into `container`. `showTitle` controls whether the card
 // text heading is included (true = dialog, false = inline sidebar panel).
 // `isInline` changes post-action behaviour: moves close the card modal,
 // copies collapse the inline panel; in dialog mode both call closeCardInfo().
-function _renderCardInfoContent(card, container, showTitle, isInline) {
+// `titleField`: opened from the card dialog — the Separator checkbox edits its title field (saved with
+// the dialog) instead of the stored card.
+function _renderCardInfoContent(card, container, showTitle, isInline, { titleField = false } = {}) {
   container.innerHTML = '<span class="card-info-loading">Loading…</span>';
 
   function _done(isMove) {
@@ -1319,6 +1330,10 @@ function _renderCardInfoContent(card, container, showTitle, isInline) {
       if (showTitle) html += `<div class="card-info-title">${escHtml(card.text)}</div>`;
       html += '<table class="card-info-table">';
       html += `<tr><th>ID</th><td>${escHtml(card.id)}</td></tr>`;
+      // Inline (card dialog): follows the title field; dialog: the card's saved title
+      const titleInput = titleField ? document.getElementById('cardText') : null;
+      const sepOn = _isSeparatorText(titleInput ? titleInput.value : card.text);
+      html += `<tr><th><label for="cardInfoSep-${escHtml(card.id)}">Separator card</label></th><td><input type="checkbox" class="card-info-sep" id="cardInfoSep-${escHtml(card.id)}" data-ci="separator"${sepOn ? ' checked' : ''} aria-label="Separator card"></td></tr>`;
       if (dateEditMode) {
         html += `<tr><th>Created</th><td><input class="card-info-date-input" type="date" data-field="created" value="${escHtml(created || '')}"></td></tr>`;
       } else if (created) {
@@ -1368,6 +1383,31 @@ function _renderCardInfoContent(card, container, showTitle, isInline) {
         html += '<p class="card-info-empty">No move history.</p>';
       }
       container.innerHTML = html;
+
+      const sepBox = container.querySelector('[data-ci="separator"]');
+      if (titleInput) {
+        sepBox.addEventListener('change', () => {
+          titleInput.value = _separatorText(titleInput.value, sepBox.checked);
+          const titleEl = container.querySelector('.card-info-title');   // narrow screens: the info dialog over the card dialog
+          if (titleEl) titleEl.textContent = titleInput.value;
+          titleInput.dispatchEvent(new Event('input', { bubbles: true }));   // unsaved-changes tracking / autosave
+        });
+        // Typing "# " (or removing it) in the title ticks / unticks the box
+        const sync = () => { if (sepBox.isConnected) sepBox.checked = _isSeparatorText(titleInput.value); else titleInput.removeEventListener('input', sync); };
+        titleInput.addEventListener('input', sync);
+      } else {
+        sepBox.addEventListener('change', () => {
+          const liveCard = state.columns.flatMap(c => c.cards).find(c => c.id === card.id);
+          if (!liveCard) return;
+          liveCard.text = _separatorText(liveCard.text, sepBox.checked);
+          liveCard.lastModified = new Date().toISOString();
+          card.text = liveCard.text;
+          const titleEl = container.querySelector('.card-info-title');
+          if (titleEl) titleEl.textContent = liveCard.text;
+          render();
+          schedulesSave();
+        });
+      }
 
       if (dateEditMode) {
         container.querySelectorAll('.card-info-date-input').forEach(input => {
@@ -1467,11 +1507,11 @@ function _renderCardInfoContent(card, container, showTitle, isInline) {
     .catch(() => { container.innerHTML = '<span class="card-info-error">Failed to load card info.</span>'; });
 }
 
-function openCardInfo(card) {
+function openCardInfo(card, opts) {
   const backdrop = document.getElementById('cardInfoBackdrop');
   const content  = document.getElementById('cardInfoContent');
   backdrop.style.display = 'flex';
-  _renderCardInfoContent(card, content, true, false);
+  _renderCardInfoContent(card, content, true, false, opts);
 }
 
 function closeCardInfo() {

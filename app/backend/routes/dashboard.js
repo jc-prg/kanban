@@ -850,13 +850,14 @@ router.get('/dashboard/calendar/:accountId', withHandler(async (req, res) => {
     if (rangeEnd - rangeStart > CAL_RANGE_MAX_DAYS * 86_400_000) {
       return res.status(400).json({ error: `Range must not exceed ${CAL_RANGE_MAX_DAYS} days` });
     }
-    opts = { rangeStart, rangeEnd };
+    opts = { rangeStart, rangeEnd, fresh: req.query.fresh === '1' };   // fresh: manual refresh, skip the 60 s window
     const result = await fetchCalendarAccount(account, opts);
     return res.json({ type: account.type || 'caldav', ...result });
   }
 
   // Optional ?days=n override — clamped to [1, 365]; non-numeric → use account default
   const daysParam = parseInt(req.query.days, 10);
+  opts.fresh = req.query.fresh === '1';
   if (!isNaN(daysParam)) opts.lookaheadDays = Math.min(365, Math.max(1, daysParam));
 
   const result = await fetchCalendarAccount(account, opts);
