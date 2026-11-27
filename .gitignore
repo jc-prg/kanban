@@ -1,6 +1,6 @@
 .idea/
 .claude/
-./app/node_modules/
+app/node_modules/
 app/tests/e2e/.auth-state.json
 app/test-results/
 app/playwright-report/
@@ -10,3 +10,7 @@ app/playwright-report/
 # Ignore data directory contents but keep the directory itself
 data/*
 !data/.gitkeep
+
+# Runtime data of local / test runs (attachments, JSON backups, icons) and backup archives
+app/data/
+backup/
