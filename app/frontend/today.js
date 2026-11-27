@@ -1317,7 +1317,7 @@ function _todayEventHtml(item, day) {
       let loc = _todayDecodeEntities(ev.location).trim();
       if (meet && loc === meet.url) loc = '';   // the link replaces a bare meeting URL
       return `<span class="today-ev-line" title="${escHtml(title)}">${escHtml(title)}</span>`
-        + (loc ? `<span class="today-ev-line today-ev-loc" title="${escHtml(loc)}">${escHtml(loc)}</span>` : '')
+        + (loc ? `<span class="today-ev-line today-ev-loc" title="${escHtml(loc)}">${typeof _rtRouteBtnHtml === 'function' ? _rtRouteBtnHtml(loc, 11) : ''}${escHtml(loc)}</span>` : '')
         + (meet ? `<span class="today-ev-line">${_todayMeetingHtml(meet)}</span>` : '');
     })()}</span>${refs}
   </div>`;
@@ -2408,6 +2408,7 @@ function _todayWireDelegation() {
       return;
     }
     if (e.target.closest('.today-ev-meet')) return;   // meeting link opens itself in a new tab
+    if (e.target.closest('[data-route-to]')) return;  // route button: today-route.js (document listener)
     const ev = e.target.closest('.today-ev[data-uid]');
     if (ev) { _openEventDetail(ev.dataset.accountId, ev.dataset.uid, ev.dataset.webUrl || ''); return; }
     const mail = e.target.closest('.today-mail-row[data-msg-id]');
@@ -2927,6 +2928,9 @@ async function loadTodaySettings() {
   document.getElementById('todayStickiesRhythm').value = String(cfg.widgets?.stickies?.rhythm || 0);
   _todayRenderWidgetRows(cfg);
   document.getElementById('todayWeatherLabel').textContent = w.lat != null ? `${w.label || ''} (${(+w.lat).toFixed(2)}, ${(+w.lon).toFixed(2)})` : 'not set';
+  const home = cfg.widgets?.map?.home;
+  document.getElementById('todayMapHomeLabel').textContent = home ? home.label : 'not set';
+  document.getElementById('todayMapHomeClearBtn').hidden = !home;
   document.getElementById('todayCvApiUrl').value    = cv.apiUrl || '';
   document.getElementById('todayCvPublicUrl').value = cv.publicUrl || '';
   const keyEl = document.getElementById('todayCvApiKey');
@@ -3089,6 +3093,42 @@ function initTodaySettings() {
   };
   document.getElementById('todayWeatherSearchBtn').addEventListener('click', search);
   document.getElementById('todayWeatherQuery').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); search(); } });
+
+  // Map widget: home address (Nominatim — street level, unlike the weather place search)
+  const homeResults = document.getElementById('todayMapHomeResults');
+  const saveHome = async home => {
+    const cfg = _todaySettingsCfg();
+    const map = { ...(cfg.widgets?.map || {}) };
+    if (home) map.home = home; else delete map.home;
+    await _todaySaveSettings({ widgets: { ...(cfg.widgets || {}), map } }, home ? 'Home address saved' : 'Home address removed');
+    _rtHomeCfg = home || null;   // board pages: the route panel's copy (today-route.js)
+    _rtSyncRouteBtns();          // event-location buttons: route ⇄ place icon
+    homeResults.innerHTML = '';
+    loadTodaySettings();
+  };
+  const searchHome = async () => {
+    const q = document.getElementById('todayMapHomeQuery').value.trim();
+    if (q.length < 2) return;
+    homeResults.innerHTML = '<p class="settings-item-desc">Searching…</p>';
+    try {
+      const r = await fetch(`/api/today/route/geocode?q=${encodeURIComponent(q)}&limit=5`);
+      const data = await r.json();
+      if (!r.ok) throw new Error(data.error || `HTTP ${r.status}`);
+      homeResults.innerHTML = data.results.length
+        ? data.results.map((p, i) => `<button class="btn today-geo-result" data-i="${i}">${escHtml(p.label)}</button>`).join('')
+        : '<p class="settings-item-desc">No address found.</p>';
+      homeResults.querySelectorAll('.today-geo-result').forEach(btn => btn.addEventListener('click', async () => {
+        const p = data.results[+btn.dataset.i];
+        try { await saveHome({ label: p.label, lat: p.lat, lon: p.lon }); document.getElementById('todayMapHomeQuery').value = ''; }
+        catch (err) { report(err.message, false); }
+      }));
+    } catch (err) { homeResults.innerHTML = `<p class="settings-item-desc">${escHtml(err.message)}</p>`; }
+  };
+  document.getElementById('todayMapHomeSearchBtn').addEventListener('click', searchHome);
+  document.getElementById('todayMapHomeQuery').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); searchHome(); } });
+  document.getElementById('todayMapHomeClearBtn').addEventListener('click', async () => {
+    try { await saveHome(null); } catch (err) { report(err.message, false); }
+  });
 
   document.getElementById('todayCvSaveBtn').addEventListener('click', async () => {
     const cfg = _todaySettingsCfg();

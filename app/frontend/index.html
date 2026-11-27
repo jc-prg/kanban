@@ -24,6 +24,7 @@
 <link rel="stylesheet" href="/styles/calview.css">
 <link rel="stylesheet" href="/styles/mailview.css">
 <link rel="stylesheet" href="/styles/today.css">
+<link rel="stylesheet" href="/styles/route.css">
 <link rel="stylesheet" href="/styles/panel.css">
 <link rel="stylesheet" href="/styles/skin-glass.css">
 <link rel="stylesheet" href="/styles/statusbar.css">
@@ -1144,6 +1145,16 @@
             <div id="todayWeatherResults" class="today-geo-results"></div>
             </div>
 
+            <div data-wset="map">
+            <p class="settings-item-desc">Home address: <span id="todayMapHomeLabel" class="today-wset-value">not set</span>. Routes start here unless you pick another start.</p>
+            <div class="new-board-row">
+              <input id="todayMapHomeQuery" class="new-board-input" type="text" placeholder="Street and number, postcode, town" autocomplete="off">
+              <button class="btn" id="todayMapHomeSearchBtn">Search</button>
+              <button class="btn" id="todayMapHomeClearBtn" hidden>Remove</button>
+            </div>
+            <div id="todayMapHomeResults" class="today-geo-results"></div>
+            </div>
+
             <div data-wset="cvapp">
             <div class="settings-field-row">
               <label class="settings-field-label" for="todayCvApiUrl">API URL</label>
@@ -1896,6 +1907,7 @@
 <script src="/today.js"></script>
 <script src="/today-search.js"></script>
 <script src="/today-stickies.js"></script>
+<script src="/today-route.js"></script>
 <script src="/recurring.js"></script>
 <script src="/templates.js"></script>
 <script src="/scheduled.js"></script>

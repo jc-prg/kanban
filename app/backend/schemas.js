@@ -388,6 +388,19 @@ const validateTodayConfig = ajv.compile({
           type: 'object', additionalProperties: false,
           properties: { days: { type: 'integer', enum: [2, 7] } },
         },
+        map: {   // Map widget: home address = default start of routes
+          type: 'object', additionalProperties: false,
+          properties: {
+            home: {
+              type: 'object', additionalProperties: false, required: ['label', 'lat', 'lon'],
+              properties: {
+                label: { type: 'string', minLength: 1, maxLength: 300 },
+                lat:   { type: 'number', minimum: -90,  maximum: 90 },
+                lon:   { type: 'number', minimum: -180, maximum: 180 },
+              },
+            },
+          },
+        },
         stickies: {
           type: 'object', additionalProperties: false,
           properties: {

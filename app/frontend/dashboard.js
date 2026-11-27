@@ -1655,7 +1655,7 @@ function _openEventDetail(accountId, uid, webUrl, evOverride) {
       const locSafe = safeLink(ev.location);
       const locHtml = locSafe
         ? `<a href="${locSafe}" target="_blank" rel="noopener noreferrer">${escHtml(ev.location)}</a>`
-        : escHtml(ev.location);
+        : escHtml(ev.location) + (typeof _rtRouteBtnHtml === 'function' ? ` ${_rtRouteBtnHtml(ev.location, 14)}` : '');
       rows.push(['Where', locHtml]);
     }
     if (ev.status)    rows.push(['Status',     escHtml(ev.status)]);

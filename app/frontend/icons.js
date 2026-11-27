@@ -386,6 +386,43 @@ function _svgWxFog(w = 24, h = 24) {
   return _wxSvg(w, h, '<path d="M7 13h10a3.6 3.6 0 0 0 .4-7.2 5.2 5.2 0 0 0-10-.6A3.9 3.9 0 0 0 7 13z"/><path d="M4 16.5h16M6 19.5h12"/>');
 }
 
+// ---- Map widget (today-route.js) — 24-unit line icons ----
+function _rtSvg(w, h, body, sw = 1.9) {
+  return `<svg viewBox="0 0 24 24" width="${w}" height="${h}" fill="none" stroke="currentColor" stroke-width="${sw}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${body}</svg>`;
+}
+// Navigation arrow — route / directions (simple shape: legible down to 11 px)
+function _svgRoute(w = 12, h = 12) {
+  return _rtSvg(w, h, '<path d="M3.5 11L20.5 3.5 13 20.5l-2-7.5z"/>', 2.2);
+}
+function _svgCar(w = 12, h = 12) {
+  return _rtSvg(w, h, '<path d="M4 16.5V12l2-5.2A2 2 0 0 1 7.9 5.5h8.2a2 2 0 0 1 1.9 1.3L20 12v4.5"/><path d="M3 16.5h18v1.8a.7.7 0 0 1-.7.7H3.7a.7.7 0 0 1-.7-.7z"/><path d="M4 12h16"/><circle cx="7.5" cy="14.3" r=".6"/><circle cx="16.5" cy="14.3" r=".6"/><path d="M6 19v1.5M18 19v1.5"/>');
+}
+function _svgWalk(w = 12, h = 12) {
+  return _rtSvg(w, h, '<circle cx="13" cy="4" r="1.8"/><path d="M10.5 21l2.2-6-2.5-2.5.8-4.5 3.5 3 2.5.5"/><path d="M11 8l-3 1.5-1 3.5"/><path d="M12.7 15l2.3 2.5.5 3.5"/>');
+}
+function _svgBike(w = 12, h = 12) {
+  return _rtSvg(w, h, '<circle cx="5.5" cy="16.5" r="3.5"/><circle cx="18.5" cy="16.5" r="3.5"/><path d="M5.5 16.5l3.5-7h6.5l3 7"/><path d="M9 9.5l3.5 7h-7"/><path d="M8 6.5h3M15.5 9.5l-1-3h2"/>');
+}
+function _svgTransit(w = 12, h = 12) {
+  return _rtSvg(w, h, '<rect x="5" y="3" width="14" height="14" rx="3"/><path d="M5 10.5h14"/><circle cx="8.8" cy="13.8" r=".7"/><circle cx="15.2" cy="13.8" r=".7"/><path d="M8.5 17l-2 4M15.5 17l2 4M7.5 20h9"/>');
+}
+// Crosshair — use the current (browser) location
+function _svgLocate(w = 12, h = 12) {
+  return _rtSvg(w, h, '<circle cx="12" cy="12" r="6.5"/><circle cx="12" cy="12" r="2" fill="currentColor"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/>');
+}
+// Map pin — a place (Map widget)
+function _svgPin(w = 12, h = 12) {
+  return _rtSvg(w, h, '<path d="M12 21.5s-6.5-6.2-6.5-11.5a6.5 6.5 0 0 1 13 0c0 5.3-6.5 11.5-6.5 11.5z"/><circle cx="12" cy="10" r="2.3"/>');
+}
+// House — home address (Map widget start)
+function _svgHome(w = 12, h = 12) {
+  return _rtSvg(w, h, '<path d="M3.5 11L12 4l8.5 7"/><path d="M5.5 9.5V20h4.5v-5.5h4V20h4.5V9.5"/>');
+}
+// Two opposite arrows — swap start and destination
+function _svgSwap(w = 12, h = 12) {
+  return _rtSvg(w, h, '<path d="M8 4v15M4.5 15.5L8 19l3.5-3.5"/><path d="M16 20V5M12.5 8.5L16 5l3.5 3.5"/>');
+}
+
 const SVGICONS = {
   close:          _svgClose,
   shield:         _svgShield,
@@ -464,6 +501,15 @@ const SVGICONS = {
   wxSnow:         _svgWxSnow,
   wxThunder:      _svgWxThunder,
   wxFog:          _svgWxFog,
+  route:          _svgRoute,
+  pin:            _svgPin,
+  home:           _svgHome,
+  car:            _svgCar,
+  walk:           _svgWalk,
+  bike:           _svgBike,
+  transit:        _svgTransit,
+  locate:         _svgLocate,
+  swap:           _svgSwap,
 };
 
 // ---- Icon registry (used to render the icon library in settings) ----
@@ -482,6 +528,15 @@ const ICON_REGISTRY = [
   { type: 'svg', svg: _svgUpload(16, 16),      name: 'Upload',         usage: 'Upload a file attachment' },
   { type: 'svg', svg: _svgSave(16, 16),        name: 'Save',           usage: 'Save changes' },
   { type: 'svg', svg: _svgFullscreen(16, 16),  name: 'Full screen',    usage: 'Toggle distraction-free full screen mode in card/note modal' },
+  { type: 'svg', svg: _svgRoute(16, 16),       name: 'Route',          usage: 'Map widget Route tab; plan a route to an event location' },
+  { type: 'svg', svg: _svgPin(16, 16),         name: 'Place',          usage: 'Map widget: a place / the Place tab' },
+  { type: 'svg', svg: _svgHome(16, 16),        name: 'Home',           usage: 'Map widget: start at the home address' },
+  { type: 'svg', svg: _svgLocate(16, 16),      name: 'My location',    usage: 'Map widget: start at the browser location' },
+  { type: 'svg', svg: _svgSwap(16, 16),        name: 'Swap',           usage: 'Map widget: swap start and destination' },
+  { type: 'svg', svg: _svgCar(16, 16),         name: 'Car',            usage: 'Route by car' },
+  { type: 'svg', svg: _svgWalk(16, 16),        name: 'Walk',           usage: 'Route on foot' },
+  { type: 'svg', svg: _svgBike(16, 16),        name: 'Bike',           usage: 'Route by bike' },
+  { type: 'svg', svg: _svgTransit(16, 16),     name: 'Public transport', usage: 'Route by public transport' },
   { type: 'svg', svg: _svgMoveTo(16, 16),      name: 'Move to',        usage: 'Move card(s) to another column' },
   { type: 'svg', svg: _svgMenu(16, 16),        name: 'Menu',           usage: 'Open the header dropdown menu' },
   { type: 'svg', svg: _svgSettings(16, 16),    name: 'Settings',       usage: 'Open calendar account settings from the calendar view legend' },

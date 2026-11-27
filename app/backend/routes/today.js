@@ -15,6 +15,7 @@ const { fetchApplications }                = require('../today/cvapp');
 const { fetchNoteTrees }                   = require('../today/notes');
 const { fetchIcon, saveIcon, pruneIcons, MAX_ICON } = require('../today/quickaccess');
 const search                               = require('../today/search');
+const routeGeo                             = require('../today/route');
 
 const _ISO_DAY = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -275,6 +276,44 @@ router.get('/today/geocode', withHandler(async (req, res) => {
   } catch (e) {
     res.status(502).json({ error: e.message });
   }
+}));
+
+// ---- Route widget: place search, reverse lookup, routes (today/route.js) ----
+
+const _num = v => (typeof v === 'string' && v.trim() !== '' ? Number(v) : NaN);
+const _validLatLon = (lat, lon) => Number.isFinite(lat) && Number.isFinite(lon) && Math.abs(lat) <= 90 && Math.abs(lon) <= 180;
+function _point(v) {
+  const m = typeof v === 'string' ? v.split(',') : [];
+  if (m.length !== 2) return null;
+  const lat = _num(m[0]), lon = _num(m[1]);
+  return _validLatLon(lat, lon) ? { lat, lon } : null;
+}
+const _routeFail = (res, e) => res.status(e.statusCode || 502).json({ error: e.message });
+
+router.get('/today/route/geocode', withHandler(async (req, res) => {
+  const q = typeof req.query.q === 'string' ? req.query.q.trim() : '';
+  if (q.length < 2 || q.length > 200) return res.status(400).json({ error: 'q must be 2–200 characters' });
+  const limit = Math.min(10, Math.max(1, parseInt(req.query.limit, 10) || 5));
+  try { res.json({ results: await routeGeo.geocode(q, limit) }); } catch (e) { _routeFail(res, e); }
+}));
+
+router.get('/today/route/reverse', withHandler(async (req, res) => {
+  const lat = _num(req.query.lat), lon = _num(req.query.lon);
+  if (!_validLatLon(lat, lon)) return res.status(400).json({ error: 'lat / lon invalid' });
+  try { res.json(await routeGeo.reverse(lat, lon)); } catch (e) { _routeFail(res, e); }
+}));
+
+router.get('/today/route', withHandler(async (req, res) => {
+  const from = _point(req.query.from), to = _point(req.query.to);
+  if (!from || !to) return res.status(400).json({ error: 'from / to must be "lat,lon"' });
+  const mode = req.query.mode || 'car';
+  if (!routeGeo.ROUTE_MODES.includes(mode)) return res.status(400).json({ error: `mode must be one of ${routeGeo.ROUTE_MODES.join(', ')}` });
+  let depart = new Date();
+  if (req.query.depart) {
+    depart = new Date(String(req.query.depart));
+    if (Number.isNaN(depart.getTime())) return res.status(400).json({ error: 'depart must be an ISO date / time' });
+  }
+  try { res.json(await routeGeo.route(from, to, mode, depart)); } catch (e) { _routeFail(res, e); }
 }));
 
 module.exports = router;

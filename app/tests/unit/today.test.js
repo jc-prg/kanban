@@ -1,6 +1,6 @@
 'use strict'
 /**
- * Today page unit tests — TU-1 … TU-36
+ * Today page unit tests — TU-1 … TU-38
  *
  * today.js is loaded via vm.runInContext with minimal browser-global stubs; only the pure
  * helpers are exercised (layout resolution / folding, agenda model, weather mapping, ISO week).
@@ -30,6 +30,7 @@ beforeAll(() => {
   vm.runInContext(fs.readFileSync(path.join(FRONTEND, 'today.js'), 'utf8'), ctx)
   vm.runInContext(fs.readFileSync(path.join(FRONTEND, 'today-search.js'), 'utf8'), ctx)
   vm.runInContext(fs.readFileSync(path.join(FRONTEND, 'today-stickies.js'), 'utf8'), ctx)
+  vm.runInContext(fs.readFileSync(path.join(FRONTEND, 'today-route.js'), 'utf8'), ctx)
 })
 
 // Plain copies (vm objects have a foreign Object prototype → toEqual is stricter)
@@ -231,7 +232,7 @@ test('TU-13 size "available": one per column — stored, folded and edited layou
 })
 
 test('TU-14 deactivated widgets: _todayKnownTiles skips them; _todayLayoutsWith re-adds a tile where it is missing', () => {
-  expect(plain(ctx._todayKnownTiles({ disabled: ['weather', 'cvapp'] }))).toEqual(['agenda', 'attention', 'progress', 'quickaccess', 'boards', 'notes', 'search', 'stickies'])
+  expect(plain(ctx._todayKnownTiles({ disabled: ['weather', 'cvapp'] }))).toEqual(['agenda', 'attention', 'progress', 'quickaccess', 'boards', 'notes', 'search', 'stickies', 'map'])
   const layouts = {
     lg: { columns: [{ width: 2 }, { width: 1 }], tiles: [{ id: 'agenda', col: 0, order: 0, size: '1/1' }, { id: 'boards', col: 1, order: 0, size: 'container' }] },
     sm: { columns: [{ width: 1 }], tiles: [{ id: 'weather', col: 0, order: 0, size: 'container' }] },
@@ -581,4 +582,43 @@ test('TU-37 _todayMoreTiles: widgets other stored layouts place but this one lea
   expect(plain(ctx._todayMoreTiles(layouts, 'sm', ['agenda'], ['agenda', 'boards']))).toEqual(['boards'])
   expect(plain(ctx._todayMoreTiles({ sm: layouts.sm }, 'sm', ['agenda'], known))).toEqual([])
   expect(plain(ctx._todayMoreTiles(undefined, 'sm', [], known))).toEqual([])
+})
+
+test('TU-38 Map widget helpers: durations, OSM directions link, recent destinations, labels, route button', () => {
+  expect(vm.runInContext('TODAY_TILES.map.title', ctx)).toBe('Map')
+  expect(vm.runInContext('TODAY_TILES.map.settings', ctx)).toBe(true)
+  const fmt = ctx._rtFmtMin
+  expect(fmt(25)).toBe('25 min')
+  expect(fmt(65)).toBe('1 h 05 min')
+  expect(ctx._rtFmtApprox(21)).toBe('ca. 25 min')
+  expect(ctx._rtFmtApprox(60)).toBe('ca. 1 h 00 min')
+  const a = { lat: 48.137154, lon: 11.576124 }, b = { lat: 48.1405, lon: 11.56 }
+  expect(ctx._rtOsmUrl('bike', a, b)).toBe('https://www.openstreetmap.org/directions?engine=fossgis_osrm_bike&route=48.13715%2C11.57612%3B48.14050%2C11.56000')
+  expect(ctx._rtOsmUrl('transit', a, b)).toBe('')
+  const recent = plain(ctx._rtAddRecent(['Berlin', 'Hamburg', 'Köln'], 'hamburg'))
+  expect(recent).toEqual(['hamburg', 'Berlin', 'Köln'])
+  expect(plain(ctx._rtAddRecent(Array.from({ length: 8 }, (_, i) => `p${i}`), 'new'))).toHaveLength(8)
+  expect(ctx._rtShortLabel('1, Marienplatz, Altstadt, München, Bayern, 80331, Deutschland')).toBe('1, Marienplatz, Altstadt')
+  expect(ctx._rtDepartIso('')).toBe('')
+  expect(ctx._rtDepartIso('2026-11-27T08:30')).toBe(new Date(2026, 10, 27, 8, 30).toISOString())
+  // Route button: none for URLs / empty locations
+  ctx.SVGICONS.route = () => '<svg class="route"/>'
+  ctx.SVGICONS.pin = () => '<svg class="pin"/>'
+  // No home address, location not allowed: the pin — the place on the map only
+  expect(ctx._rtRouteBtnHtml('Room 4')).toContain('title="Show Room 4 on the map"')
+  expect(ctx._rtRouteBtnHtml('Room 4')).toContain('class="pin"')
+  vm.runInContext("_todayCfg = { widgets: { map: { home: { label: 'Home', lat: 48.1, lon: 11.5 } } } }", ctx)
+  expect(ctx._rtRouteBtnHtml('Room 4')).toContain('title="Route to Room 4"')
+  vm.runInContext('_todayCfg = null', ctx)
+  expect(ctx._rtRouteBtnHtml('https://teams.microsoft.com/x')).toBe('')
+  expect(ctx._rtRouteBtnHtml('  ')).toBe('')
+  expect(ctx._rtRouteBtnHtml('Marienplatz 1, "München"')).toContain('data-route-to="Marienplatz 1, &quot;München&quot;"')
+  // Online meetings: no route
+  for (const loc of ['Microsoft Teams Meeting', 'Microsoft Teams-Besprechung', 'Google Meet', 'Zoom', 'Webex Meeting', 'Online',
+                     'Room 4 / https://meet.google.com/abc-defg-hij', 'Teams: www.example.com/join', 'Videokonferenz', 'Skype']) {
+    expect([loc, ctx._rtRouteBtnHtml(loc)]).toEqual([loc, ''])
+  }
+  for (const loc of ['Room 4', 'Zoologischer Garten, Berlin', 'Onlinestraße 3, Köln', 'Konferenzraum 2, Leopoldstraße 10']) {
+    expect([loc, ctx._rtRouteBtnHtml(loc) !== '']).toEqual([loc, true])
+  }
 })

@@ -1,0 +1,143 @@
+/* Map widget (today-route.js): square map, below it the Place | Route tabs and their pane. One planner per
+   host — the Today tile body (.today-tile-body.rt-host) and the full-screen panel #routeView
+   (.rt-modal-body.rt-host). Fullscreen tile / panel ≥ 620 px wide: tabs + pane as a side column, map fills the rest. */
+
+.rt-host { container: rt / inline-size; }
+.rt {
+  display: flex; flex-direction: column; gap: 10px;
+  min-height: 100%;
+}
+.rt-map {
+  flex: none; width: 100%; aspect-ratio: 1 / 1; min-height: 160px;
+  border-radius: 6px; overflow: hidden;
+  border: 1px solid var(--border);
+  background: var(--surface2);
+  position: relative; z-index: 0; isolation: isolate;   /* Leaflet panes / controls use z-index 200–1000: keep them inside the map */
+}
+.rt-map.leaflet-container { font: inherit; font-size: 0.75rem; }
+.rt-map .leaflet-control-attribution { font-size: 0.65rem; }
+/* Dark mode: dimmed tiles, the route lines and markers keep their colours */
+@media (prefers-color-scheme: dark) {
+  .rt-map .leaflet-tile-pane { filter: brightness(0.75) contrast(1.1) saturate(0.85); }
+  .rt-map .leaflet-control-attribution { background: rgba(0, 0, 0, 0.55); color: #bbb; }
+  .rt-map .leaflet-control-attribution a { color: #9cc3ff; }
+}
+
+.rt-side { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+
+/* Place | Route: segmented switch below the map */
+.rt-tabs { display: flex; gap: 0; border: 1px solid var(--border); border-radius: 6px; overflow: hidden; }
+.rt-tab {
+  flex: 1 1 0; display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  height: 32px; border: none; background: transparent; color: var(--text-muted); font: inherit; font-size: 0.85rem; cursor: pointer;
+}
+.rt-tab + .rt-tab { border-left: 1px solid var(--border); }
+.rt-tab:hover { color: var(--text); background: var(--surface2); }
+.rt-tab--on { color: var(--text); background: color-mix(in srgb, var(--accent) 18%, transparent); font-weight: 600; }
+.rt-pane { display: flex; flex-direction: column; gap: 8px; }
+.rt-pane[hidden] { display: none; }
+.rt-place { display: flex; flex-direction: column; gap: 6px; font-size: 0.85rem; }
+.rt-place:empty { display: none; }
+.rt-place-label { display: flex; align-items: flex-start; gap: 6px; overflow-wrap: anywhere; }
+.rt-place-label svg { flex: none; margin-top: 2px; color: #d62828; }
+.rt-actions .rt-osm { align-self: center; }
+
+/* Means of transport: direct icon buttons */
+.rt-modes { display: flex; gap: 4px; }
+.rt-mode {
+  flex: 1 1 0; display: inline-flex; align-items: center; justify-content: center;
+  height: 34px; border-radius: 6px; cursor: pointer;
+  border: 1px solid var(--border); background: transparent; color: var(--text-muted);
+}
+.rt-mode:hover { color: var(--text); background: var(--surface2); }
+.rt-mode--on {
+  color: var(--text); border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
+}
+
+.rt-fields { display: flex; flex-direction: column; gap: 6px; }
+.rt-field { display: flex; align-items: center; gap: 6px; }
+.rt-dot { flex: none; width: 10px; height: 10px; border-radius: 50%; border: 2px solid var(--surface); box-shadow: 0 0 0 1px var(--border); }
+.rt-dot--from { background: #2e8b57; }
+.rt-dot--to { background: #d62828; }
+.rt-input {
+  flex: 1 1 auto; min-width: 0; height: 32px; padding: 0 8px;
+  border: 1px solid var(--border); border-radius: 6px;
+  background: var(--surface); color: var(--text); font: inherit; font-size: 0.85rem;
+}
+.rt-input:focus { outline: none; border-color: var(--accent); }
+.rt-icon-btn {
+  flex: none; width: 32px; height: 32px; display: inline-flex; align-items: center; justify-content: center;
+  border: 1px solid var(--border); border-radius: 6px; background: transparent; color: var(--text-muted); cursor: pointer;
+}
+.rt-icon-btn:hover { color: var(--text); background: var(--surface2); }
+.rt-pick { padding-left: 16px; }
+.rt-pick select {
+  width: 100%; height: 28px; font: inherit; font-size: 0.75rem;
+  border: 1px solid var(--border); border-radius: 6px; background: var(--surface); color: var(--text);
+}
+.rt-depart { display: flex; align-items: center; gap: 8px; padding-left: 16px; font-size: 0.8rem; color: var(--text-muted); }
+.rt-depart[hidden] { display: none; }
+.rt-depart input {
+  flex: 1 1 auto; min-width: 0; height: 30px; padding: 0 6px; font: inherit; font-size: 0.8rem;
+  border: 1px solid var(--border); border-radius: 6px; background: var(--surface); color: var(--text);
+}
+
+.rt-actions { display: flex; gap: 6px; }
+.rt-go { display: inline-flex; align-items: center; gap: 6px; }
+.rt--busy .rt-go { opacity: 0.6; }
+
+.rt-msg { font-size: 0.8rem; color: var(--text-muted); min-height: 0; }
+.rt-msg:empty { display: none; }
+.rt-msg--err { color: var(--danger); }
+
+.rt-result { display: flex; flex-direction: column; gap: 6px; font-size: 0.85rem; }
+.rt-result:empty { display: none; }
+.rt-sum { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.rt-air, .rt-muted { color: var(--text-muted); font-size: 0.78rem; }
+.rt-ends { font-size: 0.75rem; color: var(--text-muted); overflow-wrap: anywhere; }
+.rt-osm { display: inline-flex; align-items: center; gap: 4px; font-size: 0.78rem; color: var(--accent); text-decoration: none; }
+.rt-osm:hover { text-decoration: underline; }
+
+.rt-conns { display: flex; flex-direction: column; gap: 4px; }
+.rt-conn { border: 1px solid var(--border); border-radius: 6px; padding: 4px 8px; }
+.rt-conn[open] { border-color: color-mix(in srgb, #2e8b57 60%, var(--border)); }
+.rt-conn > summary { display: flex; align-items: baseline; gap: 8px; cursor: pointer; flex-wrap: wrap; }
+.rt-conn-time { font-variant-numeric: tabular-nums; }
+.rt-conn ul { list-style: none; margin: 6px 0 2px; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.rt-leg { font-size: 0.8rem; }
+.rt-leg--walk { display: flex; align-items: center; gap: 4px; color: var(--text-muted); }
+.rt-leg-time { font-variant-numeric: tabular-nums; color: var(--text-muted); margin-right: 4px; }
+.rt-leg-stops { font-size: 0.75rem; color: var(--text-muted); padding-left: 2px; }
+
+.rt-privacy { font-size: 0.72rem; color: var(--text-muted); }
+.rt-privacy summary { cursor: pointer; }
+.rt-privacy ul { margin: 4px 0; padding-left: 16px; }
+
+/* Fullscreen tile / panel: the planner fills the height; narrow = map on top (not square), wide = side column */
+#today .today-col > .today-tile.today-tile--fs > .today-tile-body.rt-host { display: flex; flex-direction: column; }
+.today-tile--fs .rt, .rt-modal-body .rt { flex: 1 1 auto; min-height: 0; }
+.today-tile--fs .rt-map, .rt-modal-body .rt-map { flex: 1 1 auto; aspect-ratio: auto; min-height: 45vh; }
+@container rt (min-width: 620px) {
+  .today-tile--fs .rt, .rt-modal-body .rt { flex-direction: row; align-items: stretch; }
+  .today-tile--fs .rt-side, .rt-modal-body .rt-side { flex: 0 0 clamp(270px, 34%, 380px); order: -1; overflow-y: auto; }
+  .today-tile--fs .rt-map, .rt-modal-body .rt-map { min-height: 320px; }
+}
+
+/* Full-screen panel #routeView (event locations) */
+.rt-modal { display: flex; flex-direction: column; padding: 0; }
+.rt-modal-body {
+  flex: 1 1 auto; min-height: 0; overflow-y: auto;
+  display: flex; flex-direction: column;
+  padding: 10px max(12px, var(--safe-right)) calc(10px + var(--safe-bottom)) max(12px, var(--safe-left));
+}
+
+/* Route button after an event location (agenda rows, event detail "Where") */
+.rt-to-btn {
+  display: inline-flex; align-items: center; justify-content: center; vertical-align: -2px;
+  padding: 1px 3px; margin-right: 4px; border: none; border-radius: 4px;
+  background: transparent; color: var(--accent); cursor: pointer;
+}
+.rt-to-btn:hover { background: color-mix(in srgb, var(--accent) 18%, transparent); }
+.rt-to-btn--place { color: var(--text-muted); }   /* no start available: shows the place only */
+.dashboard-detail-body .rt-to-btn { margin: 0 0 0 4px; }

@@ -151,6 +151,34 @@ async function mockStickies(page, state) {
   });
 }
 
+// Route widget: OSM tiles + /api/today/route* mocked (never Nominatim / OSRM / Transitous); requests in `state.routeCalls`
+const PNG_1PX = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=', 'base64');
+async function mockRoute(page, state) {
+  state.routeCalls = [];
+  await page.route('https://tile.openstreetmap.org/**', r => r.fulfill({ body: PNG_1PX, contentType: 'image/png' }));
+  await page.route('**/api/today/route/reverse?**', r => r.fulfill({ json: { label: 'Karlsplatz, Altstadt, München, Bayern, 80335, Deutschland' } }));
+  await page.route('**/api/today/route/geocode?**', r => {
+    const q = new URL(r.request().url()).searchParams.get('q');
+    state.routeCalls.push({ geocode: q });
+    return r.fulfill({ json: { results: [
+      { label: `${q}, München, Bayern`, lat: 48.14, lon: 11.56 },
+      { label: `${q}, Berlin`, lat: 52.52, lon: 13.4 },
+    ] } });
+  });
+  await page.route('**/api/today/route?**', r => {
+    const qs = new URL(r.request().url()).searchParams;
+    state.routeCalls.push({ mode: qs.get('mode'), from: qs.get('from'), to: qs.get('to') });
+    if (qs.get('mode') !== 'transit') {
+      return r.fulfill({ json: { mode: qs.get('mode'), airKm: 1.2, km: 12.3, min: 21, geometry: { type: 'LineString', coordinates: [[11.56, 48.14], [11.57, 48.15]] } } });
+    }
+    const it = (h, line) => ({ min: 30, transfers: 1, departure: at(h), arrival: at(h, 30), km: 3.4,
+      legs: [{ mode: 'WALK', from: 'Start', to: 'Hbf', departure: at(h), arrival: at(h, 5), min: 5 },
+             { mode: 'SUBURBAN', line, headsign: 'Ostbahnhof', from: 'Hbf', to: 'Destination', departure: at(h, 5), arrival: at(h, 30), min: 25 }],
+      geometry: { type: 'FeatureCollection', features: [{ type: 'Feature', properties: { mode: 'SUBURBAN', line }, geometry: { type: 'LineString', coordinates: [[11.56, 48.14], [11.58, 48.13]] } }] } });
+    return r.fulfill({ json: { mode: 'transit', airKm: 1.2, itineraries: [it(9, 'S1'), it(10, 'S8')] } });
+  });
+}
+
 const setSlider = (page, v) => page.locator('.today-stk-slider').evaluate((el, v) => {
   el.value = String(v);
   el.dispatchEvent(new Event('input', { bubbles: true }));
@@ -948,11 +976,11 @@ test.describe('Today page', () => {
     await page.locator('.today-tile[data-tile="agenda"] .today-ev-row').waitFor();
     await page.click('#todayEditBtn');
 
-    // Every active widget missing from this layout counts (weather, quickaccess, boards, notes, search, stickies)
+    // Every active widget missing from this layout counts (weather, quickaccess, boards, notes, search, stickies, map)
     const addBtn = page.locator('[data-edit="add-tile"]');
-    await expect(addBtn).toHaveText('+ Widget (6)');
-    await page.locator('.today-tile[data-tile="progress"] .today-tile-hide').click();
     await expect(addBtn).toHaveText('+ Widget (7)');
+    await page.locator('.today-tile[data-tile="progress"] .today-tile-hide').click();
+    await expect(addBtn).toHaveText('+ Widget (8)');
     await expect(page.locator('#todayGrid .today-col-add')).toHaveCount(2);   // one per column
     // The add slot is the last element of each column
     expect(await page.locator('#todayGrid .today-col').evaluateAll(cols => cols.map(c => c.lastElementChild.className))).toEqual(['today-col-add', 'today-col-add']);
@@ -961,7 +989,7 @@ test.describe('Today page', () => {
     await page.locator('#_genericCtxMenu .ctx-item', { hasText: 'Achievements' }).click();
     expect((await columnsOf(page))[0]).toEqual(['agenda:1/1', 'progress:container']);
     await expect(page.locator('.today-tile[data-tile="progress"] .today-stat').first()).toBeVisible();   // data loaded
-    await expect(addBtn).toHaveText('+ Widget (6)');
+    await expect(addBtn).toHaveText('+ Widget (7)');
 
     await page.click('[data-edit="save"]');
     await expect(page.locator('#todayEditBar')).toBeHidden();
@@ -1456,6 +1484,215 @@ test.describe('Today page', () => {
     await expect.poll(() => calls.some(u => u.startsWith('/api/dashboard/mail/ma-r/messages'))).toBe(true);
     await settle();
     expect(other(calls)).toEqual([]);
+  });
+
+  test('E-T-81 Map widget: square map, Place search → Route here from the home address, location / home start, modes, fullscreen; event locations open the route panel; home address in the settings', async ({ page }) => {
+    const HOME = { label: 'Leopoldstraße 10, Schwabing, München, Bayern, 80802, Deutschland', lat: 48.155, lon: 11.585 };
+    const state = { widgets: { map: { home: HOME } }, layouts: { lg: { columns: [{ width: 2 }, { width: 1 }], tiles: [
+      { id: 'agenda', col: 0, order: 0, size: '1/1' },
+      { id: 'map',    col: 1, order: 0, size: 'container' },
+    ] } } };
+    await mockApis(page, state);
+    await mockRoute(page, state);
+    await page.route('**/api/dashboard/calendar/ca-e2e?**', r => r.fulfill({ json: { type: 'caldav', events: [
+      { uid: 'ev1', title: 'Planning meeting', start: at(9), end: at(10), location: 'Marienplatz 1, München' },
+      { uid: 'ev2', title: 'Online sync', start: at(11), end: at(12), location: 'Microsoft Teams Meeting' },
+    ] } }));
+    await page.route('**/api/dashboard/calendar/ca-e2e/event/**', r => {
+      const uid = decodeURIComponent(new URL(r.request().url()).pathname.split('/').pop());
+      return r.fulfill({ json: uid === 'ev2'
+        ? { uid: 'ev2', title: 'Online sync', start: at(11), end: at(12), location: 'Microsoft Teams Meeting' }
+        : { uid: 'ev1', title: 'Planning meeting', start: at(9), end: at(10), location: 'Marienplatz 1, München' } });
+    });
+    await page.context().grantPermissions(['geolocation']);
+    await page.context().setGeolocation({ latitude: 48.139, longitude: 11.566 });
+    await page.goto('/today');
+
+    // Map first, square; below it Place | Route — Place by default
+    const tile = page.locator('.today-tile[data-tile="map"]');
+    await expect(tile.locator('.today-tile-title, .panel-hdr-title').first()).toHaveText(/map/i);
+    await expect(tile.locator('.rt-map.leaflet-container')).toBeVisible();
+    const sq = await tile.locator('.rt-map').boundingBox();
+    expect(Math.abs(sq.width - sq.height)).toBeLessThan(2);
+    const tabs = await tile.locator('.rt').evaluate(rt => [...rt.querySelectorAll('.rt-map, .rt-tabs')].map(el => el.className.split(' ')[0]));
+    expect(tabs).toEqual(['rt-map', 'rt-tabs']);
+    await expect(tile.locator('[data-rt-tab="place"]')).toHaveAttribute('aria-selected', 'true');
+    await expect(tile.locator('[data-rt-pane="route"]')).toBeHidden();
+
+    // Place: search (Enter) → first match on the map, others in a select
+    await tile.locator('.rt-input--place').fill('Hauptbahnhof');
+    await tile.locator('.rt-input--place').press('Enter');
+    await expect(tile.locator('.rt-place-label')).toHaveText('Hauptbahnhof, München, Bayern');
+    await expect(tile.locator('[data-rt-pick="place"] select option')).toHaveCount(2);
+    await expect(tile.locator('.rt-place .rt-osm')).toHaveAttribute('href', /mlat=48\.14000&mlon=11\.56000/);
+
+    // Route here → Route tab; the start is the home address (default), car route
+    await tile.locator('[data-rt-act="route-here"]').click();
+    await expect(tile.locator('[data-rt-tab="route"]')).toHaveAttribute('aria-selected', 'true');
+    await expect(tile.locator('.rt-input--from')).toHaveValue('Leopoldstraße 10, Schwabing, München');
+    await expect(tile.locator('.rt-input--to')).toHaveValue('Hauptbahnhof');
+    await expect(tile.locator('.rt-sum')).toContainText('12.3 km · ca. 25 min');
+    expect(state.routeCalls.at(-1)).toEqual({ mode: 'car', from: '48.155,11.585', to: '48.14,11.56' });
+    expect(state.routeCalls.filter(c => c.geocode)).toEqual([{ geocode: 'Hauptbahnhof' }]);   // neither home nor the destination searched again
+
+    // My location as start (reverse label), then back to home
+    await tile.locator('[data-rt-act="locate"]').click();
+    await expect(tile.locator('.rt-input--from')).toHaveValue('Karlsplatz, Altstadt, München');
+    await expect.poll(() => state.routeCalls.at(-1).from).toBe('48.139,11.566');
+    await tile.locator('[data-rt-act="home"]').click();
+    await expect(tile.locator('.rt-input--from')).toHaveValue('Leopoldstraße 10, Schwabing, München');
+    await expect.poll(() => state.routeCalls.at(-1).from).toBe('48.155,11.585');
+
+    // Modes: direct buttons, each one routes again; transit lists connections
+    await tile.locator('[data-rt-mode="foot"]').click();
+    await expect.poll(() => state.routeCalls.at(-1).mode).toBe('foot');
+    await expect(tile.locator('.rt-result .rt-osm')).toHaveAttribute('href', /engine=fossgis_osrm_foot/);
+    await tile.locator('[data-rt-mode="transit"]').click();
+    await expect.poll(() => state.routeCalls.at(-1).mode).toBe('transit');
+    await expect(tile.locator('.rt-conn')).toHaveCount(2);
+    await expect(tile.locator('.rt-conn').first()).toHaveAttribute('open', '');
+    await expect(tile.locator('.rt-depart')).toBeVisible();
+    await tile.locator('.rt-conn').nth(1).locator('summary').click();
+    await expect(tile.locator('.rt-conn').first()).not.toHaveAttribute('open', '');
+    expect(await page.evaluate(() => [localStorage.getItem('route-mode'), localStorage.getItem('map-tab')])).toEqual(['"transit"', '"route"']);
+
+    // Fullscreen + Escape; the planner (fields, result) survives
+    await tile.locator('.today-tile-actions [title="Fullscreen"]').click();
+    await expect(tile).toHaveClass(/today-tile--fs/);
+    expect((await tile.locator('.rt-map').boundingBox()).width).toBeGreaterThan(500);
+    await page.keyboard.press('Escape');
+    await expect(tile).not.toHaveClass(/today-tile--fs/);
+    await expect(tile.locator('.rt-input--to')).toHaveValue('Hauptbahnhof');
+
+    // Agenda: the route button opens the route panel (not the event detail) — from home to the event location
+    // Online meetings (Teams, Meet, Zoom …) get no route button — in the agenda nor in the detail panel
+    const teamsRow = page.locator('.today-tile[data-tile="agenda"] .today-ev-row', { hasText: 'Online sync' });
+    await expect(teamsRow.locator('.today-ev-loc')).toHaveText('Microsoft Teams Meeting');
+    await expect(teamsRow.locator('[data-route-to]')).toHaveCount(0);
+    await teamsRow.locator('.today-ev-time').click();
+    await expect(page.locator('#dashboardDetailBody')).toContainText('Microsoft Teams Meeting');
+    await expect(page.locator('#dashboardDetailBody [data-route-to]')).toHaveCount(0);
+    await page.click('#dashboardDetailClose');
+
+    const agendaBtn = page.locator('.today-tile[data-tile="agenda"] .today-ev-row [data-route-to]');
+    await expect(agendaBtn).toHaveCount(1);
+    await expect(agendaBtn).toHaveAttribute('data-route-to', 'Marienplatz 1, München');
+    await agendaBtn.click();
+    const view = page.locator('#routeView');
+    await expect(view).toBeVisible();
+    await expect(page.locator('#dashboardDetail')).toBeHidden();
+    await expect(view.locator('[data-rt-tab="route"]')).toHaveAttribute('aria-selected', 'true');
+    await expect(view.locator('.rt-input--to')).toHaveValue('Marienplatz 1, München');
+    await expect(view.locator('.rt-input--from')).toHaveValue('Leopoldstraße 10, Schwabing, München');
+    await expect(view.locator('.rt-conn')).toHaveCount(2);   // last mode (transit) kept
+    await page.keyboard.press('Escape');
+    await expect(view).toBeHidden();
+
+    // Event detail panel: route button next to "Where"; the route panel opens above the detail panel
+    await page.locator('.today-tile[data-tile="agenda"] .today-ev-row', { hasText: 'Planning meeting' }).locator('.today-ev-time').click();
+    await expect(page.locator('#dashboardDetail')).toBeVisible();
+    // The tile's map (Leaflet panes / zoom buttons, z-index up to 1000) stays below the panel's backdrop
+    const mapCovered = await tile.locator('.leaflet-control-zoom-in').evaluate(btn => {
+      const r = btn.getBoundingClientRect();
+      return !document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)?.closest('.rt-map');
+    });
+    expect(mapCovered).toBe(true);
+    await page.locator('#dashboardDetailBody [data-route-to]').click();
+    await expect(view).toBeVisible();
+    expect(await page.evaluate(() => !!document.elementFromPoint(innerWidth / 2, innerHeight / 2)?.closest('#routeView'))).toBe(true);
+    await page.click('#routeViewClose');
+    await expect(view).toBeHidden();
+    await expect(page.locator('#dashboardDetail')).toBeVisible();
+    await page.click('#dashboardDetailClose');
+
+    // Settings → Dashboard → Map: a new home address (street-level search); the tile's start follows it
+    await tile.locator('.today-tile-actions [title="Widget settings (home address)"]').click();
+    await expect(page.locator('#todayMapHomeLabel')).toBeVisible();   // Map row expanded
+    await expect(page.locator('#todayMapHomeLabel')).toHaveText(HOME.label);
+    await page.fill('#todayMapHomeQuery', 'Sendlinger Tor');
+    await page.click('#todayMapHomeSearchBtn');
+    await page.locator('#todayMapHomeResults .today-geo-result').first().click();
+    await expect.poll(() => state.put?.widgets?.map?.home).toEqual({ label: 'Sendlinger Tor, München, Bayern', lat: 48.14, lon: 11.56 });
+    await expect(page.locator('#todayMapHomeLabel')).toHaveText('Sendlinger Tor, München, Bayern');
+    await expect(tile.locator('.rt-input--from')).toHaveValue('Sendlinger Tor, München, Bayern');
+    await page.click('#todayMapHomeClearBtn');
+    await expect.poll(() => state.put?.widgets?.map?.home).toBeUndefined();
+    await page.evaluate(() => { document.getElementById('settingsBackdrop').style.display = 'none'; });
+    await expect(tile.locator('.rt-input--from')).toHaveValue('');   // no home any more: the start is empty
+
+    // No start yet: Route shows just the destination (one marker, no route requested, no result)
+    const routes0 = state.routeCalls.filter(c => c.mode).length;
+    await tile.locator('[data-rt-act="go"]').click();
+    await expect(tile.locator('.rt-msg')).toHaveText('Enter a start or use your location to get a route.');
+    await expect(tile.locator('.rt-result')).toBeEmpty();
+    await expect(tile.locator('.rt-map path.leaflet-interactive')).toHaveCount(1);
+    await expect(tile.locator('.rt-input--from')).toBeFocused();
+    expect(state.routeCalls.filter(c => c.mode).length).toBe(routes0);
+
+    // No home, location still allowed: event locations keep the route button
+    const planBtn = page.locator('.today-tile[data-tile="agenda"] .today-ev-row', { hasText: 'Planning meeting' }).locator('[data-route-to]');
+    await expect(planBtn).toHaveAttribute('title', 'Route to Marienplatz 1, München');
+    // Neither home nor location: the pin — the location is only shown on the map (Place tab, no route requested)
+    await page.context().clearPermissions();
+    await page.reload();
+    await expect(planBtn).toHaveAttribute('title', 'Show Marienplatz 1, München on the map');
+    await expect(planBtn).toHaveClass(/rt-to-btn--place/);
+    const routesBefore = state.routeCalls.filter(c => c.mode).length;
+    await planBtn.click();
+    await expect(view).toBeVisible();
+    await expect(page.locator('#routeViewTitle')).toHaveText('Map');
+    await expect(view.locator('[data-rt-tab="place"]')).toHaveAttribute('aria-selected', 'true');
+    await expect(view.locator('.rt-input--place')).toHaveValue('Marienplatz 1, München');
+    await expect(view.locator('.rt-place-label')).toHaveText('Marienplatz 1, München, München, Bayern');
+    expect(state.routeCalls.filter(c => c.mode).length).toBe(routesBefore);
+  });
+
+  test('E-T-82 route from an event without a start: the destination at once, the route once the (slow) browser location arrives; no location → just the destination', async ({ page }) => {
+    const state = { widgets: {}, layouts: { lg: { columns: [{ width: 1 }], tiles: [{ id: 'agenda', col: 0, order: 0, size: '1/1' }] } } };
+    await mockApis(page, state);
+    await mockRoute(page, state);
+    await page.route('**/api/dashboard/calendar/ca-e2e?**', r => r.fulfill({ json: { type: 'caldav', events: [
+      { uid: 'ev1', title: 'Planning meeting', start: at(9), end: at(10), location: 'Marienplatz 1, München' },
+    ] } }));
+    await page.context().grantPermissions(['geolocation']);   // allowed → route icon, but the position comes late
+    await page.addInitScript(() => {
+      window._geo = [];
+      Object.defineProperty(navigator, 'geolocation', { configurable: true, value: {
+        getCurrentPosition(ok, err) { window._geo.push({ ok, err }); }, watchPosition() { return 0; }, clearWatch() {},
+      } });
+      window._geoRelease = (lat, lon) => window._geo.splice(0).forEach(c => c.ok({ coords: { latitude: lat, longitude: lon, accuracy: 10 } }));
+      window._geoFail = () => window._geo.splice(0).forEach(c => c.err({ code: 2, message: 'Position unavailable' }));
+    });
+    await page.goto('/today');
+    const btn = page.locator('.today-tile[data-tile="agenda"] .today-ev-row [data-route-to]');
+    await expect(btn).toHaveAttribute('title', 'Route to Marienplatz 1, München');
+    const view = page.locator('#routeView');
+    const markers = view.locator('.rt-map path.leaflet-interactive');
+    const routes = () => state.routeCalls.filter(c => c.mode);
+
+    // Location pending: the destination shows at once (one marker), no route yet
+    await btn.click();
+    await expect(view.locator('.rt-input--to')).toHaveValue('Marienplatz 1, München');
+    await expect(view.locator('.rt-msg')).toHaveText('Finding your location for the route…');
+    await expect(markers).toHaveCount(1);
+    expect(routes()).toHaveLength(0);
+    // The location arrives → start filled, the route follows by itself
+    await page.evaluate(() => window._geoRelease(48.139, 11.566));
+    await expect(view.locator('.rt-input--from')).toHaveValue('Karlsplatz, Altstadt, München');
+    await expect(view.locator('.rt-sum')).toContainText('12.3 km');
+    expect(routes().at(-1)).toMatchObject({ from: '48.139,11.566', to: '48.14,11.56' });
+
+    // No location at all: just the destination, then the request for a start
+    await page.reload();
+    await btn.click();
+    await expect(view.locator('.rt-msg')).toHaveText('Finding your location for the route…');
+    await expect(markers).toHaveCount(1);
+    await page.evaluate(() => window._geoFail());
+    await expect(view.locator('.rt-msg')).toHaveText('Enter a start or use your location to get a route.');
+    await expect(view.locator('.rt-input--from')).toBeFocused();
+    await expect(markers).toHaveCount(1);
+    await expect(view.locator('.rt-result')).toBeEmpty();
+    expect(routes()).toHaveLength(1);   // only the one from before the reload
   });
 
   test('E-T-28 calendar / mail view open over a board without loading Today; close returns to the board', async ({ page }) => {
@@ -3560,6 +3797,7 @@ test.describe('Today page — phone', () => {
     const state = { layouts: JSON.parse(JSON.stringify(STICKY_LAYOUTS)) };
     await mockApis(page, state);
     await mockStickies(page, state);
+    await mockRoute(page, state);
     await mockBoard(page, 'e2e-today', BOARD_TODAY, state);
     await page.addInitScript(() => localStorage.setItem('view-fullscreen', '1'));
     const SAFE = ':root { --safe-top: 47px; --safe-bottom: 34px; }';
@@ -3599,6 +3837,13 @@ test.describe('Today page — phone', () => {
     await tile.locator('[title="Fullscreen — all stickies"]').click();
     await expect(tile).toHaveClass(/today-tile--fs/);
     await checkBar('.today-tile[data-tile="stickies"] > .today-tile-header');
+
+    // Route panel (event locations)
+    await page.evaluate(() => openRouteTo('Marienplatz 1, München'));
+    await expect(page.locator('#routeView')).toBeVisible();
+    await page.waitForTimeout(300);   // scale-in animation
+    await checkBar('#routeView .modal > .dashboard-detail-titlebar');
+    await page.click('#routeViewClose');
 
     // Attachment viewer
     await page.evaluate(() => { document.getElementById('attachViewer').style.display = 'flex'; });

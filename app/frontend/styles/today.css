@@ -599,6 +599,8 @@ select.today-edit-badge:focus { outline: none; border-color: var(--accent); }
 .today-wrow-desc { margin: 2px 0 0 18px; }
 .today-wrow--off .today-wrow-title, .today-wrow--off .today-wrow-desc { opacity: 0.5; }
 .today-wrow-body { margin: 10px 0 4px 18px; }
+/* A stored value inside a widget's settings text (e.g. the Map home address): the widget title's colour */
+.today-wset-value { color: var(--text); }
 .today-geo-results { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
 .today-geo-results .btn { font-size: 0.78rem; padding: 4px 10px; }
 /* Settings → Today → Quick access */
