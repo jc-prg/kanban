@@ -17,7 +17,7 @@
 :is(
   .modal--fullscreen.panel > .dashboard-detail-titlebar,   /* detail panel, card / note editors in fullscreen */
   .modal--fullscreen.panel .panel-modal-bar,
-  #today .today-col > .today-tile.today-tile--fs > .today-tile-header,   /* fullscreen tile (Stickies) */
+  #today :is(.today-col, .today-more-tiles) > .today-tile.today-tile--fs > .today-tile-header,   /* fullscreen tile (Stickies) */
   .attach-viewer-bar                                       /* attachment / mail source viewer */
 ) {
   padding-top: calc(6px + var(--statusbar-band));

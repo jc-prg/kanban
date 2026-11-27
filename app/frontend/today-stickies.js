@@ -308,19 +308,15 @@ function _stkRender(body, data, el, opts) {
   _stkSyncDiceFab(body);
 }
 
-/**
- * Fullscreen on small screens: the stack centred on the screen (`today-stk-body--phonefs`) and the dice
- * as a big round button in the lower right corner (the header drops dice and settings there).
- */
+/** Fullscreen on small screens: the stack centred on the screen (`today-stk-body--phonefs`). */
 function _stkSyncDiceFab(body) {
-  const on = _stkPhoneFs();
-  body.classList.toggle('today-stk-body--phonefs', on);
-  let fab = body.querySelector(':scope > .today-stk-dice-fab');
-  if (!on || _stkVisible().length < 2) { fab?.remove(); return; }
-  if (!fab) {
-    body.insertAdjacentHTML('beforeend', `<button type="button" class="today-stk-dice-fab" data-stk-dice="1" title="Random sticky" aria-label="Random sticky">${SVGICONS.dice(28, 28)}</button>`);
-  }
+  body.classList.toggle('today-stk-body--phonefs', _stkPhoneFs());
 }
+
+// Dice: a big round button at the stack's lower right corner, overlapping the papers a bit (every screen
+// size and mode with a stack; the header has no dice). Part of the frame, so flipping keeps it.
+const _STK_DICE_HTML = () => `<button type="button" class="today-stk-dice-fab" data-stk-dice="1" title="Random sticky" aria-label="Random sticky">${SVGICONS.dice(28, 28)}</button>`;
+const _STK_DICE_OUT = 40;   // px the dice reaches beyond the stack's right edge (room kept free by _stkLayout)
 
 function _stkRenderBody(body, data, el, { random = true } = {}) {
   _stkItems = _stkSort(data?.items || []);
@@ -370,8 +366,8 @@ function _stkRenderBody(body, data, el, { random = true } = {}) {
   // and the keyboard focus survive flipping and refreshes
   let box = host.querySelector('.today-stk');
   if (!box || Number(box.dataset.n) !== n) {
-    host.innerHTML = `<div class="today-stk" tabindex="0" data-n="${n}" aria-label="Stickies — ← → to flip, Enter to open">
-        <div class="today-stk-stack"></div>
+    host.innerHTML = `<div class="today-stk${n > 1 ? ' today-stk--dice' : ''}" tabindex="0" data-n="${n}" aria-label="Stickies — ← → to flip, Enter to open">
+        <div class="today-stk-stackbox"><div class="today-stk-stack"></div>${n > 1 ? _STK_DICE_HTML() : ''}</div>
         ${n > 1 ? `<div class="today-stk-nav">
           <input type="range" class="today-stk-slider" min="1" max="${n}" value="1">
           <span class="today-stk-pos"></span>
@@ -440,9 +436,9 @@ function _stkPacksHtml() {
     const list = _stkItems.filter(st => (st.category || 'note') === c.id).slice(0, 3).reverse();
     const papers = list.map((st, i) => _stkPaperHtml(st, 'today-stk-paper--pack', _STK_PACK_TILTS[i + 3 - list.length], ' aria-hidden="true"')).join('');
     return `<div class="today-stk-pack${c.id === cat ? ' today-stk-pack--on' : ''}" role="listitem" tabindex="0" data-stk-pack="${escHtml(c.id)}"
-        title="${escHtml(c.label)} — click to show only these, drop a sticky here to move it" aria-pressed="${c.id === cat}">
+        title="${escHtml(c.label)} — click to show only these, drop a sticky here to move it, drag to reorder" aria-pressed="${c.id === cat}">
         <div class="today-stk-pack-stack">${papers || '<div class="today-stk-pack-empty"></div>'}</div>
-        <div class="today-stk-pack-foot"><span class="today-stk-pack-name">${escHtml(c.label)}</span><span class="today-stk-pack-n">${counts[c.id] || 0}</span>${
+        <div class="today-stk-pack-foot"><span class="today-stk-pack-name">${escHtml(c.label)}</span><span class="today-stk-pack-n">${counts[c.id] || 0}</span><button type="button" class="today-tile-btn today-stk-pack-ren" data-stk-cat-ren="${escHtml(c.id)}" title="Rename the category ${escHtml(c.label)} (F2)" aria-label="Rename the category ${escHtml(c.label)}">${SVGICONS.edit(12, 12)}</button>${
           one ? '' : `<button type="button" class="today-tile-btn today-stk-pack-del" data-stk-cat-del="${escHtml(c.id)}" title="Delete the category ${escHtml(c.label)}" aria-label="Delete the category ${escHtml(c.label)}">${SVGICONS.delete(12, 12)}</button>`}</div>
       </div>`;
   }).join('') + `<div class="today-stk-pack today-stk-pack--add">
@@ -476,6 +472,56 @@ function _stkStartAddCat(btn) {
     if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); finish(false); }
   });
   input.addEventListener('blur', () => finish(true));
+}
+
+/** Inline rename in the pack's foot; Enter / leaving saves, Escape cancels. The id stays, so the stickies keep it. */
+function _stkStartRenameCat(id) {
+  const c = _stkCats.find(x => x.id === id);
+  const pack = [...(_stkBody()?.querySelectorAll('[data-stk-pack]') || [])].find(p => p.dataset.stkPack === id);
+  const name = pack?.querySelector('.today-stk-pack-name');
+  if (!c || !name) return;
+  const input = document.createElement('input');
+  input.type = 'text';
+  input.className = 'new-board-input today-stk-pack-input today-stk-pack-rename';
+  input.maxLength = 40;
+  input.value = c.label;
+  input.setAttribute('aria-label', `New name of the category ${c.label}`);
+  name.replaceWith(input);
+  pack.classList.add('today-stk-pack--renaming');
+  input.focus();
+  input.select();
+  let done = false;
+  const finish = async save => {
+    if (done) return;
+    done = true;
+    const label = input.value.replace(/\s+/g, ' ').trim();
+    if (save && label && label !== c.label) {
+      try {
+        const data = await _stkJson(`${_stkApi()}/categories/${encodeURIComponent(id)}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ label }) });
+        _stkSetCats(data.categories);
+      } catch (err) { showMessage(`Could not rename the category: ${err.message}`); }
+    }
+    input.blur();
+    _stkRerender();
+  };
+  input.addEventListener('click', e => e.stopPropagation());   // no filter toggle while typing
+  input.addEventListener('keydown', e => {
+    if (e.key === 'Enter') { e.preventDefault(); finish(true); }
+    if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); finish(false); }
+  });
+  input.addEventListener('blur', () => finish(true));
+}
+
+/** Packs dropped in a new order: saved at once (PUT /stickies/categories), back on failure. */
+function _stkCatsReordered(ids) {
+  if (_stkCats.map(c => c.id).join() === ids.join()) { _stkRerender(); return; }
+  const prev = _stkCats;
+  const byId = new Map(_stkCats.map(c => [c.id, c]));
+  _stkCats = ids.map(id => byId.get(id)).filter(Boolean);
+  _stkRerender();
+  _stkJson(`${_stkApi()}/categories`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ order: ids }) })
+    .then(data => _stkSetCats(data.categories))
+    .catch(err => { _stkCats = prev; _stkRerender(); showMessage(`Could not reorder the categories: ${err.message}`); });
 }
 
 /** Delete a category after confirming; its stickies move to the first remaining one. */
@@ -552,6 +598,7 @@ function _stkSetFs(on) {
 function _stkFsKey(e) {
   if (e.key !== 'Escape' || !_stkFs) return;
   if (e.target.classList?.contains('today-stk-q') && e.target.value) return;   // the keyword field clears itself first
+  if (e.target.classList?.contains('today-stk-pack-input')) return;   // new / renamed category: Escape cancels the name only
   if ([...document.querySelectorAll('.modal-backdrop, .mv-picker')].some(el => el.getClientRects().length)) return;
   e.preventDefault();
   _stkSetFs(false);
@@ -653,7 +700,8 @@ function _stkLayout(body) {
   box.classList.toggle('today-stk--wide', wide);
   const px = v => parseFloat(v) || 0;
   const bs = getComputedStyle(body), xs = getComputedStyle(box);
-  const innerW = body.clientWidth - px(bs.paddingLeft) - px(bs.paddingRight) - px(xs.paddingLeft) - px(xs.paddingRight);
+  const dice   = box.classList.contains('today-stk--dice') ? 2 * _STK_DICE_OUT : 0;
+  const innerW = body.clientWidth - px(bs.paddingLeft) - px(bs.paddingRight) - px(xs.paddingLeft) - px(xs.paddingRight) - dice;
   const innerH = body.clientHeight - px(bs.paddingTop) - px(bs.paddingBottom) - px(xs.paddingTop) - px(xs.paddingBottom)
     - _stkOuterH(body.querySelector('.today-stk-filter-wrap'));
   let size;
@@ -730,6 +778,7 @@ function _stkWire(body) {
     }).observe(body);
   }
   let tapId = null;   // touch tap on the top sticky (pointerup), opened by the click that follows
+  let pg = null, packMoved = false;   // category pack being dragged (fullscreen packs row)
   body.addEventListener('click', e => {
     if (e.target.closest('[data-stk-new]')) { e.preventDefault(); _stkOpenDetail(null); return; }
     if (e.target.closest('.today-stk-src a')) { tapId = null; return; }   // source link: opens in a new tab
@@ -738,11 +787,14 @@ function _stkWire(body) {
     // Fullscreen packs: × deletes the category, + adds one, a click on a pack filters (again: all)
     const del = e.target.closest('[data-stk-cat-del]');
     if (del) { e.stopPropagation(); _stkDeleteCat(del.dataset.stkCatDel); return; }
+    const ren = e.target.closest('[data-stk-cat-ren]');
+    if (ren) { e.stopPropagation(); _stkStartRenameCat(ren.dataset.stkCatRen); return; }
     if (e.target.closest('[data-stk-settings]')) { _todayOpenWidgetSettings('stickies'); return; }
     if (e.target.closest('[data-stk-dice]')) { _stkShowRandom(); return; }
     const add = e.target.closest('[data-stk-cat-add]');
     if (add) { _stkStartAddCat(add); return; }
     const pack = e.target.closest('[data-stk-pack]');
+    if (pack && packMoved) return;   // the click that ends a pack drag
     if (pack && !e.target.closest('input')) { const id = pack.dataset.stkPack; _stkSetFilter(_stkFilterCat() === id ? 'all' : id); return; }
     const cell = e.target.closest('.today-stk-cell');
     if (cell) {   // grid: a click opens it (not the click that ends a drag)
@@ -781,6 +833,7 @@ function _stkWire(body) {
       return;
     }
     if (e.key === 'Enter' && e.target.dataset.stkPack) { e.preventDefault(); e.target.click(); return; }
+    if (e.key === 'F2' && e.target.dataset.stkPack) { e.preventDefault(); _stkStartRenameCat(e.target.dataset.stkPack); return; }
     if (e.key === 'Enter' && e.target.classList.contains('today-stk-cell')) {
       e.preventDefault();
       _stkOpenDetail(_stkItems.find(s => s.id === e.target.dataset.stkId) || null);
@@ -875,8 +928,65 @@ function _stkWire(body) {
     }
     _stkGridDragMove(body, gg, e.clientX, e.clientY);
   });
+  // Packs (fullscreen): drag a category to another place in the row — mouse / pen at once, touch after
+  // holding it still 300 ms (else the row scrolls); the others glide aside (FLIP), the order is saved on drop
+  const packEnd = (e, cancelled) => {
+    if (!pg || e.pointerId !== pg.id) return;
+    const { pack, started } = pg;
+    clearTimeout(pg.timer);
+    pg = null;
+    pack.classList.remove('today-stk-pack--armed', 'today-stk-pack--dragging');
+    pack.style.removeProperty('--stk-px');
+    if (!started) return;
+    _stkDrag = null;
+    packMoved = true;
+    setTimeout(() => { packMoved = false; }, 0);
+    if (cancelled) { _stkRerender(); return; }
+    _stkCatsReordered([...pack.parentElement.querySelectorAll('[data-stk-pack]')].map(p => p.dataset.stkPack));
+  };
+  body.addEventListener('pointerdown', e => {
+    const pack = e.target.closest('.today-stk-pack[data-stk-pack]');
+    if (!pack || e.button !== 0 || e.target.closest('button, input') || _stkCats.length < 2) return;
+    const touch = e.pointerType === 'touch';
+    pg = { id: e.pointerId, pack, x0: e.clientX, y0: e.clientY, armed: !touch, started: false, timer: null };
+    if (touch) pg.timer = setTimeout(() => { if (pg?.pack === pack) { pg.armed = true; pack.classList.add('today-stk-pack--armed'); } }, 300);
+  });
+  body.addEventListener('pointermove', e => {
+    if (!pg || e.pointerId !== pg.id) return;
+    const row = pg.pack.parentElement;
+    if (!pg.started) {
+      if (Math.hypot(e.clientX - pg.x0, e.clientY - pg.y0) < 6) return;
+      if (!pg.armed) { clearTimeout(pg.timer); pg = null; return; }   // touch moved before the hold: scrolling
+      pg.started = true;
+      pg.offX = pg.x0 - (row.getBoundingClientRect().left - row.scrollLeft + pg.pack.offsetLeft - row.offsetLeft);
+      _stkDrag = pg;   // re-renders wait for the drop
+      pg.pack.classList.add('today-stk-pack--dragging');
+      try { pg.pack.setPointerCapture(e.pointerId); } catch { /* ignore */ }
+    }
+    // Layout box of a pack (offsets ignore the drag transform)
+    const rr = row.getBoundingClientRect();
+    const left = p => rr.left - row.scrollLeft + p.offsetLeft - row.offsetLeft;
+    const x = e.clientX;
+    const packs = [...row.querySelectorAll('[data-stk-pack]')];
+    const over = packs.find(p => p !== pg.pack && x >= left(p) && x < left(p) + p.offsetWidth);
+    if (over) {
+      const before = new Map(packs.map(p => [p, p.getBoundingClientRect().left]));
+      row.insertBefore(pg.pack, packs.indexOf(over) < packs.indexOf(pg.pack) ? over : over.nextSibling);
+      for (const p of packs) {
+        if (p === pg.pack) continue;
+        const d = before.get(p) - p.getBoundingClientRect().left;
+        if (d) p.animate?.([{ transform: `translateX(${d}px)` }, { transform: 'none' }], { duration: 160, easing: 'ease-out' });
+      }
+    }
+    pg.pack.style.setProperty('--stk-px', `${x - pg.offX - left(pg.pack)}px`);
+    if (x < rr.left + 40) row.scrollBy(-14, 0);   // near the row's ends: scroll along
+    else if (x > rr.right - 40) row.scrollBy(14, 0);
+  });
+  body.addEventListener('pointerup', e => packEnd(e, false));
+  body.addEventListener('pointercancel', e => packEnd(e, true));
+
   // A held touch must not start scrolling once armed
-  body.addEventListener('touchmove', e => { if (gg?.armed) e.preventDefault(); }, { passive: false });
+  body.addEventListener('touchmove', e => { if (gg?.armed || pg?.armed) e.preventDefault(); }, { passive: false });
   body.addEventListener('pointerup', e => gridEnd(e, false));
   body.addEventListener('pointercancel', e => gridEnd(e, true));
 }
@@ -1146,10 +1256,9 @@ TODAY_TILES.stickies = {
   scales: true,
   load: () => _todayFetchJson('/api/stickies'),
   render: _stkRender,
-  // Fullscreen: no dice / settings in the header — the grid has no stack (settings in the packs' lower
-  // left corner), small screens get the dice as a button in the lower right corner (_stkSyncDiceFab)
+  // The dice sits on the stack (_STK_DICE_HTML); fullscreen: no settings in the header — the grid has
+  // them in the packs' lower left corner
   actions: () => [
-    ...(_stkFs ? [] : [{ icon: SVGICONS.dice(12, 12), title: 'Random sticky', run: () => _stkShowRandom() }]),
     { icon: SVGICONS.create(12, 12), title: 'New sticky', run: () => _stkOpenDetail(null) },
     ...(_stkFs ? [] : [{ icon: SVGICONS.settings(12, 12), title: 'Random rhythm (settings)', run: () => _todayOpenWidgetSettings('stickies') }]),
     { icon: SVGICONS.fullscreen(12, 12), title: _stkFs ? 'Exit fullscreen (Esc)' : 'Fullscreen — all stickies', active: _stkFs, run: () => _stkSetFs(!_stkFs) },

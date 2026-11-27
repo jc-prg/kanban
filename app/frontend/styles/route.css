@@ -115,7 +115,7 @@
 .rt-privacy ul { margin: 4px 0; padding-left: 16px; }
 
 /* Fullscreen tile / panel: the planner fills the height; narrow = map on top (not square), wide = side column */
-#today .today-col > .today-tile.today-tile--fs > .today-tile-body.rt-host { display: flex; flex-direction: column; }
+#today :is(.today-col, .today-more-tiles) > .today-tile.today-tile--fs > .today-tile-body.rt-host { display: flex; flex-direction: column; }
 .today-tile--fs .rt, .rt-modal-body .rt { flex: 1 1 auto; min-height: 0; }
 .today-tile--fs .rt-map, .rt-modal-body .rt-map { flex: 1 1 auto; aspect-ratio: auto; min-height: 45vh; }
 @container rt (min-width: 620px) {

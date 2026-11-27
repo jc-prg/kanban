@@ -1028,42 +1028,50 @@ body.route-today { --today-page-bg: var(--page-bg); background: var(--today-page
 .today-stk-chip[aria-checked="true"] { color: var(--text); border-color: var(--accent); background: color-mix(in srgb, var(--accent) 18%, transparent); }
 .today-stk-chip-n { font-size: 0.68rem; opacity: 0.7; font-variant-numeric: tabular-nums; }
 
-/* ---- Fullscreen tile (today-stickies.js _stkSetFs): covers the screen incl. the app header (z-index 10);
+/* ---- Fullscreen tile (Stickies _stkSetFs, Map _rtSetFs) — in a layout column or in the small-screen "More …" area: covers the screen incl. the app header (z-index 10);
    dialogs and the detail panel (200) stay above. Beats the stacked-column (display: contents, sticky
    header), collapsed and size rules; opaque even with the glass skin (panel colour over the page colour). ---- */
-#today .today-col > .today-tile.today-tile--fs {
+#today :is(.today-col, .today-more-tiles) > .today-tile.today-tile--fs {
   position: fixed; inset: 0; z-index: 80;
   display: flex; flex-direction: column;
   min-height: 0; max-height: none; margin: 0; border: none; border-radius: 0;   /* full screen: no frame (the packs run edge to edge) */
   padding: 0 var(--safe-right) 0 var(--safe-left);   /* the header runs under the status bar: statusbar.css */
   background: linear-gradient(var(--panel-bg), var(--panel-bg)), var(--page-bg);
 }
-#today .today-col > .today-tile.today-tile--fs > .today-tile-header {
+#today :is(.today-col, .today-more-tiles) > .today-tile.today-tile--fs > .today-tile-header {
   position: relative; top: auto; bottom: auto; height: auto; margin-top: 0; box-shadow: none; flex: none;
 }
-#today .today-col > .today-tile.today-tile--fs > .today-tile-body {
+#today :is(.today-col, .today-more-tiles) > .today-tile.today-tile--fs > .today-tile-body {
   display: block; flex: 1 1 auto; min-height: 0; overflow-x: hidden; overflow-y: auto;
   padding-bottom: calc(8px + var(--safe-bottom)); border: none; border-radius: 0; opacity: 1; pointer-events: auto;
 }
 
 /* Fullscreen on small screens (today-stickies.js _stkSyncDiceFab): the stack centred in the space below
    the chips, the dice as a big round button in the lower right corner (the tile is the containing block) */
-#today .today-col > .today-tile.today-tile--fs > .today-tile-body.today-stk-body--phonefs { display: flex; flex-direction: column; }
+#today :is(.today-col, .today-more-tiles) > .today-tile.today-tile--fs > .today-tile-body.today-stk-body--phonefs { display: flex; flex-direction: column; }
 .today-stk-body--phonefs > .today-stk-host { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; justify-content: center; }
 .today-stk-body--phonefs .today-stk { padding-top: 6px; }
+.today-stk-stackbox { position: relative; flex-shrink: 0; }
+/* Dice: at the stack's lower right corner, overlapping the papers a bit (right: -_STK_DICE_OUT in today-stickies.js;
+   the bottom overhang stays inside the gap above the slider) */
 .today-stk-dice-fab {
   position: absolute; z-index: 5;
-  right: calc(16px + var(--safe-right)); bottom: calc(16px + var(--safe-bottom));
+  right: -40px; bottom: -10px;
+  opacity: 0.7; transition: opacity 0.15s ease, background 0.15s ease;
   width: 56px; height: 56px; border-radius: 50%;
   display: inline-flex; align-items: center; justify-content: center;
   border: 1px solid var(--border); background: var(--surface2); color: var(--text);
   box-shadow: 0 4px 14px rgba(0, 0, 0, 0.3); cursor: pointer;
 }
+.today-stk-dice-fab:hover, .today-stk-dice-fab:focus-visible { opacity: 1; background: color-mix(in srgb, var(--accent) 14%, var(--surface2)); }
+.today-stk-dice-fab:active { opacity: 1; }
 .today-stk-dice-fab:active { background: color-mix(in srgb, var(--accent) 22%, var(--surface2)); }
+/* Slider upright at the right border (wide tiles): it ends above the dice */
+.today-stk--wide.today-stk--dice .today-stk-nav { bottom: 76px; }
 
 /* Fullscreen grid mode (today-stickies.js _stkRenderGrid): chips + keyword field on top, the grid, and the
    category packs in the lower 280 px — sticky at the bottom of the scrolling body, always at the screen bottom */
-#today .today-col > .today-tile.today-tile--fs > .today-tile-body.today-stk-body--grid { display: flex; flex-direction: column; padding-top: 0; padding-bottom: 0; }
+#today :is(.today-col, .today-more-tiles) > .today-tile.today-tile--fs > .today-tile-body.today-stk-body--grid { display: flex; flex-direction: column; padding-top: 0; padding-bottom: 0; }
 /* The sticky bar and the packs need the body's own background (a skin may tint it): inherited down to them */
 .today-stk-body--grid > .today-stk-host, .today-stk-body--grid .today-stk-fs { background: inherit; }
 .today-stk-head { display: flex; align-items: center; gap: 10px; }
@@ -1108,8 +1116,19 @@ body.route-today { --today-page-bg: var(--page-bg); background: var(--today-page
 .today-stk-pack-foot { display: flex; align-items: center; gap: 6px; max-width: 100%; min-height: 22px; font-size: 0.8rem; }   /* same height with or without the delete button: the + box lines up */
 .today-stk-pack-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
 .today-stk-pack-n { color: var(--text-muted); font-size: 0.72rem; font-variant-numeric: tabular-nums; }
-.today-stk-pack-del { width: 22px; height: 22px; opacity: 0; }
-.today-stk-pack:hover .today-stk-pack-del, .today-stk-pack:focus-within .today-stk-pack-del { opacity: 0.7; }
+.today-stk-pack-del, .today-stk-pack-ren { width: 22px; height: 22px; opacity: 0; flex: none; }
+.today-stk-pack:hover :is(.today-stk-pack-del, .today-stk-pack-ren), .today-stk-pack:focus-within :is(.today-stk-pack-del, .today-stk-pack-ren) { opacity: 0.7; }
+.today-stk-pack-ren:hover { opacity: 1; }
+@media (hover: none) { .today-stk-pack-del, .today-stk-pack-ren { opacity: 0.6; } }   /* touch: no hover to reveal them */
+.today-stk-pack--renaming .today-stk-pack-ren { display: none; }
+/* Drag to reorder (today-stickies.js): the pack follows the pointer, the others glide aside */
+.today-stk-pack[data-stk-pack] { touch-action: pan-x; }
+.today-stk-pack--armed { box-shadow: inset 0 0 0 2px var(--accent); }
+.today-stk-pack--dragging {
+  position: relative; z-index: 3; cursor: grabbing; transition: none;
+  transform: translateX(var(--stk-px, 0px)) scale(1.04);
+  background: color-mix(in srgb, var(--accent) 14%, var(--panel-bg)); box-shadow: 0 10px 26px rgba(0, 0, 0, 0.28);
+}
 .today-stk-pack-del:hover { opacity: 1; color: var(--danger); }
 .today-stk-pack--add { cursor: default; }
 .today-stk-pack-addbtn {
@@ -1118,6 +1137,7 @@ body.route-today { --today-page-bg: var(--page-bg); background: var(--today-page
 }
 .today-stk-pack-addbtn:hover { border-color: var(--accent); color: var(--accent); }
 .today-stk-pack-input { width: 150px; font-size: 0.85rem; }
+.today-stk-pack-input.today-stk-pack-rename { width: 118px; min-width: 0; }
 /* The dragged sticky stays above the packs */
 .today-stk-body--grid .today-stk-cell--drag { z-index: 6; }
 

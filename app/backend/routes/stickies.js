@@ -51,6 +51,30 @@ router.post('/stickies/categories', writeRateLimit, withHandler(async (req, res)
   res.status(201).json({ category, categories });
 }));
 
+// New order (drag & drop of the packs in the fullscreen grid): every category exactly once
+router.put('/stickies/categories', writeRateLimit, withHandler(async (req, res) => {
+  const order = req.body?.order;
+  const list = await loadCategories();
+  const byId = new Map(list.map(c => [c.id, c]));
+  if (!Array.isArray(order) || order.length !== list.length || new Set(order).size !== order.length || !order.every(id => byId.has(id))) {
+    return res.status(400).json({ error: 'order must list every category id exactly once' });
+  }
+  res.json({ ok: true, categories: await saveStickyCategories(order.map(id => byId.get(id))) });
+}));
+
+// Rename (the id stays, so the stickies keep their category)
+router.patch('/stickies/categories/:id', writeRateLimit, withHandler(async (req, res) => {
+  const label = cleanLabel(req.body?.label);
+  if (!label || label.length > 40) return res.status(400).json({ error: 'label must be 1–40 characters' });
+  const list = await loadCategories();
+  const cat = list.find(c => c.id === req.params.id);
+  if (!cat) return res.status(404).json({ error: 'Category not found' });
+  if (list.some(c => c.id !== cat.id && c.label.toLowerCase() === label.toLowerCase())) return res.status(409).json({ error: `Category "${label}" exists already` });
+  const category = { ...cat, label };
+  const categories = await saveStickyCategories(list.map(c => (c.id === cat.id ? category : c)));
+  res.json({ ok: true, category, categories });
+}));
+
 router.delete('/stickies/categories/:id', writeRateLimit, withHandler(async (req, res) => {
   const { id } = req.params;
   const list = await loadCategories();

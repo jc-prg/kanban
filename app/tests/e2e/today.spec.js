@@ -125,6 +125,14 @@ async function mockStickies(page, state) {
         state.stickyCats.push(category);
         return r.fulfill({ status: 201, json: { category, categories: state.stickyCats } });
       }
+      if (method === 'PUT') {   // new order
+        state.stickyCats = body.order.map(id => state.stickyCats.find(c => c.id === id));
+        return r.fulfill({ json: { ok: true, categories: state.stickyCats } });
+      }
+      if (method === 'PATCH') {   // rename
+        state.stickyCats = state.stickyCats.map(c => (c.id === parts[1] ? { ...c, label: body.label } : c));
+        return r.fulfill({ json: { ok: true, category: state.stickyCats.find(c => c.id === parts[1]), categories: state.stickyCats } });
+      }
       state.stickyCats = state.stickyCats.filter(c => c.id !== parts[1]);
       const to = state.stickyCats[0].id;
       let moved = 0;
@@ -1526,6 +1534,17 @@ test.describe('Today page', () => {
     await expect(tile.locator('[data-rt-pick="place"] select option')).toHaveCount(2);
     await expect(tile.locator('.rt-place .rt-osm')).toHaveAttribute('href', /mlat=48\.14000&mlon=11\.56000/);
 
+    // Current location as the place (browser allows it): marker + address; then back to the searched place
+    await expect(tile.locator('[data-rt-pane="place"] [data-rt-act="here"]')).toBeVisible();
+    await tile.locator('[data-rt-pane="place"] [data-rt-act="here"]').click();
+    await expect(tile.locator('.rt-input--place')).toHaveValue('Karlsplatz, Altstadt, München');
+    await expect(tile.locator('.rt-place-label')).toHaveText('Karlsplatz, Altstadt, München, Bayern, 80335, Deutschland');
+    await expect(tile.locator('.rt-place .rt-osm')).toHaveAttribute('href', /mlat=48\.13900&mlon=11\.56600/);
+    await expect(tile.locator('[data-rt-pick="place"]')).toBeHidden();
+    await tile.locator('.rt-input--place').fill('Hauptbahnhof');
+    await tile.locator('.rt-input--place').press('Enter');
+    await expect(tile.locator('.rt-place-label')).toHaveText('Hauptbahnhof, München, Bayern');
+
     // Route here → Route tab; the start is the home address (default), car route
     await tile.locator('[data-rt-act="route-here"]').click();
     await expect(tile.locator('[data-rt-tab="route"]')).toHaveAttribute('aria-selected', 'true');
@@ -1533,7 +1552,8 @@ test.describe('Today page', () => {
     await expect(tile.locator('.rt-input--to')).toHaveValue('Hauptbahnhof');
     await expect(tile.locator('.rt-sum')).toContainText('12.3 km · ca. 25 min');
     expect(state.routeCalls.at(-1)).toEqual({ mode: 'car', from: '48.155,11.585', to: '48.14,11.56' });
-    expect(state.routeCalls.filter(c => c.geocode)).toEqual([{ geocode: 'Hauptbahnhof' }]);   // neither home nor the destination searched again
+    // Searched twice in the Place tab (before / after the location); neither home nor the destination searched again
+    expect(state.routeCalls.filter(c => c.geocode)).toEqual([{ geocode: 'Hauptbahnhof' }, { geocode: 'Hauptbahnhof' }]);
 
     // My location as start (reverse label), then back to home
     await tile.locator('[data-rt-act="locate"]').click();
@@ -1693,6 +1713,39 @@ test.describe('Today page', () => {
     await expect(markers).toHaveCount(1);
     await expect(view.locator('.rt-result')).toBeEmpty();
     expect(routes()).toHaveLength(1);   // only the one from before the reload
+  });
+
+  test('E-T-83 small screens: fullscreen also works for widgets in the "More …" area (Map, Stickies)', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 800 });
+    await page.addInitScript(() => localStorage.setItem('today-more-open', '1'));
+    const state = { widgets: {}, layouts: {
+      sm: { columns: [{ width: 1 }], tiles: [{ id: 'agenda', col: 0, order: 0, size: 'container' }] },
+      xl: { columns: [{ width: 1 }, { width: 1 }], tiles: [
+        { id: 'agenda', col: 0, order: 0, size: '1/1' },
+        { id: 'map', col: 1, order: 0, size: 'container' },
+        { id: 'stickies', col: 1, order: 1, size: 'container' },
+      ] },
+    } };
+    await mockApis(page, state);
+    await mockRoute(page, state);
+    await mockStickies(page, state);
+    await page.goto('/today');
+    const box = t => t.evaluate(el => { const r = el.getBoundingClientRect(); return [getComputedStyle(el).position, ...[r.left, r.top, r.width, r.height].map(Math.round)]; });
+    for (const [id, title] of [['map', 'Fullscreen'], ['stickies', 'Fullscreen — all stickies']]) {
+      const tile = page.locator(`.today-tile[data-tile="${id}"]`);
+      await expect(tile).toBeVisible();
+      expect(await tile.evaluate(el => el.parentElement.className)).toBe('today-more-tiles');   // placed by "More …", not a layout column
+      await tile.locator(`.today-tile-actions [title="${title}"]`).click();
+      await expect(tile).toHaveClass(/today-tile--fs/);
+      await expect.poll(() => box(tile)).toEqual(['fixed', 0, 0, 390, 800]);
+      await page.keyboard.press('Escape');
+      await expect(tile).not.toHaveClass(/today-tile--fs/);
+      expect((await box(tile))[0]).toBe('static');
+    }
+    // The map fills the fullscreen tile
+    const map = page.locator('.today-tile[data-tile="map"]');
+    await map.locator('.today-tile-actions [title="Fullscreen"]').click();
+    expect((await map.locator('.rt-map').boundingBox()).height).toBeGreaterThan(400);
   });
 
   test('E-T-28 calendar / mail view open over a board without loading Today; close returns to the board', async ({ page }) => {
@@ -3538,6 +3591,68 @@ test.describe('Today page', () => {
     await expect(page.locator('#dashboardDetail .stk-cat')).toHaveText(['Note', 'Quote', 'Other', 'Books']);
   });
 
+  test('E-T-84 Stickies: the dice sits at the lower right corner of the stack (not in the header); fullscreen packs: rename (pencil / F2), drag to reorder', async ({ page }) => {
+    const state = { layouts: JSON.parse(JSON.stringify(STICKY_LAYOUTS)) };
+    await mockApis(page, state);
+    await mockStickies(page, state);
+    await page.goto('/today');
+    const tile = page.locator('.today-tile[data-tile="stickies"]');
+    await expect(tile.locator('.today-stk-paper--top')).toBeVisible();
+
+    // Dice: no header action, a 56 px button overlapping the stack's lower right corner; it flips to a random one
+    await expect(tile.locator('.today-tile-actions [title="Random sticky"]')).toHaveCount(0);
+    const fab = tile.locator('.today-stk-stackbox > .today-stk-dice-fab');
+    const stack = await tile.locator('.today-stk-stack').boundingBox(), fb = await fab.boundingBox(), body = await tile.locator('.today-tile-body').boundingBox();
+    expect(Math.round(fb.width)).toBe(56);
+    expect(Number(await fab.evaluate(el => getComputedStyle(el).opacity))).toBeLessThan(1);   // a bit transparent …
+    await fab.hover();
+    await expect.poll(() => fab.evaluate(el => getComputedStyle(el).opacity)).toBe('1');      // … opaque on hover
+    expect(fb.x).toBeLessThan(stack.x + stack.width);
+    expect(fb.x + fb.width).toBeGreaterThan(stack.x + stack.width);
+    expect(fb.y).toBeLessThan(stack.y + stack.height);
+    expect(fb.x + fb.width).toBeLessThanOrEqual(body.x + body.width);   // room kept: never cut off by the tile
+    const topId = await tile.locator('.today-stk-paper--top').getAttribute('data-stk-id');
+    await fab.click();
+    await expect(tile.locator('.today-stk-paper--top')).not.toHaveAttribute('data-stk-id', topId);
+
+    // Fullscreen packs: rename with the pencil (Enter saves), F2 + Escape cancels
+    await tile.locator('[title="Fullscreen — all stickies"]').click();
+    const names = () => tile.locator('.today-stk-pack[data-stk-pack] .today-stk-pack-name').allTextContents();
+    await expect.poll(names).toEqual(['Note', 'Quote', 'Intervention', 'Other']);
+    const quote = tile.locator('[data-stk-pack="quote"]');
+    await quote.hover();
+    await quote.locator('[data-stk-cat-ren]').click();
+    const input = quote.locator('.today-stk-pack-rename');
+    await expect(input).toBeFocused();
+    await input.fill('Zitate');
+    await input.press('Enter');
+    await expect.poll(names).toEqual(['Note', 'Zitate', 'Intervention', 'Other']);
+    expect(state.stickyWrites.at(-1)).toEqual({ method: 'PATCH', id: 'categories/quote', body: { label: 'Zitate' } });
+    await expect(tile.locator('[data-stk-filter="quote"]')).toContainText('Zitate');   // the chips follow
+    const writes = state.stickyWrites.length;
+    await tile.locator('[data-stk-pack="note"]').focus();
+    await page.keyboard.press('F2');
+    await tile.locator('[data-stk-pack="note"] .today-stk-pack-rename').fill('Nope');
+    await page.keyboard.press('Escape');
+    await expect.poll(names).toEqual(['Note', 'Zitate', 'Intervention', 'Other']);
+    expect(state.stickyWrites.length).toBe(writes);
+    await expect(tile).toHaveClass(/today-tile--fs/);   // Escape cancelled the rename, fullscreen stays
+
+    // Drag "Note" behind "Intervention": the order is saved; a plain click still filters
+    const from = await tile.locator('[data-stk-pack="note"]').boundingBox();
+    const to = await tile.locator('[data-stk-pack="intervention"]').boundingBox();
+    await page.mouse.move(from.x + from.width / 2, from.y + 40);
+    await page.mouse.down();
+    for (let i = 1; i <= 12; i++) await page.mouse.move(from.x + from.width / 2 + (to.x + to.width * 0.75 - from.x - from.width / 2) * i / 12, from.y + 40);
+    await page.mouse.up();
+    await expect.poll(names).toEqual(['Zitate', 'Intervention', 'Note', 'Other']);
+    expect(state.stickyWrites.at(-1)).toEqual({ method: 'PUT', id: 'categories', body: { order: ['quote', 'intervention', 'note', 'other'] } });
+    await expect(tile.locator('[data-stk-pack="note"]')).toHaveAttribute('aria-pressed', 'false');   // the drop did not filter
+    expect(await tile.locator('.today-stk-filter [data-stk-filter]').evaluateAll(cs => cs.map(c => c.dataset.stkFilter))).toEqual(['all', 'quote', 'note', 'other']);   // chips in the new order (empty ones hidden)
+    await tile.locator('[data-stk-pack="other"]').click();
+    await expect(tile.locator('[data-stk-pack="other"]')).toHaveAttribute('aria-pressed', 'true');
+  });
+
   test('E-T-52 Settings → Dashboard → Stickies: export downloads the Markdown file, import reports the counts and reloads the tile', async ({ page }) => {
     const state = { layouts: JSON.parse(JSON.stringify(STICKY_LAYOUTS)) };
     await mockApis(page, state);
@@ -3677,15 +3792,17 @@ test.describe('Today page — phone', () => {
     expect(Math.abs((stack.x + stack.width / 2) - vp.width / 2)).toBeLessThan(4);
     const above = stack.y - (head.y + head.height), below = bodyBox.y + bodyBox.height - (stack.y + stack.height);
     expect(Math.abs(above - below)).toBeLessThan(60);
-    // No dice / settings in the header: a big dice button in the lower right corner picks a random sticky
+    // No dice / settings in the header: a big dice button at the stack's lower right corner picks a random sticky
     const actions = tile.locator('.today-tile-actions');
     await expect(actions.locator('[title="Random sticky"]')).toHaveCount(0);
     await expect(actions.locator('[title="Random rhythm (settings)"]')).toHaveCount(0);
     const fab = tile.locator('.today-stk-dice-fab');
     const fabBox = await fab.boundingBox();
     expect(fabBox.width).toBeGreaterThanOrEqual(48);
-    expect(vp.width - (fabBox.x + fabBox.width)).toBeLessThan(40);
-    expect(vp.height - (fabBox.y + fabBox.height)).toBeLessThan(40);
+    expect(fabBox.x + fabBox.width).toBeGreaterThan(stack.x + stack.width);    // reaches beyond the stack's right edge …
+    expect(fabBox.x).toBeLessThan(stack.x + stack.width);                       // … and overlaps the papers
+    expect(Math.abs(fabBox.y + fabBox.height - (stack.y + stack.height))).toBeLessThan(20);
+    expect(fabBox.x + fabBox.width).toBeLessThanOrEqual(vp.width);
     const topId = await tile.locator('.today-stk-paper--top').getAttribute('data-stk-id');
     await fab.tap();
     await expect(tile.locator('.today-stk-paper--top')).not.toHaveAttribute('data-stk-id', topId);

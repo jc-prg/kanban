@@ -1,6 +1,6 @@
 'use strict'
 /**
- * Stickies API tests — ST-1 … ST-17 (ST-15 … ST-17: Markdown export / import, stickies-md.js)
+ * Stickies API tests — ST-1 … ST-19 (ST-15 … ST-17: Markdown export / import, stickies-md.js; ST-18 order, ST-19 rename)
  *
  * routes/stickies.js is mounted on its own with global-db.js replaced via require.cache.
  */
@@ -215,5 +215,30 @@ describe('Stickies API', () => {
     expect((await request(app).post('/api/stickies/import').send({ markdown: '  ' })).status).toBe(400)
     expect((await request(app).post('/api/stickies/import').send({ markdown: '# Stickies\n\n## Note\n<!-- category: note -->\n' })).status).toBe(400)
     expect(store.size).toBe(0)
+  })
+
+  it('ST-18: PUT /stickies/categories — new order (every id exactly once), else 400', async () => {
+    const res = await request(app).put('/api/stickies/categories').send({ order: ['other', 'note', 'intervention', 'quote'] })
+    expect(res.status).toBe(200)
+    expect(res.body.categories.map(c => c.id)).toEqual(['other', 'note', 'intervention', 'quote'])
+    expect(cats.map(c => c.label)).toEqual(['Other', 'Note', 'Intervention', 'Quote'])
+    for (const order of [undefined, 'note', ['note', 'quote'], ['note', 'note', 'quote', 'other'], ['note', 'quote', 'intervention', 'nope']]) {
+      expect((await request(app).put('/api/stickies/categories').send({ order })).status).toBe(400)
+    }
+    expect(cats.map(c => c.id)).toEqual(['other', 'note', 'intervention', 'quote'])   // unchanged by the rejected ones
+  })
+
+  it('ST-19: PATCH /stickies/categories/:id — rename (id and stickies stay), 400 / 404 / 409', async () => {
+    seed({ category: 'quote' })
+    const res = await request(app).patch('/api/stickies/categories/quote').send({ label: '  Zitate  ' })
+    expect(res.status).toBe(200)
+    expect(res.body.category).toEqual({ id: 'quote', label: 'Zitate' })
+    expect(res.body.categories.map(c => c.label)).toEqual(['Note', 'Zitate', 'Intervention', 'Other'])
+    expect(store.get('s-000000000001').category).toBe('quote')
+    expect((await request(app).patch('/api/stickies/categories/quote').send({ label: 'zitate' })).status).toBe(200)   // own name, other case
+    expect((await request(app).patch('/api/stickies/categories/note').send({ label: 'OTHER' })).status).toBe(409)
+    expect((await request(app).patch('/api/stickies/categories/note').send({ label: ' ' })).status).toBe(400)
+    expect((await request(app).patch('/api/stickies/categories/note').send({ label: 'x'.repeat(41) })).status).toBe(400)
+    expect((await request(app).patch('/api/stickies/categories/nope').send({ label: 'X' })).status).toBe(404)
   })
 })

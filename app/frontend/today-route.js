@@ -136,12 +136,23 @@ function _rtEnsureHome() {
 
 // Browser location already allowed for this site (Permissions API; never asks) — kept current
 let _rtGeoGranted = false;
+let _rtGeoDenied  = false;   // blocked for this site: the Place tab hides its location button
 if (typeof navigator !== 'undefined') {
   navigator.permissions?.query?.({ name: 'geolocation' }).then(st => {
-    const set = () => { _rtGeoGranted = st.state === 'granted'; _rtSyncRouteBtns(); };
+    const set = () => { _rtGeoGranted = st.state === 'granted'; _rtGeoDenied = st.state === 'denied'; _rtSyncRouteBtns(); _rtSyncGeoBtns(); };
     st.onchange = set;
     set();
   }).catch(() => {});
+}
+
+/** The browser can give a position here (API, secure context) and the site is not blocked. */
+function _rtGeoAvailable() {
+  return typeof navigator !== 'undefined' && !!navigator.geolocation && window.isSecureContext !== false && !_rtGeoDenied;
+}
+/** Place tab location buttons: only where the browser allows a location. */
+function _rtSyncGeoBtns() {
+  if (typeof document === 'undefined' || !document.querySelectorAll) return;
+  document.querySelectorAll('[data-rt-act="here"]').forEach(b => { b.hidden = !_rtGeoAvailable(); });
 }
 
 /** A route has a start without asking: home address set, or the browser location allowed. */
@@ -169,6 +180,7 @@ function _rtHtml(uid) {
         <div class="rt-field">
           <input type="text" class="rt-input rt-input--place" data-rt-field="place" placeholder="Search a place or address" autocomplete="off" list="${uid}-recent" aria-label="Place">
           <button type="button" class="rt-icon-btn" data-rt-act="find" title="Search" aria-label="Search">${SVGICONS.search(15, 15)}</button>
+          <button type="button" class="rt-icon-btn" data-rt-act="here" title="Show my current location" aria-label="Show my current location"${_rtGeoAvailable() ? '' : ' hidden'}>${SVGICONS.locate(16, 16)}</button>
         </div>
         <div class="rt-pick" data-rt-pick="place" hidden></div>
         <div class="rt-place"></div>
@@ -262,6 +274,7 @@ function _rtCreate(container, { onFs } = {}) {
     const act = e.target.closest('[data-rt-act]')?.dataset.rtAct;
     if (act === 'go') _rtGo(inst);
     else if (act === 'find') _rtFind(inst);
+    else if (act === 'here') _rtFindHere(inst);
     else if (act === 'route-here') _rtRouteHere(inst);
     else if (act === 'home') {
       if (_rtUseHome(inst)) { if (inst.input('to').value.trim()) _rtGo(inst); }
@@ -404,7 +417,7 @@ function _rtRenderPlace(inst) {
   if (!p) { box.innerHTML = ''; return; }
   const osm = `https://www.openstreetmap.org/?mlat=${p.lat.toFixed(5)}&mlon=${p.lon.toFixed(5)}#map=17/${p.lat.toFixed(5)}/${p.lon.toFixed(5)}`;
   box.innerHTML = `
-    <div class="rt-place-label">${SVGICONS.pin(14, 14)}<span>${escHtml(p.label)}</span></div>
+    <div class="rt-place-label">${p.here ? SVGICONS.locate(14, 14) : SVGICONS.pin(14, 14)}<span>${escHtml(p.label)}</span></div>
     <div class="rt-actions">
       <button type="button" class="btn btn-accent rt-go" data-rt-act="route-here">${SVGICONS.route(14, 14)} Route here</button>
       <a class="rt-osm" href="${escHtml(osm)}" target="_blank" rel="noopener noreferrer">${SVGICONS.openLink(11, 11)} OpenStreetMap</a>
@@ -503,6 +516,46 @@ function _rtLocateNow(inst, { silent }) {
       resolve(false);
     }, { enableHighAccuracy: true, timeout: 10_000, maximumAge: 60_000 });
   });
+}
+
+/** Current browser position → { lat, lon } or an error { code } (1 = not allowed). */
+function _rtPosition() {
+  return new Promise(resolve => {
+    navigator.geolocation.getCurrentPosition(
+      pos => resolve({ lat: pos.coords.latitude, lon: pos.coords.longitude }),
+      err => resolve({ code: err.code || 2 }),
+      { enableHighAccuracy: true, timeout: 10_000, maximumAge: 60_000 });
+  });
+}
+
+/** Place tab: the current location on the map, its address as the place (Route here works from it). */
+async function _rtFindHere(inst) {
+  if (!_rtGeoAvailable()) { _rtMsg(inst, 'Your location is not available in this browser (it needs https and permission).', 'err'); return; }
+  const run = ++inst.findRun;
+  _rtMsg(inst, 'Finding your location…');
+  const pos = await _rtPosition();
+  if (run !== inst.findRun) return;
+  if (pos.code) {
+    _rtMsg(inst, pos.code === 1 ? 'Location access was not allowed.' : 'Your location is not available.', 'err');
+    return;
+  }
+  const place = { text: 'My location', label: 'My location', lat: pos.lat, lon: pos.lon, here: true };
+  inst.ends.place = place;
+  const field = inst.input('place');
+  field.value = 'My location';
+  _rtShowPick(inst, 'place', []);
+  _rtMsg(inst, '');
+  _rtRenderPlace(inst);
+  _rtDraw(inst, { fit: true });
+  try {
+    const { label } = await _rtJson(`/api/today/route/reverse?lat=${pos.lat}&lon=${pos.lon}`);
+    if (inst.ends.place !== place) return;   // another search meanwhile
+    place.label = label;
+    place.text = field.value = _rtShortLabel(label) || 'My location';
+    field.title = label;
+    _rtRenderPlace(inst);
+    _rtDraw(inst);
+  } catch { /* keep "My location" */ }
 }
 
 async function _rtResolve(inst, f) {
