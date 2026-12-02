@@ -895,6 +895,21 @@
 }
 
 .prompts-save-msg-ok    { color: #10b981; }
+.settings-webdav-actions .prompts-save-msg { margin-top: 0; align-self: center; }
+
+/* Prompts section — one field per tab: name, URL key, its URL, text, delete */
+#promptsPanel[hidden] { display: none; }
+.prompts-tab--add { min-width: 34px; font-weight: 600; }
+#promptsPanel .settings-field-row { margin-bottom: 8px; }
+.prompt-key--invalid, .prompt-key--invalid:focus { border-color: var(--danger) !important; }
+.prompt-url-row { display: flex; align-items: center; gap: 8px; margin: 2px 0 10px; min-width: 0; }
+.prompt-url {
+  flex: 1; min-width: 0;
+  font-size: 0.75rem; color: var(--text-muted);
+  overflow-wrap: anywhere;
+}
+.prompt-url-copy { flex: none; }
+.prompt-panel-actions { display: flex; justify-content: flex-end; margin-top: 8px; }
 .prompts-save-msg-error { color: var(--danger); }
 
 /* Card info dialog — above the card edit modal */

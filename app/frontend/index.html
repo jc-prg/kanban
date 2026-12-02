@@ -1664,36 +1664,39 @@
           </div>
         </div>
 
-        <div class="settings-section" id="promptsSection" data-settings-label="Prompts" data-settings-keywords="ai llm search profile criteria include exclude radius geocoding location filter jobs">
+        <div class="settings-section" id="promptsSection" data-settings-label="Prompts" data-settings-keywords="ai llm search profile criteria include exclude radius geocoding location filter jobs prompt url key api field add delete">
           <div class="settings-section-title">
             <span>Prompts</span>
             <button class="settings-section-toggle" aria-label="Toggle section">▾</button>
           </div>
           <div class="settings-section-body">
-            <div class="prompts-tabs">
-              <button class="prompts-tab active" data-tab="searchProfile">Search Profile</button>
-              <button class="prompts-tab" data-tab="criteriaInclude">Include</button>
-              <button class="prompts-tab" data-tab="criteriaExclude">Exclude</button>
-              <button class="prompts-tab" data-tab="searchRadius">Radius</button>
-            </div>
+            <div class="prompts-tabs" id="promptsTabs" role="tablist"></div>
             <div class="prompts-panels">
-              <div class="prompts-panel active" data-panel="searchProfile">
-                <textarea id="promptSearchProfile" class="prompt-textarea" placeholder="Describe the ideal candidate profile to search for…"></textarea>
+              <div class="prompts-panel active" id="promptsPanel">
+                <div class="settings-field-row">
+                  <label class="settings-field-label" for="promptLabel">Name</label>
+                  <input id="promptLabel" class="new-board-input" type="text" maxlength="80" placeholder="e.g. Search Profile" autocomplete="off">
+                </div>
+                <div class="settings-field-row">
+                  <label class="settings-field-label" for="promptKey">URL key</label>
+                  <input id="promptKey" class="new-board-input" type="text" maxlength="64" placeholder="e.g. searchProfile" autocomplete="off" spellcheck="false">
+                </div>
+                <div class="prompt-url-row">
+                  <code id="promptUrl" class="prompt-url"></code>
+                  <button type="button" class="btn prompt-url-copy" id="promptUrlCopy" title="Copy URL" aria-label="Copy URL">Copy</button>
+                </div>
+                <textarea id="promptValue" class="prompt-textarea" placeholder="Prompt text…"></textarea>
+                <div class="prompt-panel-actions">
+                  <button type="button" class="btn btn-danger-outline prompt-delete" id="promptDeleteBtn">Delete prompt</button>
+                </div>
               </div>
-              <div class="prompts-panel" data-panel="criteriaInclude">
-                <textarea id="promptCriteriaInclude" class="prompt-textarea" placeholder="List criteria a job must meet to be included…"></textarea>
-              </div>
-              <div class="prompts-panel" data-panel="criteriaExclude">
-                <textarea id="promptCriteriaExclude" class="prompt-textarea" placeholder="List criteria that disqualify a job…"></textarea>
-              </div>
-              <div class="prompts-panel" data-panel="searchRadius">
-                <textarea id="promptSearchRadius" class="prompt-textarea" placeholder="Describe the geographic search radius…"></textarea>
-              </div>
+              <p class="settings-hint" id="promptsEmpty" hidden>No prompts yet — add one with +.</p>
             </div>
             <div class="settings-webdav-actions">
               <button class="btn btn-accent" id="promptsSaveBtn">Save prompts</button>
+              <span class="prompts-save-msg" id="promptsSaveMsg" role="status"></span>
             </div>
-            <p class="settings-hint">Read via API: <code id="promptsApiUrl">GET /api/prompts</code> — requires <code>x-api-key</code> or <code>Authorization: Bearer &lt;key&gt;</code> header.</p>
+            <p class="settings-hint">Read via API: <code>GET /api/prompts/&lt;key&gt;</code> → <code>{ key, label, value }</code>, add <code>?format=text</code> for the plain text; <code id="promptsApiUrl">GET /api/prompts</code> returns all as <code>{ key: text }</code>. Requires an <code>x-api-key</code> or <code>Authorization: Bearer &lt;key&gt;</code> header.</p>
           </div>
         </div>
 

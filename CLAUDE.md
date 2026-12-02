@@ -44,7 +44,7 @@ Single-page kanban board with a minimal three-layer design:
 | `backup.js` | `runBackup`, `runPromptsBackup`, `checkDataDirectories`, `refreshDbSize`/`getDbSizeBytes` — file I/O async (`fs.promises`), so backups / the DB-size walk don't block requests |
 | `shared-reads.js` | `sharedGet(couch, dbName, id)` / `sharedDbList(couch)` — concurrent identical CouchDB reads share one request (Today asks for cards, boards, recent, notes … at once, each reading every board doc); a copy per caller only when shared (`structuredClone`); nothing kept afterwards, so writes are always seen. Used by `today/cards.js`, `today/notes.js`, `routes/boards.js` (`/boards`, achievements), `/dashboard/recent`; unit SH-1..SH-3 |
 | `routes/auth.js` | `POST /api/auth`, `GET /api/auth/verify`, `POST /api/auth/logout` |
-| `routes/prompts.js` | `GET /api/settings` (`{ apiKeyConfigured, version, branch, repository }` — Settings → About), `GET/PUT /api/prompts` |
+| `routes/prompts.js` | `GET /api/settings` (`{ apiKeyConfigured, version, branch, repository }` — Settings → About), prompts: a list of fields `{ key, label, value }` in doc `prompts` of `jc-config-prompts` (`{ fields }`; the old flat doc `{ searchProfile, criteriaInclude, criteriaExclude, searchRadius }` is read as fields — `normalisePrompts`; key rules / duplicates — `promptFieldsError`, both pure), `GET/PUT /api/prompts`, `GET /api/prompts/:key`. Settings → Prompts (`settings.js`): one tab per field + a `+` tab, Name, URL key (follows the name for new fields until edited — `_promptKeyFrom`), the field's URL with Copy, text, Delete (confirm; applied on Save); API PR-1..PR-7, E2E E-B-15 (mocks `/api/prompts` — the E2E server shares the real prompts DB) |
 | `build-info.js` | Git branch for Settings → About (`detectBranch`): `GIT_BRANCH` env, else `git rev-parse` (local runs), else a HEAD file (`branchFromHead`: ref → branch, commit → `detached <hash>`) — `/app/.git-HEAD` in the Docker image (copied from the named build context `git` = `./.git`, `additional_contexts` in docker-compose.yml — so build via compose), else `../.git/HEAD`; unit BI-1..BI-3 |
 | `routes/appearance.js` | `GET/PUT /api/appearance` — app skin (`SKINS`: `default`, `glass`), doc `appearance` in `jc-config-dashboard` (`getAppearance` / `saveAppearance` in `global-db.js`) |
 | `routes/boards.js` | `GET /api/boards`, achievements, board create/rename/delete |
@@ -180,10 +180,11 @@ All `/api/*` routes require authentication via one of:
 | `POST` | `/api/auth` | Login; body: `{ "password" }`; returns `{ ok, token }` |
 | `GET` | `/api/auth/verify` | Check if the current session token is valid |
 | `GET` | `/api/settings` | Returns `{ apiKey }` (null if not configured) |
-| `GET` | `/api/prompts` | Load global search prompts |
+| `GET` | `/api/prompts` | All prompts as `{ key: text }` (format read by external tools); `?fields=1` → `{ fields: [{ key, label, value }] }` (order kept) |
+| `GET` | `/api/prompts/:key` | One prompt `{ key, label, value }` (key case-sensitive); `?format=text` → the text as `text/plain`; unknown key 404 |
 | `GET` | `/api/appearance` | `{ skin, skins }` — active skin (`default` when nothing / an unknown one is stored) |
 | `PUT` | `/api/appearance` | Body `{ skin }` (one of `skins`, else 400); returns `{ ok, skin }`. Set in Settings → Appearance (`#appearanceSection`, global only); `loadAppearance()` in `afterAuth` applies the server value (`applySkin` in `settings.js`, cached for `skin.js`) |
-| `PUT` | `/api/prompts` | Save global search prompts; body: `{ searchProfile, criteriaInclude, criteriaExclude, searchRadius }` |
+| `PUT` | `/api/prompts` | Body `{ fields: [{ key, label?, value? }] }` replaces the list (adds / deletes fields; key `^[A-Za-z][A-Za-z0-9_-]{0,63}$`, unique case-insensitive, ≤ 50 fields, label ≤ 80, value ≤ 100 000 chars, else 400; empty label = key) → `{ ok, fields }`. An old flat body `{ key: text, … }` updates / adds those keys and keeps the rest |
 
 ### Board management
 

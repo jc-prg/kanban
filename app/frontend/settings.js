@@ -267,17 +267,6 @@ document.getElementById('twoFactorForm').addEventListener('submit', async () => 
     document.getElementById('settingsScope').hidden = false;
   }
 
-  // ---- Prompts tabs (overview only) ----
-  const promptsSection = document.getElementById('promptsSection');
-  promptsSection.querySelectorAll('.prompts-tab').forEach(tab => {
-    tab.addEventListener('click', () => {
-      promptsSection.querySelectorAll('.prompts-tab').forEach(t => t.classList.remove('active'));
-      promptsSection.querySelectorAll('.prompts-panel').forEach(p => p.classList.remove('active'));
-      tab.classList.add('active');
-      promptsSection.querySelector(`.prompts-panel[data-panel="${tab.dataset.tab}"]`).classList.add('active');
-    });
-  });
-
   // ---- Accounts tabs (overview only) ----
   const accountsSection = document.getElementById('accountsSection');
   accountsSection.querySelectorAll('.prompts-tab').forEach(tab => {
@@ -289,35 +278,158 @@ document.getElementById('twoFactorForm').addEventListener('submit', async () => 
     });
   });
 
+  // ---- Prompts: a list of { key, label, value } fields, each readable at /api/prompts/<key> ----
+  let _promptFields = [];
+  let _promptActive = 0;
+  const _pEl = id => document.getElementById(id);
+
+  function _promptsMsg(text, isError = false) {
+    const el = _pEl('promptsSaveMsg');
+    el.textContent = text;
+    el.classList.toggle('prompts-save-msg-error', isError);
+  }
+
+  function _promptUrl(key) {
+    return location.origin + appUrl('/api/prompts/' + encodeURIComponent(key || '<key>'));
+  }
+
+  function _renderPromptTabs() {
+    const tabs = _pEl('promptsTabs');
+    tabs.innerHTML = _promptFields.map((f, i) =>
+      `<button type="button" class="prompts-tab${i === _promptActive ? ' active' : ''}" role="tab" data-prompt-idx="${i}">${escHtml(f.label.trim() || f.key || 'Untitled')}</button>`
+    ).join('') + '<button type="button" class="prompts-tab prompts-tab--add" id="promptAddBtn" title="Add prompt" aria-label="Add prompt">+</button>';
+  }
+
+  function _renderPromptPanel() {
+    const f = _promptFields[_promptActive];
+    _pEl('promptsPanel').hidden = !f;
+    _pEl('promptsEmpty').hidden = !!f;
+    if (!f) return;
+    _pEl('promptLabel').value = f.label;
+    _pEl('promptKey').value   = f.key;
+    _pEl('promptValue').value = f.value;
+    _syncPromptKey();
+  }
+
+  // Key check in the browser — same rules as the server (promptFieldsError)
+  function _promptKeyError(key, idx) {
+    if (!/^[A-Za-z][A-Za-z0-9_-]{0,63}$/.test(key)) return 'Key: letters, digits, "-" and "_", starting with a letter';
+    if (_promptFields.some((f, i) => i !== idx && f.key.toLowerCase() === key.toLowerCase())) return `Key "${key}" is used twice`;
+    return null;
+  }
+
+  function _syncPromptKey() {
+    const f = _promptFields[_promptActive];
+    if (!f) return;
+    const err = _promptKeyError(f.key, _promptActive);
+    _pEl('promptKey').classList.toggle('prompt-key--invalid', !!err);
+    _pEl('promptUrl').textContent = 'GET ' + _promptUrl(f.key);
+    _pEl('promptUrlCopy').disabled = !!err;
+    _promptsMsg(err || '', !!err);
+  }
+
+  function _renderPrompts() { _renderPromptTabs(); _renderPromptPanel(); }
+
+  // camelCase key from a label ("Search profile" → searchProfile), made unique
+  function _promptKeyFrom(label) {
+    const words = label.normalize('NFD').replace(/[̀-ͯ]/g, '').match(/[A-Za-z0-9]+/g) || [];
+    let base = words.map((w, i) => i ? w[0].toUpperCase() + w.slice(1).toLowerCase() : w.toLowerCase()).join('').slice(0, 56);
+    if (!/^[A-Za-z]/.test(base)) base = 'prompt' + base;
+    let key = base, n = 2;
+    while (_promptFields.some((f, i) => i !== _promptActive && f.key.toLowerCase() === key.toLowerCase())) key = base + n++;
+    return key;
+  }
+
   async function loadPrompts() {
-    const urlEl = document.getElementById('promptsApiUrl');
+    const urlEl = _pEl('promptsApiUrl');
     if (urlEl) urlEl.textContent = 'GET ' + location.origin + appUrl('/api/prompts');
+    _promptsMsg('');
     try {
-      const r = await fetch('/api/prompts');
+      const r = await fetch('/api/prompts?fields=1');
       if (!r.ok) return;
       const data = await r.json();
-      document.getElementById('promptSearchProfile').value   = data.searchProfile   || '';
-      document.getElementById('promptCriteriaInclude').value = data.criteriaInclude || '';
-      document.getElementById('promptCriteriaExclude').value = data.criteriaExclude || '';
-      document.getElementById('promptSearchRadius').value    = data.searchRadius    || '';
+      _promptFields = (data.fields || []).map(f => ({ ...f, autoKey: false }));
+      _promptActive = Math.min(_promptActive, Math.max(0, _promptFields.length - 1));
+      _renderPrompts();
     } catch {}
   }
 
-  document.getElementById('promptsSaveBtn').addEventListener('click', async () => {
-    const body = {
-      searchProfile:   document.getElementById('promptSearchProfile').value,
-      criteriaInclude: document.getElementById('promptCriteriaInclude').value,
-      criteriaExclude: document.getElementById('promptCriteriaExclude').value,
-      searchRadius:    document.getElementById('promptSearchRadius').value,
-    };
+  _pEl('promptsTabs').addEventListener('click', e => {
+    if (e.target.closest('#promptAddBtn')) {
+      _promptActive = _promptFields.length;
+      _promptFields.push({ key: '', label: '', value: '', autoKey: true });
+      _promptFields[_promptActive].key = _promptKeyFrom('New prompt');
+      _renderPrompts();
+      _pEl('promptLabel').focus();
+      return;
+    }
+    const tab = e.target.closest('[data-prompt-idx]');
+    if (!tab) return;
+    _promptActive = Number(tab.dataset.promptIdx);
+    _renderPrompts();
+  });
+
+  _pEl('promptLabel').addEventListener('input', e => {
+    const f = _promptFields[_promptActive];
+    if (!f) return;
+    f.label = e.target.value;
+    if (f.autoKey) { f.key = _promptKeyFrom(f.label || 'New prompt'); _pEl('promptKey').value = f.key; }
+    _renderPromptTabs();
+    _syncPromptKey();
+  });
+  _pEl('promptKey').addEventListener('input', e => {
+    const f = _promptFields[_promptActive];
+    if (!f) return;
+    f.key = e.target.value.trim();
+    f.autoKey = false;
+    _renderPromptTabs();
+    _syncPromptKey();
+  });
+  _pEl('promptValue').addEventListener('input', e => {
+    const f = _promptFields[_promptActive];
+    if (f) f.value = e.target.value;
+  });
+
+  _pEl('promptUrlCopy').addEventListener('click', async () => {
+    const f = _promptFields[_promptActive];
+    if (!f || typeof _mvCopyText !== 'function') return;
+    if (await _mvCopyText(_promptUrl(f.key))) flashIndicator(`${ICONS.done} URL copied`);
+  });
+
+  _pEl('promptDeleteBtn').addEventListener('click', async () => {
+    const f = _promptFields[_promptActive];
+    if (!f) return;
+    const name = f.label.trim() || f.key || 'this prompt';
+    const ok = await showConfirm(`Delete the prompt "${name}"? Its URL stops working once you save.`, { okLabel: 'Delete', danger: true });
+    if (!ok) return;
+    _promptFields.splice(_promptActive, 1);
+    _promptActive = Math.max(0, Math.min(_promptActive, _promptFields.length - 1));
+    _renderPrompts();
+    _promptsMsg('Deleted — save to apply');
+  });
+
+  _pEl('promptsSaveBtn').addEventListener('click', async () => {
+    // Invalid keys block the save: stay on the shown field when it is one of them, else show the first
+    const bad = _promptFields.map((f, i) => (_promptKeyError(f.key, i) ? i : -1)).filter(i => i >= 0);
+    if (bad.length) {
+      if (!bad.includes(_promptActive)) { _promptActive = bad[0]; _renderPrompts(); }
+      else _syncPromptKey();
+      return;
+    }
+    const fields = _promptFields.map(({ key, label, value }) => ({ key, label: label.trim(), value }));
     try {
       const r = await fetch('/api/prompts', {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(body),
+        body: JSON.stringify({ fields }),
       });
-      if (r.ok) flashIndicator(`${ICONS.done} saved`);
-    } catch {}
+      const data = await r.json().catch(() => ({}));
+      if (!r.ok) { _promptsMsg(data.error || `Save failed (HTTP ${r.status})`, true); return; }
+      _promptFields = data.fields.map(f => ({ ...f, autoKey: false }));
+      _renderPrompts();
+      _promptsMsg('');
+      flashIndicator(`${ICONS.done} saved`);
+    } catch { _promptsMsg('Save failed', true); }
   });
 
   // ---- Nav (desktop) & accordion (mobile) ----

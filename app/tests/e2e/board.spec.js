@@ -398,4 +398,57 @@ test.describe('3.3 Column & card CRUD', () => {
     await expect(scope).toBeHidden();
     expect(await navLabels()).not.toContain('Danger zone');
   });
+
+  // E-B-15 -----------------------------------------------------------------
+  // /api/prompts is mocked — the E2E server shares the real prompts database.
+  test('E-B-15: Settings → Prompts adds, renames and deletes prompt fields, each with its own URL', async ({ page }) => {
+    let stored = [{ key: 'searchProfile', label: 'Search Profile', value: 'dev' }, { key: 'searchRadius', label: 'Radius', value: '50 km' }];
+    let putBody = null;
+    await page.route(/\/api\/prompts(\?.*)?$/, async route => {
+      if (route.request().method() === 'PUT') {
+        putBody = route.request().postDataJSON();
+        stored = putBody.fields;
+        return route.fulfill({ json: { ok: true, fields: stored } });
+      }
+      return route.fulfill({ json: { fields: stored } });
+    });
+    await page.goto('/today');
+    await page.click('#headerMenuBtn');
+    await page.click('#menuSettings');
+    await page.locator('#settingsNavList .settings-nav-item', { hasText: 'Prompts' }).click();
+
+    const tabs = page.locator('#promptsTabs [data-prompt-idx]');
+    await expect(tabs).toHaveText(['Search Profile', 'Radius']);
+    await expect(page.locator('#promptValue')).toHaveValue('dev');
+    await expect(page.locator('#promptUrl')).toContainText('/api/prompts/searchProfile');
+
+    // Add: the key follows the name until it is edited
+    await page.click('#promptAddBtn');
+    await expect(tabs).toHaveCount(3);
+    await page.fill('#promptLabel', 'Cover letter tone');
+    await expect(page.locator('#promptKey')).toHaveValue('coverLetterTone');
+    await expect(page.locator('#promptUrl')).toContainText('/api/prompts/coverLetterTone');
+    await page.fill('#promptValue', 'Friendly, short.');
+    await expect(tabs.nth(2)).toHaveText('Cover letter tone');
+
+    // Invalid / duplicate key → message, no save
+    await page.fill('#promptKey', 'searchprofile');
+    await expect(page.locator('#promptsSaveMsg')).toContainText('used twice');
+    await page.click('#promptsSaveBtn');
+    expect(putBody).toBeNull();
+    await page.fill('#promptKey', 'tone');
+
+    // Delete "Radius"
+    await tabs.nth(1).click();
+    await page.click('#promptDeleteBtn');
+    await page.click('#dialogOkBtn');
+    await expect(tabs).toHaveText(['Search Profile', 'Cover letter tone']);
+
+    await page.click('#promptsSaveBtn');
+    await expect.poll(() => putBody).not.toBeNull();
+    expect(putBody.fields).toEqual([
+      { key: 'searchProfile', label: 'Search Profile', value: 'dev' },
+      { key: 'tone', label: 'Cover letter tone', value: 'Friendly, short.' },
+    ]);
+  });
 });
