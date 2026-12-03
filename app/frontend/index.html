@@ -49,19 +49,19 @@
     <button class="header-menu-btn" id="notesToggleBtn" title="Toggle notes" style="display:none"><span data-icon="noteDoc" data-icon-w="11" data-icon-h="14"></span></button>
     <button class="header-menu-btn header-menu-btn--hide-mobile" id="schedToggleBtn" title="Toggle scheduled column" style="display:none"><span data-icon="schedule" data-icon-w="14" data-icon-h="14"></span></button>
     <button class="header-menu-btn" id="dashboardRefreshBtn" title="Refresh" style="display:none"><span data-icon="sync"></span></button>
-    <!-- page-specific icons first, then: dashboard, boards, calendar, mail, menu -->
+    <!-- page-specific icons first, then: dashboard, boards, mail, calendar, menu -->
     <a class="header-menu-btn" id="todayBtn" href="/today" title="Dashboard" style="display:none"><span data-icon="dashboard" data-icon-w="12" data-icon-h="12"></span></a>
     <div class="board-switch-wrap" id="boardSwitchWrap" style="display:none">
       <a class="header-menu-btn" id="headerHomeBtn" href="/today" title="Kanban" aria-label="Kanban"><span data-icon="kanban" data-icon-w="12" data-icon-h="12"></span></a>
       <div class="board-switch-menu" id="boardSwitchMenu"></div>
     </div>
-    <button class="header-menu-btn" id="dashboardCalBtn" title="Calendar" style="display:none"><span data-icon="date" data-icon-w="12" data-icon-h="12"></span></button>
     <button class="header-menu-btn" id="dashboardMailBtn" title="Mail" style="display:none"><span data-icon="email" data-icon-w="12" data-icon-h="12"></span></button>
+    <button class="header-menu-btn" id="dashboardCalBtn" title="Calendar" style="display:none"><span data-icon="date" data-icon-w="12" data-icon-h="12"></span></button>
     <button class="header-menu-btn" id="headerMenuBtn" title="Menu"><span data-icon="menu"></span></button>
     <div class="header-dropdown" id="headerDropdown">
       <!-- board pages on small screens: calendar / mail move here from the header (layout.css) -->
-      <button class="header-dd-item header-dd-item--mobile-only" id="menuCalendar"><span class="header-dd-icon" data-icon="date" data-icon-w="14" data-icon-h="14"></span><span class="header-dd-label">Calendar</span></button>
       <button class="header-dd-item header-dd-item--mobile-only" id="menuMail"><span class="header-dd-icon" data-icon="email" data-icon-w="14" data-icon-h="14"></span><span class="header-dd-label">Mail</span></button>
+      <button class="header-dd-item header-dd-item--mobile-only" id="menuCalendar"><span class="header-dd-icon" data-icon="date" data-icon-w="14" data-icon-h="14"></span><span class="header-dd-label">Calendar</span></button>
       <button class="header-dd-item" id="menuFindCard"><span class="header-dd-icon" data-icon="search" data-icon-w="14" data-icon-h="14"></span><span class="header-dd-label">Find</span></button>
       <button class="header-dd-item" id="menuTodayEdit" style="display:none"><span class="header-dd-icon" data-icon="edit" data-icon-w="14" data-icon-h="14"></span><span class="header-dd-label">Edit layout</span></button>
       <button class="header-dd-item" id="menuAnalytics"><span class="header-dd-icon" data-icon="stats" data-icon-w="14" data-icon-h="14"></span><span class="header-dd-label">Statistics</span></button>

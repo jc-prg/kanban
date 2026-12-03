@@ -1756,10 +1756,10 @@ test.describe('Today page', () => {
     page.on('request', r => { if (r.url().includes('/api/today/')) todayCalls.push(r.url()); });
     await page.goto('/board/e2e-today');
     await expect(page.locator('.column .card', { hasText: 'Send offer' })).toBeVisible();
-    // Header order: board icons, dashboard, boards, calendar, mail, menu; no menu entries for the views on wide screens
+    // Header order: board icons, dashboard, boards, mail, calendar, menu; no menu entries for the views on wide screens
     const order = await page.$$eval('header .header-menu > .header-menu-btn, header #headerHomeBtn',
       els => els.filter(e => e.offsetParent).map(e => e.id));
-    expect(order).toEqual(['notesToggleBtn', 'schedToggleBtn', 'todayBtn', 'headerHomeBtn', 'dashboardCalBtn', 'dashboardMailBtn', 'headerMenuBtn']);
+    expect(order).toEqual(['notesToggleBtn', 'schedToggleBtn', 'todayBtn', 'headerHomeBtn', 'dashboardMailBtn', 'dashboardCalBtn', 'headerMenuBtn']);
     await page.click('#headerMenuBtn');
     await expect(page.locator('#menuCalendar')).toBeHidden();
     await page.click('#headerMenuBtn');
