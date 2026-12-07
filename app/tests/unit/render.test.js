@@ -1,6 +1,6 @@
 'use strict'
 /**
- * Render helper unit tests — section 2.2 (R-1 … R-6)
+ * Render helper unit tests — section 2.2 (R-1 … R-8)
  *
  * Environment: jsdom (see vitest.config.js environmentMatchGlobs).
  * render.js is executed via indirect eval so its top-level function
@@ -37,6 +37,7 @@ beforeAll(() => {
   globalThis.colVisible      = {}
   globalThis.colCollapsed    = new Set()
   globalThis.colColorFilter  = {}
+  globalThis.appUrl          = p => '/base' + p
 
   // Load render.js — pure functions (escHtml, safeLink, fmtDate,
   // getLinkBadgeHtml) become globals.
@@ -122,8 +123,24 @@ describe('getLinkBadgeHtml', () => {
     expect(html).toContain('#026466')
   })
 
-  it('unknown URL → fallback badge', () => {
-    const html = globalThis.getLinkBadgeHtml('https://example.com', 'https://example.com')
-    expect(html).toContain('card-link-badge')
+  it('R-7: unknown host → site icon from our own server (never the linked site), BASE_PATH applied', () => {
+    const html = globalThis.getLinkBadgeHtml('https://Jobs.Example.com:8443/x?y=1', 'https://Jobs.Example.com:8443/x?y=1')
+    expect(html).toContain('card-link-badge--favicon')
+    expect(html).toContain('src="/base/api/link-icon/jobs.example.com%3A8443"')
+    expect(html).not.toMatch(/src="https?:/)
+  })
+
+  it('R-8: icon fails to load → ">" fallback, later renders skip the icon for that host', () => {
+    const div = new DOMParser().parseFromString(
+      `<div>${globalThis.getLinkBadgeHtml('https://noicon.example/a', 'https://noicon.example/a')}</div>`, 'text/html').body.firstChild
+    document.body.appendChild(div)
+    div.querySelector('img').dispatchEvent(new Event('error'))
+    const badge = div.querySelector('.card-link-badge')
+    expect(badge.classList.contains('card-link-badge--fallback')).toBe(true)
+    expect(badge.textContent).toBe('>')
+    const again = globalThis.getLinkBadgeHtml('https://noicon.example/b', 'https://noicon.example/b')
+    expect(again).toContain('card-link-badge--fallback')
+    expect(again).not.toContain('<img')
+    div.remove()
   })
 })

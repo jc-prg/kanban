@@ -185,6 +185,7 @@ site.use('/api', (req, res, next) => {
 
 site.use('/api', require('./routes/auth'));
 site.use('/api', require('./routes/prompts'));
+site.use('/api', require('./routes/link-icons'));
 site.use('/api', require('./routes/boards'));
 site.use('/api', require('./routes/board'));
 site.use('/api', createNotesRouter({ adapter: notesAdapter, withBoard, withExistingBoard, writeRateLimit, attachmentsDir: ATTACHMENTS_DIR, resolveCards,

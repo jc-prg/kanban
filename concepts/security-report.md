@@ -44,7 +44,7 @@ All 29 findings from the prior report are closed:
 
 ### Low
 - [x] LOW-01 — API key entropy — `.env.example` documents `openssl rand -hex 32`; startup warning already enforced in `config.js`
-- [x] LOW-02 — Favicon beacon — removed third-party `<img>` fetch; unknown-domain badges always use `>` text fallback
+- [x] LOW-02 — Favicon beacon — removed third-party `<img>` fetch; unknown-domain badges use `>` text fallback (since 2026-12-07: site icon proxied via `/api/link-icon/:host`)
 - [x] LOW-03 — Session revocation — `POST /api/auth/revoke-all` invalidates all tokens immediately via persisted timestamp
 - [x] LOW-04 — Internal error messages — `withHandler`/`withBoard`/`withExistingBoard` return generic message in `NODE_ENV=production`
 - [~] LOW-05 — HTML/SVG attachments served as `Content-Disposition: attachment` — **accepted risk**; see §3
@@ -288,6 +288,8 @@ For every card with an unrecognised link domain, an `<img src="https://{host}/fa
 
 **Fix applied:**
 The third-party favicon fetch was removed entirely. Unknown-domain link badges now always render the `>` text fallback. Known domains (LinkedIn, Xing, Stepstone, Miro) still use their inline SVG icons — no network request involved.
+
+**Follow-up (2026-12-07):** site icons for unknown domains are back, but proxied: the badge loads `/api/link-icon/<host>` from the app; the server discovers and downloads the icon once (`backend/link-icons.js`, cached per host in `data/link-icons/`, misses re-checked after a day, hits refreshed after 30 days). The linked site only ever sees the server, never the browser, and not when or how often a board is opened. Tests: API LI-1..LI-5, unit R-7 / R-8.
 
 ---
 

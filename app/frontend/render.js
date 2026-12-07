@@ -67,9 +67,31 @@ function getLinkBadgeHtml(url, href) {
     ));
   }
 
-  // Always use text fallback — avoids leaking board activity to third-party servers.
+  // Other hosts: the site's app icon / favicon, looked up and cached by our server
+  // (GET /api/link-icon/:host) — never loaded from the linked site itself, so it doesn't learn
+  // who opens the board. No icon (404) → the ">" fallback (`_linkIconFailed`).
+  const iconHost = (() => { try { return new URL(url).host.toLowerCase(); } catch { return ''; } })();
+  if (iconHost && !_linkIconMissing.has(iconHost)) {
+    const src = appUrl('/api/link-icon/' + encodeURIComponent(iconHost));
+    return `<a class="card-link-badge card-link-badge--favicon" data-icon-host="${escHtml(iconHost)}" href="${escHtml(href)}" target="_blank" rel="noopener" title="${escHtml(url)}">` +
+      `<img src="${escHtml(src)}" alt="" loading="lazy" decoding="async"></a>`;
+  }
   return `<a class="card-link-badge card-link-badge--fallback" href="${escHtml(href)}" target="_blank" rel="noopener" title="${escHtml(url)}">></a>`;
 }
+
+// Hosts whose icon failed to load — later renders show ">" at once instead of asking again.
+const _linkIconMissing = new Set();
+function _linkIconFailed(e) {
+  const img = e.target;
+  if (!img || img.tagName !== 'IMG') return;
+  const badge = img.closest?.('.card-link-badge--favicon');
+  if (!badge) return;
+  _linkIconMissing.add(badge.dataset.iconHost);
+  badge.classList.replace('card-link-badge--favicon', 'card-link-badge--fallback');
+  badge.textContent = '>';
+}
+// `error` doesn't bubble — capture phase catches every badge image (board + Today rows); no inline onerror (CSP)
+if (typeof document !== 'undefined') document.addEventListener('error', _linkIconFailed, true);
 
 // ---- Render ----
 function _buildNoteLinkedSet() {

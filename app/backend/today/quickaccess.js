@@ -168,17 +168,25 @@ async function saveIcon(buf) {
   return { file };
 }
 
-/** Find, download and store the best icon of `pageUrl`. 502 when none could be loaded. */
-async function fetchIcon(pageUrl) {
-  if (!/^https?:\/\/\S+$/i.test(pageUrl || '')) throw httpError(400, 'url must be an http(s) URL');
+/** Find and download the best icon of `pageUrl` → `{ buf, ext }`, or null when none could be loaded. */
+async function findIcon(pageUrl) {
   const candidates = await discoverIcons(pageUrl);
   for (const c of candidates.slice(0, MAX_TRIES)) {
     let buf = null;
     try {
       buf = c.url.startsWith('data:') ? _decodeDataUrl(c.url) : (await _get(c.url, 'image/*,*/*;q=0.5', MAX_ICON)).body;
     } catch { continue; }   // next candidate
-    if (buf && sniffImage(buf)) return saveIcon(buf);   // storage errors are not "no icon"
+    const ext = buf?.length && buf.length <= MAX_ICON ? sniffImage(buf) : null;
+    if (ext) return { buf, ext };
   }
+  return null;
+}
+
+/** Find, download and store the best icon of `pageUrl`. 502 when none could be loaded. */
+async function fetchIcon(pageUrl) {
+  if (!/^https?:\/\/\S+$/i.test(pageUrl || '')) throw httpError(400, 'url must be an http(s) URL');
+  const found = await findIcon(pageUrl);
+  if (found) return saveIcon(found.buf);   // storage errors are not "no icon"
   throw httpError(502, 'No icon found for this address');
 }
 
@@ -202,6 +210,6 @@ async function pruneIcons(config, now = Date.now()) {
 }
 
 module.exports = {
-  sniffImage, parseIconLinks, parseManifestIcons, discoverIcons, fetchIcon, saveIcon, pruneIcons,
+  sniffImage, parseIconLinks, parseManifestIcons, discoverIcons, findIcon, fetchIcon, saveIcon, pruneIcons,
   MAX_ICON, PRUNE_GRACE,
 };
