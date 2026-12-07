@@ -490,7 +490,7 @@
         const results = [];
         _allBoardCards.forEach(({ card, col, boardName }) => {
           if (words.length > 0) {
-            const hay = normalize(card.text + ' ' + (card.description || ''));
+            const hay = normalize(card.text + ' ' + (card.description || '') + ' ' + (card.location || ''));
             if (!words.every(w => hay.includes(w))) return;
           }
           if (selPriorities.size > 0 && !selPriorities.has(card.priority || 0)) return;
@@ -505,7 +505,7 @@
           if (selColumns.size > 0 && !selColumns.has(col.id)) return;
           col.cards.forEach(card => {
             if (words.length > 0) {
-              const hay = normalize(card.text + ' ' + (card.description || ''));
+              const hay = normalize(card.text + ' ' + (card.description || '') + ' ' + (card.location || ''));
               if (!words.every(w => hay.includes(w))) return;
             }
             if (selPriorities.size > 0 && !selPriorities.has(card.priority || 0)) return;
@@ -566,6 +566,7 @@
         else
           meta.push(`<span class="${cls}">→ ${fmtDate(card.endDate)}</span>`);
       }
+      if (card.location) meta.push(cardLocationMetaHtml(card.location));
       if (card.description) meta.push(`<span class="card-desc" title="${escHtml(card.description)}">${SVGICONS.description()}</span>`);
       if (card.done)        meta.push(`<span class="card-done-mark">${ICONS.done} done</span>`);
       if (card.duplicate && !dashMode) {

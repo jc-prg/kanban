@@ -1715,6 +1715,184 @@ test.describe('Today page', () => {
     expect(routes()).toHaveLength(1);   // only the one from before the reload
   });
 
+  test('E-T-86 card location: field after the dates, pin toggles a small map with the place; Route here starts at the browser location, else home; phones open the full-screen map', async ({ page }) => {
+    const HOME = { label: 'Leopoldstraße 1, München', lat: 48.1, lon: 11.5 };
+    const state = { layouts: LAYOUTS, widgets: { map: { home: HOME } } };
+    await mockApis(page, state);
+    await mockRoute(page, state);
+    await mockBoard(page, 'e2e-today', { board: { columns: [{ id: 'c-todo', title: 'TODO', cards: [
+      { id: 'id-loc1', text: 'Customer visit', location: 'Marienplatz 1, München' },
+    ] }] } }, state);
+    // Location permission not decided yet (prompt): the stub answers like a user who allows / refuses it
+    await page.addInitScript(() => {
+      window._geoOk = true;
+      Object.defineProperty(navigator, 'geolocation', { configurable: true, value: {
+        getCurrentPosition(ok, err) {
+          setTimeout(() => (window._geoOk ? ok({ coords: { latitude: 48.139, longitude: 11.566, accuracy: 10 } }) : err({ code: 1, message: 'denied' })), 50);
+        },
+        watchPosition() { return 0; }, clearWatch() {},
+      } });
+    });
+    await page.goto('/today');
+    await expect(page.locator('.today-tile[data-tile="agenda"] .today-ev-row')).toContainText('Planning meeting');
+    const openCard = () => page.evaluate(() => _todayEditCard('e2e-today', 'id-loc1'));
+    const routes = () => state.routeCalls.filter(c => c.mode);
+
+    await openCard();
+    const modal = page.locator('#modal');
+    await expect(modal).toBeVisible();
+    // Property section right after the dates, toggle right after the date toggle
+    expect(await page.evaluate(() => document.getElementById('cardDateSection').nextElementSibling.id)).toBe('cardLocationSection');
+    expect(await page.evaluate(() => document.getElementById('cardToggleDate').nextElementSibling.id)).toBe('cardToggleLocation');
+    await expect(page.locator('#cardLocation')).toHaveValue('Marienplatz 1, München');
+    const map = page.locator('#cardLocationMap');
+    await expect(map).toBeHidden();
+    // Card maps: the found place = the Place select's chosen option (no place label)
+    const placeSel = loc => loc.locator('[data-rt-pick="place"] select option:checked');
+
+    // Pin = toggle: the place on a small map, the start left empty (location not allowed yet)
+    const pinBtn = page.locator('#cardLocationMapBtn');
+    await pinBtn.click();
+    await expect(pinBtn).toHaveAttribute('aria-pressed', 'true');
+    await expect(placeSel(map)).toContainText('Marienplatz 1, München, München, Bayern');
+    await expect(map.locator('.rt-map path.leaflet-interactive')).toHaveCount(1);
+    await expect(map.locator('.rt-input--from')).toHaveValue('');
+    await expect(map.locator('.rt-privacy')).toBeHidden();   // no "Data transfer" note on cards
+    await expect(map.locator('.rt-place-label')).toBeHidden();
+    await expect(map.locator('[data-rt-pick="place"] .rt-pick-pin')).toBeVisible();
+    const pinColor = await map.locator('[data-rt-pick="place"] .rt-pick-pin').evaluate(el => getComputedStyle(el).color);
+    expect(pinColor).toBe('rgb(214, 40, 40)');
+    const pinBox = await map.locator('.rt-pick-pin').boundingBox(), selBox = await map.locator('[data-rt-pick="place"] select').boundingBox();
+    expect(pinBox.x + pinBox.width).toBeLessThanOrEqual(selBox.x + 1);   // pin in front of the select
+    const box = await map.locator('.rt-map').boundingBox();
+    expect(box.width).toBeLessThan(500);
+
+    // Route tab: the card location is the default destination (the place found reused, no second search);
+    // Route with an empty start: the browser location first (asked now)
+    await map.locator('[data-rt-tab="route"]').click();
+    await expect(map.locator('.rt-input--to')).toHaveValue('Marienplatz 1, München');
+    await map.locator('[data-rt-act="go"]').click();
+    await expect(map.locator('.rt-sum')).toContainText('12.3 km');
+    expect(state.routeCalls.filter(c => c.geocode === 'Marienplatz 1, München')).toHaveLength(1);
+    // Cards: no start → destination addresses, no OSM directions link
+    await expect(map.locator('.rt-result .rt-ends')).toBeHidden();
+    await expect(map.locator('.rt-result .rt-osm')).toBeHidden();
+    expect(routes().at(-1)).toMatchObject({ from: '48.139,11.566', to: '48.14,11.56' });
+    await expect(map.locator('.rt-input--from')).toHaveValue('Karlsplatz, Altstadt, München');
+    expect(await page.evaluate(() => localStorage.getItem('map-tab'))).toBeNull();   // the widget's tab is left alone
+
+    // Route tab: no visible select — a picker button after the field; the full label as the field's tooltip
+    await expect(map.locator('[data-rt-pick="to"]')).toBeHidden();
+    await expect(map.locator('.rt-input--to')).toHaveAttribute('title', 'Marienplatz 1, München, München, Bayern');
+    await expect(map.locator('.rt-input--from')).toHaveAttribute('title', 'Karlsplatz, Altstadt, München, Bayern, 80335, Deutschland');
+    const toPick = map.locator('[data-rt-pickbtn="to"]');
+    await expect(toPick).toBeVisible();
+    await expect(map.locator('[data-rt-pickbtn="from"]')).toBeHidden();   // the location: one place, nothing to pick
+    const toBox = await map.locator('.rt-input--to').boundingBox(), toPickBox = await toPick.boundingBox();
+    expect(toPickBox.x).toBeGreaterThan(toBox.x + toBox.width - 1);   // right after the field
+    await toPick.click();
+    const menu = page.locator('#_genericCtxMenu');
+    await expect(menu.locator('.ctx-item')).toHaveCount(2);
+    await expect(menu.locator('.ctx-item').first()).toContainText('✓');
+    await menu.locator('.ctx-item', { hasText: 'Berlin' }).click();
+    await expect.poll(() => routes().at(-1)?.to).toBe('52.52,13.4');
+    await expect(map.locator('.rt-input--to')).toHaveAttribute('title', 'Marienplatz 1, München, Berlin');    await expect(modal).toBeVisible();
+    await toPick.click();
+    await menu.locator('.ctx-item').first().click();   // back to the first match
+    await expect.poll(() => routes().at(-1)?.to).toBe('48.14,11.56');
+
+    // Fullscreen icon next to Place | Route: the same map full screen (route kept), Escape brings it back
+    const fsBtn = map.locator('[data-rt-act="fs"]');
+    await expect(fsBtn).toBeVisible();
+    const tabsBox = await map.locator('.rt-tabs').boundingBox(), fsBox = await fsBtn.boundingBox();
+    expect(fsBox.x).toBeGreaterThan(tabsBox.x + tabsBox.width - 1);
+    expect(Math.abs(fsBox.y - tabsBox.y)).toBeLessThan(2);
+    await fsBtn.click();
+    const fsView = page.locator('#routeView');
+    await expect(fsView).toBeVisible();
+    await expect(fsView.locator('#routeViewTitle')).toHaveText('Map');
+    await expect(fsView.locator('.rt-sum')).toContainText('12.3 km');
+    await expect(fsView.locator('.rt-result .rt-ends')).toBeHidden();
+    await expect(fsView.locator('[data-rt-act="fs"]')).toBeHidden();
+    expect((await fsView.locator('.rt-map').boundingBox()).width).toBeGreaterThan(600);
+    await expect(map.locator('.rt')).toHaveCount(0);
+    await page.keyboard.press('Escape');
+    await expect(fsView).toBeHidden();
+    await expect(modal).toBeVisible();
+    await expect(map.locator('.rt-sum')).toContainText('12.3 km');
+    expect(Math.round((await map.locator('.rt-map').boundingBox()).width)).toBe(Math.round(box.width));
+
+    // Enter in the map's fields routes there, never submits the card
+    await map.locator('.rt-input--to').press('Enter');
+    await expect(modal).toBeVisible();
+    // A new location + Enter shows it on the open map (dialog stays open)
+    await page.locator('#cardLocation').fill('Odeonsplatz');
+    await page.locator('#cardLocation').press('Enter');
+    await expect(map.locator('.rt-input--place')).toHaveValue('Odeonsplatz');
+    await expect(placeSel(map)).toContainText('Odeonsplatz, München, Bayern');
+    await expect(map.locator('.rt-input--to')).toHaveValue('Odeonsplatz');   // destination follows, old route dropped
+    await expect(map.locator('.rt-result')).toBeEmpty();
+    await expect(modal).toBeVisible();
+    // Toggle off, then save → location in the PATCH
+    await pinBtn.click();
+    await expect(map).toBeHidden();
+    await expect(pinBtn).toHaveAttribute('aria-pressed', 'false');
+    await page.locator('#modalSubmitBtn').click();
+    await expect(modal).toBeHidden();
+    await expect.poll(() => (state.patches['e2e-today'] || []).length).toBeGreaterThan(0);
+    const saved = state.patches['e2e-today'].at(-1).updatedColumns[0].cards.find(c => c.id === 'id-loc1');
+    expect(saved.location).toBe('Odeonsplatz');
+
+    // Location refused → the home address is the start
+    await page.reload();
+    await page.evaluate(() => { window._geoOk = false; });
+    await openCard();
+    await page.locator('#cardLocationMapBtn').click();
+    await expect(placeSel(map)).toContainText('Marienplatz 1, München');
+    await map.locator('[data-rt-act="route-here"]').click();
+    await expect(map.locator('.rt-input--from')).toHaveValue('Leopoldstraße 1, München');
+    expect(routes().at(-1)).toMatchObject({ from: '48.1,11.5', to: '48.14,11.56' });
+
+    // 640–1199 px: a 200 × 200 map, Place | Route to its right
+    await page.setViewportSize({ width: 900, height: 800 });
+    await page.reload();
+    await openCard();
+    await page.locator('#cardToggleLocation').click();   // sections start closed below 1200 px …
+    await expect(map).toBeVisible();                     // … and the map opens together with the field
+    await expect(page.locator('#cardLocationMapBtn')).toHaveAttribute('aria-pressed', 'true');
+    await expect(placeSel(map)).toContainText('Marienplatz 1, München');
+    const mapBox = await map.locator('.rt-map').boundingBox();
+    const sideBox = await map.locator('.rt-side').boundingBox();
+    expect(Math.round(mapBox.width)).toBe(200);
+    expect(Math.round(mapBox.height)).toBe(200);
+    expect(sideBox.x).toBeGreaterThanOrEqual(mapBox.x + mapBox.width);
+    expect(Math.abs(sideBox.y - mapBox.y)).toBeLessThan(2);
+    await expect(map.locator('[data-rt-act="fs"]')).toBeVisible();
+    await expect(page.locator('#routeView')).toBeHidden();
+    // The pin still closes it; closing and reopening the section opens it again
+    await page.locator('#cardLocationMapBtn').click();
+    await expect(map).toBeHidden();
+    await page.locator('#cardToggleLocation').click();
+    await page.locator('#cardToggleLocation').click();
+    await expect(map).toBeVisible();
+
+    // Phone: the pin opens the full-screen map panel; Escape closes only the map
+    await page.setViewportSize({ width: 390, height: 800 });
+    await page.reload();
+    await openCard();
+    await page.locator('#cardToggleLocation').click();   // sections start closed on small screens
+    await page.locator('#cardLocationMapBtn').click();
+    const view = page.locator('#routeView');
+    await expect(view).toBeVisible();
+    await expect(view.locator('#routeViewTitle')).toHaveText('Map');
+    await expect(placeSel(view)).toContainText('Marienplatz 1, München');
+    await expect(view.locator('.rt-input--to')).toHaveValue('Marienplatz 1, München');
+    await expect(map).toBeHidden();
+    await page.keyboard.press('Escape');
+    await expect(view).toBeHidden();
+    await expect(modal).toBeVisible();
+  });
+
   test('E-T-83 small screens: fullscreen also works for widgets in the "More …" area (Map, Stickies)', async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 800 });
     await page.addInitScript(() => localStorage.setItem('today-more-open', '1'));

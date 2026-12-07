@@ -55,7 +55,7 @@ async function searchCards(q, { full = false } = {}) {
       for (const card of col.cards || []) {
         if ((card.text || '').startsWith('#')) continue;   // section headers
         const fields = [card.text, col.title];
-        if (full) fields.push(card.description, card.link);
+        if (full) fields.push(card.description, card.link, card.location);
         if (matchesAll(fields, words)) out.push(cardItem(board, col, card));
       }
     }

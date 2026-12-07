@@ -1111,6 +1111,10 @@ async function _openCardDetail(board, card) {
     rows.push(['Date', `<span${isOverdue ? ' style="color:#ef4444"' : ''}>${escHtml(dateStr)}</span>`]);
   }
 
+  if (card.location) {
+    rows.push(['Location', escHtml(card.location) + (typeof _rtMapAtBtnHtml === 'function' ? ` ${_rtMapAtBtnHtml(card.location, 14)}` : '')]);
+  }
+
   if (card.done) {
     rows.push(['Status', `<span class="card-done-mark">${ICONS.done} done</span>`]);
   }
@@ -1519,7 +1523,8 @@ async function _dashActiveBoards() {
 
 /**
  * Card fields prefilled from a calendar event: title, details as Markdown, start/end date,
- * location as link (http/https only) and the hidden reference back to the event (calEvent).
+ * location as link (http/https only) or as the card's location (a real place — not an online meeting)
+ * and the hidden reference back to the event (calEvent).
  */
 function _calEventCardPrefill(accountId, ev) {
   const lines = [];
@@ -1553,6 +1558,9 @@ function _calEventCardPrefill(accountId, ev) {
     text:        ev.title || '',
     description: lines.join('  \n') + (bodyText ? '\n\n---\n\n' + bodyText : ''),
     link:        safeLink(ev.location || '') ? ev.location : '',
+    // A real place (not a link / online meeting) becomes the card's location
+    location:    ev.location && !(typeof _rtIsOnline === 'function' ? _rtIsOnline(ev.location) : safeLink(ev.location))
+      ? String(ev.location).replace(/\s+/g, ' ').trim().slice(0, 500) : '',
     startDate,
     endDate,
     extra:       { calEvent: { accountId, uid: ev.uid } },

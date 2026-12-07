@@ -295,3 +295,13 @@ test('TS-13 mail with a folder and a date range: only that folder, SENTSINCE / S
   expect(imapLog.map(l => l.folder)).toEqual(['INBOX', 'Archive'])
   expect('sentSince' in imapLog[0].query).toBe(false)
 })
+
+test('TS-14 cards: location only in full text, returned with the card', async () => {
+  boards.trips = { columns: [{ id: 'c1', title: 'PLANNED', cards: [
+    { id: 'id-1', text: 'Customer visit', location: 'Domkloster 4, Köln' },
+  ] }] }
+  expect((await get('cards', 'domkloster')).body.total).toBe(0)
+  const full = await get('cards', 'domkloster koln', '&full=1')
+  expect(full.body.items.map(i => i.card.id)).toEqual(['id-1'])
+  expect(full.body.items[0].card.location).toBe('Domkloster 4, Köln')
+})

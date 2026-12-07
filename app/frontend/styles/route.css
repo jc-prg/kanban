@@ -26,7 +26,13 @@
 .rt-side { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
 
 /* Place | Route: segmented switch below the map */
-.rt-tabs { display: flex; gap: 0; border: 1px solid var(--border); border-radius: 6px; overflow: hidden; }
+.rt-tabbar { display: flex; gap: 6px; align-items: stretch; }
+.rt-tabs { flex: 1 1 auto; display: flex; gap: 0; border: 1px solid var(--border); border-radius: 6px; overflow: hidden; }
+/* Fullscreen icon next to the tabs: only on the card dialog's map from 640 px on (phones open full screen anyway) */
+.rt-fs-btn { display: none !important; height: auto; min-height: 32px; }
+@media (min-width: 640px) {
+  .card-location-map .rt-fs-btn { display: inline-flex !important; }
+}
 .rt-tab {
   flex: 1 1 0; display: inline-flex; align-items: center; justify-content: center; gap: 6px;
   height: 32px; border: none; background: transparent; color: var(--text-muted); font: inherit; font-size: 0.85rem; cursor: pointer;
@@ -72,6 +78,14 @@
 }
 .rt-icon-btn:hover { color: var(--text); background: var(--surface2); }
 .rt-pick { padding-left: 16px; }
+.rt-pick-btn[hidden], .rt-pick[hidden] { display: none; }
+/* Card maps: the Place match as a select with the red marker pin in front (no place label);
+   Start / Destination pick other matches via the button after the field (menu, rt-pick-check = chosen) */
+.rt--card .rt-place-label { display: none; }
+.rt--card [data-rt-pick="place"]:not([hidden]) { display: flex; align-items: center; gap: 6px; padding-left: 0; }
+.rt--card [data-rt-pick="place"] select { flex: 1 1 auto; min-width: 0; }
+.rt-pick-pin { flex: none; display: inline-flex; color: #d62828; }
+.rt-pick-check { display: inline-block; width: 1.2em; color: var(--accent); }
 .rt-pick select {
   width: 100%; height: 28px; font: inherit; font-size: 0.75rem;
   border: 1px solid var(--border); border-radius: 6px; background: var(--surface); color: var(--text);
@@ -98,6 +112,9 @@
 .rt-ends { font-size: 0.75rem; color: var(--text-muted); overflow-wrap: anywhere; }
 .rt-osm { display: inline-flex; align-items: center; gap: 4px; font-size: 0.78rem; color: var(--accent); text-decoration: none; }
 .rt-osm:hover { text-decoration: underline; }
+/* Card maps (.rt--card — inline, its fullscreen, the phone panel from a card): no "start → destination"
+   addresses and no OSM directions link below the route summary */
+.rt--card .rt-result :is(.rt-ends, .rt-osm) { display: none; }
 
 .rt-conns { display: flex; flex-direction: column; gap: 4px; }
 .rt-conn { border: 1px solid var(--border); border-radius: 6px; padding: 4px 8px; }

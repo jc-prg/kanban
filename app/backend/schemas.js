@@ -27,6 +27,7 @@ const _cardSchema = {
     link:        { type: 'string' },
     startDate:   { type: 'string' },
     endDate:     { type: 'string' },
+    location:    { type: 'string', maxLength: 500 },
     done:         { type: 'boolean' },
     doneAt:       { type: 'string' },
     duplicate:    { type: 'boolean' },
@@ -159,6 +160,7 @@ const _inboxCardSchema = {
     link:        { type: 'string' },
     startDate:   { type: 'string' },
     endDate:     { type: 'string' },
+    location:    { type: 'string', maxLength: 500 },
     done:        { type: 'boolean' },
     doneAt:      { type: 'string' },
     lastModified: { type: 'string' }

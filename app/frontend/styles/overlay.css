@@ -540,6 +540,20 @@
 
 .modal-link-open.has-url { opacity: 1; }
 
+/* Card location: pin button toggles the small map (Map widget planner, route.css) below the field */
+.card-location-map-btn--on { color: var(--accent); border-color: var(--accent); }
+.card-location-map { margin-top: 8px; }
+.card-location-map[hidden] { display: none; }
+.card-location-map .rt-map { border-radius: 6px; }
+.card-location-map .rt-privacy { display: none; }   /* "Data transfer" note: shown in the widget / full-screen map only */
+/* Tablet widths (one-column dialog, below the 1200 px side column; phones open #routeView instead):
+   a 200 px map, Place | Route and their pane to its right */
+@media (min-width: 640px) and (max-width: 1199px) {
+  .card-location-map .rt { flex-direction: row; align-items: flex-start; gap: 14px; min-height: 0; }
+  .card-location-map .rt-map { width: 200px; height: 200px; min-height: 0; aspect-ratio: auto; }
+  .card-location-map .rt-side { flex: 1 1 auto; }
+}
+
 .modal-field input, .modal-field textarea {
   width: 100%;
   background: var(--surface2);

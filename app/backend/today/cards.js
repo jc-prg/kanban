@@ -18,10 +18,10 @@ function _addDays(ymd, n) {
 }
 
 function _item(board, col, card) {
-  const { id, text, priority, color, startDate, endDate, done, description, link, unread, mailRef, calEvent, created } = card;
+  const { id, text, priority, color, startDate, endDate, location, done, description, link, unread, mailRef, calEvent, created } = card;
   return {
     board, column: col.title,
-    card: { id, text, priority, color, startDate, endDate, done, description: !!description, link: link || '',
+    card: { id, text, priority, color, startDate, endDate, location, done, description: !!description, link: link || '',
             unread: !!unread, hasMailRef: !!mailRef, hasCalEvent: !!calEvent, created },
   };
 }

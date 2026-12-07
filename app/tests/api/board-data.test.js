@@ -201,6 +201,22 @@ describe('PATCH /:board/board', () => {
     expect(card.text).toBe('Updated text')
   })
 
+  it('D-15: card location accepted and persisted; longer than 500 chars → 400', async () => {
+    const res = await request(app)
+      .patch(`/api/${BOARD}/board`)
+      .set(AUTH)
+      .send({ updatedColumns: [{ id: 'col-a', title: 'Alpha', cards: [{ id: 'card-x', text: 'Visit', location: 'Domkloster 4, Köln' }] }] })
+    expect(res.status).toBe(200)
+    const saved = mockDbCtx.db.insert.mock.calls[0][0]
+    expect(saved.columns.find(c => c.id === 'col-a').cards[0].location).toBe('Domkloster 4, Köln')
+
+    const tooLong = await request(app)
+      .patch(`/api/${BOARD}/board`)
+      .set(AUTH)
+      .send({ updatedColumns: [{ id: 'col-a', title: 'Alpha', cards: [{ id: 'card-x', text: 'Visit', location: 'x'.repeat(501) }] }] })
+    expect(tooLong.status).toBe(400)
+  })
+
   it('D-9: update settings → 200, settings persisted in saved doc', async () => {
     const res = await request(app)
       .patch(`/api/${BOARD}/board`)

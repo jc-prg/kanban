@@ -573,6 +573,7 @@
         <div class="card-section-toggles">
           <button class="card-section-toggle" id="cardToggleNotePages" title="Note Pages" style="display:none"><span data-icon="notePages" data-icon-w="12" data-icon-h="12"></span></button>
           <button class="card-section-toggle" id="cardToggleDate" title="Date"><span data-icon="date" data-icon-w="12" data-icon-h="12"></span></button>
+          <button class="card-section-toggle" id="cardToggleLocation" title="Location"><span data-icon="pin" data-icon-w="12" data-icon-h="12"></span></button>
           <button class="card-section-toggle" id="cardTogglePriority" title="Priority"><span data-icon="priority" data-icon-w="11" data-icon-h="13"></span></button>
           <button class="card-section-toggle" id="cardToggleColor" title="Color"><span data-icon="colorPalette" data-icon-w="12" data-icon-h="12"></span></button>
           <button class="card-section-toggle" id="cardToggleAttachments" title="Attachments" style="display:none"><span data-icon="attachment" data-icon-w="12" data-icon-h="12"></span></button>
@@ -594,6 +595,16 @@
               <label>End</label>
               <input id="cardEnd" type="date">
             </div>
+          </div>
+        </div>
+        <div id="cardLocationSection" style="display:none">
+          <div class="modal-field">
+            <label for="cardLocation">Location</label>
+            <div class="modal-link-row">
+              <input id="cardLocation" type="text" maxlength="500" placeholder="Address or place" autocomplete="off">
+              <button type="button" class="btn modal-link-open card-location-map-btn" id="cardLocationMapBtn" title="Show on map" aria-label="Show on map" aria-pressed="false"><span data-icon="pin" data-icon-w="14" data-icon-h="14"></span></button>
+            </div>
+            <div id="cardLocationMap" class="card-location-map rt-host" hidden></div>
           </div>
         </div>
         <div id="cardPrioritySection" style="display:none">

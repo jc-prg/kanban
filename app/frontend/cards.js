@@ -130,6 +130,23 @@ document.addEventListener('DOMContentLoaded', () => {
   });
 
   document.getElementById('cardToggleDate')       ?.addEventListener('click', () => toggleCardSection('cardDateSection',        'cardToggleDate'));
+  document.getElementById('cardToggleLocation')   ?.addEventListener('click', () => {
+    toggleCardSection('cardLocationSection', 'cardToggleLocation');
+    // 640–1199 px: the map opens together with the field (phones: pin → full screen; ≥ 1200 px: pin)
+    const shown = document.getElementById('cardLocationSection').style.display !== 'none';
+    if (shown && !_cardLocationMapOpen() && window.matchMedia?.('(min-width: 640px) and (max-width: 1199px)').matches
+        && !(typeof _cvIsPhone === 'function' && _cvIsPhone())) _cardToggleLocationMap();
+  });
+  document.getElementById('cardLocationMapBtn')   ?.addEventListener('click', _cardToggleLocationMap);
+  const _locInput = document.getElementById('cardLocation');
+  _locInput?.addEventListener('input', _cardSyncLocationBtn);
+  _locInput?.addEventListener('change', _cardLocationToMap);
+  _locInput?.addEventListener('keydown', e => {
+    if (e.key !== 'Enter' || !_cardLocationMapOpen()) return;
+    e.preventDefault();
+    e.stopPropagation();   // Enter shows the place instead of submitting the dialog
+    _cardLocationToMap();
+  });
   document.getElementById('cardTogglePriority')   ?.addEventListener('click', () => toggleCardSection('cardPrioritySection',   'cardTogglePriority'));
   document.getElementById('cardToggleColor')      ?.addEventListener('click', () => toggleCardSection('cardColorSection',      'cardToggleColor'));
   document.getElementById('cardToggleNotePages')  ?.addEventListener('click', () => toggleCardSection('cardNotePagesSection',  'cardToggleNotePages'));
@@ -584,6 +601,7 @@ function captureModalOriginal() {
     link:     document.getElementById('cardLink').value,
     start:    document.getElementById('cardStart').value,
     end:      document.getElementById('cardEnd').value,
+    location: document.getElementById('cardLocation').value,
     priority: selectedPriority,
     color:    selectedColor,
     done:     modalDone,
@@ -598,6 +616,7 @@ function hasModalChanges() {
          document.getElementById('cardLink').value  !== o.link  ||
          document.getElementById('cardStart').value !== o.start ||
          document.getElementById('cardEnd').value   !== o.end   ||
+         document.getElementById('cardLocation').value !== o.location ||
          selectedPriority !== o.priority || selectedColor !== o.color ||
          modalDone !== o.done;
 }
@@ -648,6 +667,8 @@ function toggleCardSection(sectionId, btnId) {
 function resetCardSections() {
   const wide = window.innerWidth >= 1200;
   setCardSection('cardDateSection',     'cardToggleDate',     wide);
+  setCardSection('cardLocationSection', 'cardToggleLocation', wide);
+  _cardSetLocationMap(false);
   setCardSection('cardPrioritySection', 'cardTogglePriority', wide);
   setCardSection('cardColorSection',    'cardToggleColor',    wide);
   const canAttach = !!_activeCardId() && !!_cardAttachBase();
@@ -655,6 +676,56 @@ function resetCardSections() {
   if (attachToggle) attachToggle.style.display = canAttach ? '' : 'none';
   setCardSection('cardAttachmentsSection', 'cardToggleAttachments', canAttach && wide);
   setCardSection('cardInfoInline', 'cardInfoBtn', false);
+}
+
+// ---- Location: inline map (planner of the Map widget, today-route.js) ----
+function _cardLocationMapOpen() {
+  return !document.getElementById('cardLocationMap')?.hidden;
+}
+
+/** Pin button: highlighted while the map is open, dimmed without a location (like the link button). */
+function _cardSyncLocationBtn() {
+  const btn = document.getElementById('cardLocationMapBtn');
+  if (!btn) return;
+  const open = _cardLocationMapOpen();
+  btn.classList.toggle('has-url', open || !!document.getElementById('cardLocation').value.trim());
+  btn.classList.toggle('card-location-map-btn--on', open);
+  btn.setAttribute('aria-pressed', String(open));
+  btn.title = open ? 'Hide map' : 'Show on map';
+  btn.setAttribute('aria-label', btn.title);
+}
+
+function _cardSetLocationMap(open) {
+  const box = document.getElementById('cardLocationMap');
+  if (!box) return;
+  box.hidden = !open;
+  _cardSyncLocationBtn();
+}
+
+/** Toggle the small map below the field; phones open the full-screen map panel instead. */
+function _cardToggleLocationMap() {
+  if (typeof _rtCreate !== 'function') return;
+  const loc = document.getElementById('cardLocation').value.trim();
+  if (typeof _cvIsPhone === 'function' && _cvIsPhone()) { openMapAt(loc); return; }
+  if (_cardLocationMapOpen()) { _cardSetLocationMap(false); return; }
+  _cardSetLocationMap(true);
+  const inst = _rtCreate(document.getElementById('cardLocationMap'), { startOrder: 'here' });
+  _rtInvalidate(inst);
+  _cardLocationToMap();
+  requestAnimationFrame(() => inst.root.scrollIntoView({ block: 'nearest', behavior: 'smooth' }));
+}
+
+/** Show the field's text on the open map (Place tab: marker, Route here); it is also the Route tab's
+ *  default destination. No location: the Place tab, destination emptied (left from another card). */
+function _cardLocationToMap() {
+  _cardSyncLocationBtn();
+  if (!_cardLocationMapOpen() || typeof _rtCreate !== 'function') return;
+  const inst = _rtCreate(document.getElementById('cardLocationMap'), { startOrder: 'here' });
+  const loc = document.getElementById('cardLocation').value.replace(/\s+/g, ' ').trim();
+  if (!loc) { _rtSetDestination(inst, ''); _rtSetTab(inst, 'place'); return; }
+  if (inst.tab === 'place' && inst.input('place').value === loc && inst.ends.place
+      && inst.input('to').value.trim() === loc) return;   // shown already
+  _rtShowPlace(inst, loc, { asDestination: true });
 }
 
 // ---- Calendar event a card was created from ----
@@ -809,6 +880,7 @@ function openModal(colId) {
   document.getElementById('cardLink').value  = '';
   document.getElementById('cardStart').value = '';
   document.getElementById('cardEnd').value   = '';
+  document.getElementById('cardLocation').value = '';
   document.getElementById('cardDoneBtn').style.display = 'none';
   document.getElementById('cardInfoBtn').style.display  = 'none';
   renderCardCalEvent(null);
@@ -848,6 +920,7 @@ function openEditModal(colId, card) {
   document.getElementById('cardLink').value  = card.link        || '';
   document.getElementById('cardStart').value = card.startDate   || '';
   document.getElementById('cardEnd').value   = card.endDate     || '';
+  document.getElementById('cardLocation').value = card.location || '';
   document.getElementById('cardDoneBtn').style.display  = '';
   document.getElementById('cardInfoBtn').style.display  = '';
   document.getElementById('modalPrintBtn').style.display = '';
@@ -930,6 +1003,7 @@ function submitCard() {
     link:        document.getElementById('cardLink').value.trim()   || undefined,
     startDate:   document.getElementById('cardStart').value         || undefined,
     endDate:     document.getElementById('cardEnd').value           || undefined,
+    location:    document.getElementById('cardLocation').value.trim() || undefined,
     done:        modalMode === 'edit' ? modalDone : undefined,
   };
   if (modalMode === 'edit') {
@@ -961,6 +1035,8 @@ async function openInboxModal(preselectedBoard, prefill = null, onSuccess = null
   document.getElementById('cardLink').value  = prefill?.link      || '';
   document.getElementById('cardStart').value = prefill?.startDate || '';
   document.getElementById('cardEnd').value   = prefill?.endDate   || '';
+  document.getElementById('cardLocation').value = prefill?.location || '';
+  _cardSetLocationMap(false);
   _updateLinkBtn();
   renderCardCalEvent(_inboxExtra?.calEvent || null);
   renderCardMailRef(_inboxExtra?.mailRef || null);
@@ -1063,6 +1139,7 @@ async function submitInboxCard(closeAfter = false) {
     link:        document.getElementById('cardLink').value.trim()   || null,
     startDate:   document.getElementById('cardStart').value         || null,
     endDate:     document.getElementById('cardEnd').value           || null,
+    location:    document.getElementById('cardLocation').value.trim() || null,
   };
 
   try {
@@ -1130,6 +1207,8 @@ async function submitInboxCard(closeAfter = false) {
         document.getElementById('cardLink').value  = '';
         document.getElementById('cardStart').value = '';
         document.getElementById('cardEnd').value   = '';
+        document.getElementById('cardLocation').value = '';
+        _cardSetLocationMap(false);
         _updateLinkBtn();
         selectedColor = COLORS[0]; selectedPriority = 0;
         renderColorRow(); renderPriorityRow();
@@ -1230,6 +1309,7 @@ document.addEventListener('keydown', e => {
   }
   if (e.key === 'Enter' && document.getElementById('modal').style.display !== 'none' && !e.shiftKey) {
     if (document.getElementById('cardDesc-mount')?.contains(document.activeElement)) return;
+    if (document.activeElement?.closest?.('.rt')) return;   // location map: Enter searches / routes there
     e.preventDefault();
     submitCard();
   }
@@ -1253,6 +1333,7 @@ function saveCardInPlace() {
     link:        document.getElementById('cardLink').value.trim()   || undefined,
     startDate:   document.getElementById('cardStart').value         || undefined,
     endDate:     document.getElementById('cardEnd').value           || undefined,
+    location:    document.getElementById('cardLocation').value.trim() || undefined,
     done:        modalMode === 'edit' ? modalDone : undefined,
   };
   if (modalMode === 'edit') updateCardFull(modalColId, editCardId, data);
@@ -1579,6 +1660,7 @@ function _cardPrintFooter(card) {
       : card.startDate ? `${card.startDate} \u2192` : `\u2192 ${card.endDate}`;
     rows.push(['Dates', val]);
   }
+  if (card.location) rows.push(['Location', card.location]);
   if (card.link)  rows.push(['Link', card.link]);
   rows.push(['ID', card.id]);
   rows.push(['URL', location.href.split('#')[0] + '#card:' + card.id]);

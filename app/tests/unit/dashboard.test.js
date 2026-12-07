@@ -182,3 +182,19 @@ test('DU-16 _mailBgKeep — dark mail body keeps every non-white background of b
   expect(_mailBgKeep('rgb(37, 99, 235)', 0.9)).toBe(false)
   expect(_mailBgKeep('rgb(238, 238, 238)')).toBe(true)
 })
+
+const _calEventCardPrefill = new Function(`
+  const _calEventWhen = () => 'when';
+  const _ymdLocal = d => d.toISOString().slice(0, 10);
+  const safeLink = u => /^https?:\\/\\//i.test(u) ? u : '';
+  ${require('fs').readFileSync(path.resolve(__dirname, '../../frontend/today-route.js'), 'utf8').match(/const _RT_ONLINE_RE = [^\n]+\nfunction _rtIsOnline\(location\) \{[\s\S]*?\n\}/)[0]}
+  ${_dashSrc.match(/function _calEventCardPrefill\(accountId, ev\) \{[\s\S]*?\n\}/)[0]}
+  return _calEventCardPrefill;`)()
+
+test('DU-17 _calEventCardPrefill — a place becomes the card location; links / online meetings do not', () => {
+  const ev = { uid: 'u1', title: 'Visit', allDay: true, start: '2026-12-08', end: '2026-12-09' }
+  expect(_calEventCardPrefill('ca-1', { ...ev, location: 'Domkloster 4,\n Köln' })).toMatchObject({ location: 'Domkloster 4, Köln', link: '' })
+  expect(_calEventCardPrefill('ca-1', { ...ev, location: 'https://teams.microsoft.com/l/x' })).toMatchObject({ location: '', link: 'https://teams.microsoft.com/l/x' })
+  expect(_calEventCardPrefill('ca-1', { ...ev, location: 'Microsoft Teams Meeting' }).location).toBe('')
+  expect(_calEventCardPrefill('ca-1', ev).location).toBe('')
+})

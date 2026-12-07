@@ -172,9 +172,12 @@ function _rtHtml(uid) {
   return `
     <div class="rt-map" aria-label="Map"></div>
     <div class="rt-side">
-      <div class="rt-tabs" role="tablist" aria-label="Map mode">
-        <button type="button" class="rt-tab" role="tab" data-rt-tab="place" aria-selected="false">${SVGICONS.pin(14, 14)} Place</button>
-        <button type="button" class="rt-tab" role="tab" data-rt-tab="route" aria-selected="false">${SVGICONS.route(14, 14)} Route</button>
+      <div class="rt-tabbar">
+        <div class="rt-tabs" role="tablist" aria-label="Map mode">
+          <button type="button" class="rt-tab" role="tab" data-rt-tab="place" aria-selected="false">${SVGICONS.pin(14, 14)} Place</button>
+          <button type="button" class="rt-tab" role="tab" data-rt-tab="route" aria-selected="false">${SVGICONS.route(14, 14)} Route</button>
+        </div>
+        <button type="button" class="rt-icon-btn rt-fs-btn" data-rt-act="fs" title="Full screen" aria-label="Full screen">${SVGICONS.fullscreen(14, 14)}</button>
       </div>
       <div class="rt-pane" data-rt-pane="place" role="tabpanel">
         <div class="rt-field">
@@ -191,6 +194,7 @@ function _rtHtml(uid) {
         <div class="rt-field">
           <span class="rt-dot rt-dot--from" aria-hidden="true"></span>
           <input type="text" class="rt-input rt-input--from" data-rt-field="from" placeholder="Start — address or place" autocomplete="off" aria-label="Start">
+          <button type="button" class="rt-icon-btn rt-pick-btn" data-rt-pickbtn="from" title="Other matches for the start" aria-label="Other matches for the start" hidden>${SVGICONS.chevronDown ? SVGICONS.chevronDown(14, 14) : '▾'}</button>
           <button type="button" class="rt-icon-btn" data-rt-act="home" title="Start at home (Settings → Dashboard → Map)" aria-label="Start at home">${SVGICONS.home(16, 16)}</button>
           <button type="button" class="rt-icon-btn" data-rt-act="locate" title="Start at my location" aria-label="Start at my location">${SVGICONS.locate(16, 16)}</button>
         </div>
@@ -198,6 +202,7 @@ function _rtHtml(uid) {
         <div class="rt-field">
           <span class="rt-dot rt-dot--to" aria-hidden="true"></span>
           <input type="text" class="rt-input rt-input--to" data-rt-field="to" placeholder="Destination — address or place" autocomplete="off" list="${uid}-recent" aria-label="Destination">
+          <button type="button" class="rt-icon-btn rt-pick-btn" data-rt-pickbtn="to" title="Other matches for the destination" aria-label="Other matches for the destination" hidden>${SVGICONS.chevronDown ? SVGICONS.chevronDown(14, 14) : '▾'}</button>
           <button type="button" class="rt-icon-btn" data-rt-act="swap" title="Swap start and destination" aria-label="Swap start and destination">${SVGICONS.swap(16, 16)}</button>
         </div>
         <div class="rt-pick" data-rt-pick="to" hidden></div>
@@ -226,8 +231,10 @@ function _rtHtml(uid) {
 
 let _rtUid = 0;
 
-/** Planner in `container` (kept on re-render). Returns the instance. */
-function _rtCreate(container, { onFs } = {}) {
+/** Planner in `container` (kept on re-render). Returns the instance.
+ *  startOrder: where a route starts when no start is set — 'home' (home address, then the browser location
+ *  when already allowed; Map widget, event locations) or 'here' (browser location first, then home; card locations). */
+function _rtCreate(container, { onFs, startOrder = 'home' } = {}) {
   const existing = container.querySelector(':scope > .rt');
   if (existing && _rtInstances.has(existing)) return _rtInstances.get(existing);
   const root = document.createElement('div');
@@ -245,8 +252,11 @@ function _rtCreate(container, { onFs } = {}) {
     run: 0, findRun: 0,
     map: null, layer: null,
     onFs,
+    startOrder: startOrder === 'here' ? 'here' : 'home',
+    persistTab: startOrder !== 'here',   // card maps don't change the widget's last tab
   };
   _rtInstances.set(root, inst);
+  root.classList.toggle('rt--card', inst.startOrder === 'here');   // card maps: compact route result (route.css)
 
   const input = f => $(`[data-rt-field="${f}"]`);
   inst.input = input;
@@ -272,7 +282,7 @@ function _rtCreate(container, { onFs } = {}) {
     const m = e.target.closest('[data-rt-mode]');
     if (m) { _rtSetMode(inst, m.dataset.rtMode); return; }
     const act = e.target.closest('[data-rt-act]')?.dataset.rtAct;
-    if (act === 'go') _rtGo(inst);
+    if (act === 'go') _rtRouteNow(inst);
     else if (act === 'find') _rtFind(inst);
     else if (act === 'here') _rtFindHere(inst);
     else if (act === 'route-here') _rtRouteHere(inst);
@@ -281,6 +291,9 @@ function _rtCreate(container, { onFs } = {}) {
       else _rtMsg(inst, 'No home address set — add one in Settings → Dashboard → Map.', 'err');
     }
     else if (act === 'locate') _rtLocate(inst, { silent: false }).then(ok => { if (ok && inst.input('to').value.trim()) _rtGo(inst); });
+    else if (act === 'fs') _rtFsBorrow(inst);
+    const pickBtn = e.target.closest('[data-rt-pickbtn]');
+    if (pickBtn) { e.stopPropagation(); _rtPickMenu(inst, pickBtn.dataset.rtPickbtn, pickBtn); }
     else if (act === 'swap') _rtSwap(inst);
     else if (act === 'clear') _rtClear(inst);
   });
@@ -293,7 +306,7 @@ function _rtCreate(container, { onFs } = {}) {
   root.addEventListener('keydown', e => {
     if (e.key !== 'Enter') return;
     if (e.target.dataset?.rtField === 'place') { e.preventDefault(); _rtFind(inst); }
-    else if (e.target.dataset?.rtField || e.target.matches('[data-rt-depart]')) { e.preventDefault(); _rtGo(inst); }
+    else if (e.target.dataset?.rtField || e.target.matches('[data-rt-depart]')) { e.preventDefault(); _rtRouteNow(inst); }
   });
   root.addEventListener('change', e => {
     const sel = e.target.closest('.rt-pick select');
@@ -309,15 +322,29 @@ function _rtCreate(container, { onFs } = {}) {
   });
 
   _rtInitMap(inst);
-  // Default start: home; without one, the browser location when it is already allowed for this site
-  inst.ready = _rtEnsureHome().then(() => {
-    if (input('from').value.trim()) return;
-    if (_rtUseHome(inst)) return;
-    return navigator.permissions?.query?.({ name: 'geolocation' }).then(st => {
-      if (st.state === 'granted' && !input('from').value) return _rtLocate(inst, { silent: true });
-    }).catch(() => {});
-  });
+  inst.ready = _rtEnsureHome().then(() => _rtDefaultStart(inst));
   return inst;
+}
+
+/** Fill an empty start on opening (never asks for the location).
+ *  'home': home; without one, the browser location when it is already allowed.
+ *  'here': the browser location when already allowed; home when no location can be had;
+ *          otherwise left empty — a route asks for the location first (_rtStartAndGo). */
+function _rtDefaultStart(inst) {
+  const input = f => inst.input(f);
+  if (input('from').value.trim()) return;
+  if (inst.startOrder === 'here') {
+    if (!_rtGeoAvailable()) { _rtUseHome(inst); return; }
+    return navigator.permissions?.query?.({ name: 'geolocation' }).then(st => {
+      if (input('from').value.trim()) return;
+      if (st.state === 'granted') return _rtLocate(inst, { silent: true });
+      if (st.state === 'denied') _rtUseHome(inst);
+    }).catch(() => {});
+  }
+  if (_rtUseHome(inst)) return;
+  return navigator.permissions?.query?.({ name: 'geolocation' }).then(st => {
+    if (st.state === 'granted' && !input('from').value) return _rtLocate(inst, { silent: true });
+  }).catch(() => {});
 }
 
 async function _rtInitMap(inst) {
@@ -357,7 +384,7 @@ function _rtMsg(inst, text, kind = '') {
 /** Place | Route (last one per browser: localStorage map-tab). */
 function _rtSetTab(inst, tab, { draw = true } = {}) {
   inst.tab = tab === 'route' ? 'route' : 'place';
-  _rtLsSet('map-tab', inst.tab);
+  if (inst.persistTab) _rtLsSet('map-tab', inst.tab);
   inst.root.querySelectorAll('[data-rt-tab]').forEach(b => {
     const on = b.dataset.rtTab === inst.tab;
     b.classList.toggle('rt-tab--on', on);
@@ -386,6 +413,7 @@ function _rtUseHome(inst) {
 function _rtSyncHome(inst) {
   const cur = inst.ends.from, typed = inst.input('from').value.trim();
   if (typed && !cur?.home) return;
+  if (inst.startOrder === 'here' && !cur?.home) return;   // left empty on purpose: a route asks for the location first
   const h = _rtHome();
   if (h && cur?.home && cur.lat === h.lat && cur.lon === h.lon && cur.label === h.label) return;
   if (!_rtUseHome(inst) && cur?.home) { inst.ends.from = null; inst.input('from').value = ''; inst.input('from').title = ''; _rtDraw(inst); }
@@ -432,7 +460,8 @@ function _rtRouteHere(inst) {
   inst.ends.to = { ...p };
   _rtShowPick(inst, 'to', inst.hits.place, p);
   _rtSetTab(inst, 'route', { draw: false });
-  _rtGo(inst);   // without a start: just the destination
+  if (inst.startOrder === 'here') _rtStartAndGo(inst);   // card maps: location first, then home
+  else _rtGo(inst);   // without a start: just the destination
 }
 
 function _rtSetMode(inst, mode) {
@@ -467,15 +496,46 @@ function _rtClear(inst) {
   if (!_rtUseHome(inst)) { _rtDraw(inst); if (inst.map) inst.map.fitBounds(_RT_GERMANY); }
 }
 
-/** Several matches: a select under the field to pick another one. */
+/** Several matches: a select under the field to pick another one.
+ *  Card maps (startOrder 'here'): Place shows the select (also for one match) with a red pin in front instead
+ *  of the place label; Start / Destination get a picker button after the field instead of the select, and the
+ *  field's tooltip is the full label of the chosen place. */
 function _rtShowPick(inst, f, hits, chosen) {
   inst.hits[f] = hits;
   const box = inst.root.querySelector(`[data-rt-pick="${f}"]`);
-  if (hits.length < 2) { box.hidden = true; box.innerHTML = ''; return; }
+  const card = inst.startOrder === 'here';
   const idx = Math.max(0, hits.findIndex(h => chosen && h.lat === chosen.lat && h.lon === chosen.lon));
-  box.innerHTML = `<select aria-label="${hits.length} matches — choose one" title="${hits.length} matches — choose one">${hits.map((h, i) =>
+  if (card && f !== 'place') {
+    box.hidden = true; box.innerHTML = '';
+    const btn = inst.root.querySelector(`[data-rt-pickbtn="${f}"]`);
+    if (btn) btn.hidden = hits.length < 2;
+    inst.input(f).title = (chosen || inst.ends[f])?.label || '';
+    return;
+  }
+  if (hits.length < (card ? 1 : 2)) { box.hidden = true; box.innerHTML = ''; return; }
+  const tip = hits.length > 1 ? `${hits.length} matches — choose one` : hits[0].label;
+  box.innerHTML = `${card ? `<span class="rt-pick-pin" aria-hidden="true">${SVGICONS.pin(14, 14)}</span>` : ''}<select aria-label="${escHtml(tip)}" title="${escHtml(tip)}">${hits.map((h, i) =>
     `<option value="${i}"${i === idx ? ' selected' : ''}>${escHtml(h.label)}</option>`).join('')}</select>`;
   box.hidden = false;
+}
+
+/** Card maps: the picker button after Start / Destination — the matches as a menu, the chosen one ticked. */
+function _rtPickMenu(inst, f, btn) {
+  const hits = inst.hits[f] || [];
+  if (hits.length < 2 || typeof openContextMenu !== 'function') return;
+  const cur = inst.ends[f];
+  const r = btn.getBoundingClientRect();
+  openContextMenu({ clientX: r.left, clientY: r.bottom + 2 }, hits.map(h => {
+    const on = cur && h.lat === cur.lat && h.lon === cur.lon;
+    return {
+      labelHtml: `<span class="rt-pick-check">${on ? '✓' : ''}</span>${escHtml(h.label)}`,
+      action: () => {
+        inst.ends[f] = { text: inst.input(f).value, ...h };
+        inst.input(f).title = h.label;
+        _rtGo(inst);
+      },
+    };
+  }));
 }
 
 /** Browser location as start. silent: no message when unavailable (auto-fill on open). */
@@ -711,16 +771,31 @@ async function _rtRouteTo(inst, text) {
   inst.root.querySelector('.rt-result').innerHTML = '';
   _rtShowPick(inst, 'to', []);
   _rtSetTab(inst, 'route', { draw: false });
+  await _rtStartAndGo(inst);
+}
+
+/** Route to the destination field; an empty start is filled first, in the planner's startOrder:
+ *  'home' — home, else the browser location; 'here' — the browser location (may ask), else home.
+ *  The destination shows at once while the location is looked up (may take seconds or never come). */
+async function _rtStartAndGo(inst) {
   await _rtEnsureHome();
-  if (inst.input('from').value.trim() || _rtUseHome(inst)) { _rtGo(inst); return; }
-  // No start yet: the destination at once; the browser location (may take seconds or never come) follows
+  if (inst.input('from').value.trim()) { _rtGo(inst); return; }
+  const here = inst.startOrder === 'here';
+  if (!here && _rtUseHome(inst)) { _rtGo(inst); return; }
+  if (here && !_rtGeoAvailable()) {
+    if (_rtUseHome(inst)) _rtGo(inst);
+    else _rtShowDestination(inst, ++inst.run);
+    return;
+  }
   const run = ++inst.run;
   const locating = _rtLocate(inst, { silent: true });
   _rtShowDestination(inst, run, { locating: true });
   const ok = await locating;
   if (run !== inst.run && !ok) return;   // the user went on meanwhile
-  if (ok && inst.ends.from?.here) _rtGo(inst);
-  else if (run === inst.run && !inst.input('from').value.trim()) _rtNeedStart(inst);
+  if (ok && inst.ends.from?.here) { _rtGo(inst); return; }
+  if (run !== inst.run || inst.input('from').value.trim()) return;
+  if (here && _rtUseHome(inst)) _rtGo(inst);   // no location: home as the fallback
+  else _rtNeedStart(inst);
 }
 
 // ---- Today tile ----
@@ -809,6 +884,37 @@ function _rtCloseView() {
   const view = document.getElementById('routeView');
   if (view) view.style.display = 'none';
   document.removeEventListener('keydown', _rtViewKey, true);
+  _rtFsReturn();
+}
+
+// A planner shown full screen (card map's fullscreen icon): its own element moves into #routeView and back
+// on close, so fields, route and map stay as they are. The panel's own planner is hidden meanwhile.
+let _rtBorrowed = null;   // { inst, home, title }
+
+function _rtFsBorrow(inst) {
+  if (_rtBorrowed) return;
+  const view = _rtViewEl();
+  const body = view.querySelector('.rt-modal-body');
+  body.querySelectorAll(':scope > .rt').forEach(r => { r.style.display = 'none'; });
+  const titleEl = view.querySelector('#routeViewTitle');
+  _rtBorrowed = { inst, home: inst.root.parentElement, title: titleEl.textContent };
+  titleEl.textContent = 'Map';
+  body.appendChild(inst.root);
+  document.body.appendChild(view);   // last in <body>: above the dialog the map came from
+  view.style.display = '';
+  document.addEventListener('keydown', _rtViewKey, true);
+  _rtInvalidate(inst);
+}
+
+function _rtFsReturn() {
+  const b = _rtBorrowed;
+  if (!b) return;
+  _rtBorrowed = null;
+  const view = document.getElementById('routeView');
+  view.querySelector('#routeViewTitle').textContent = b.title;
+  b.home.appendChild(b.inst.root);
+  view.querySelectorAll('.rt-modal-body > .rt').forEach(r => { r.style.display = ''; });
+  _rtInvalidate(b.inst);
 }
 
 /** Route to `location` (event "Where"): the full-screen route panel above everything. */
@@ -816,25 +922,81 @@ function _rtCloseView() {
 async function openRouteTo(location) {
   await _rtEnsureHome();
   const route = _rtCanRoute();
-  const view = _rtViewEl();
+  const view = _rtViewOpen('home');
   view.querySelector('#routeViewTitle').textContent = route ? 'Route' : 'Map';
-  document.body.appendChild(view);   // last in <body>: above the detail panel it was opened from
-  view.style.display = '';
-  document.addEventListener('keydown', _rtViewKey, true);
-  _rtViewInst = _rtCreate(view.querySelector('.rt-modal-body'));
-  _rtViewInst.ready.then(() => _rtSyncHome(_rtViewInst));
-  _rtInvalidate(_rtViewInst);
   if (route) _rtRouteTo(_rtViewInst, location);
   else _rtShowPlace(_rtViewInst, location);
 }
 
-/** Place tab with `text` searched and shown on the map. */
-function _rtShowPlace(inst, text) {
-  inst.input('place').value = String(text || '').replace(/\s+/g, ' ').trim();
+/** Show the full-screen panel (shared by event routes and card locations) with the given start order.
+ *  A start that was filled automatically (home / location) is refilled when the order changes. */
+function _rtViewOpen(startOrder) {
+  const view = _rtViewEl();
+  document.body.appendChild(view);   // last in <body>: above the dialog / detail panel it was opened from
+  view.style.display = '';
+  document.addEventListener('keydown', _rtViewKey, true);
+  const inst = _rtViewInst = _rtCreate(view.querySelector('.rt-modal-body'), { startOrder });
+  if (inst.startOrder !== startOrder) {
+    inst.startOrder = startOrder;
+    inst.persistTab = startOrder !== 'here';
+    inst.root.classList.toggle('rt--card', startOrder === 'here');
+    if (inst.ends.from?.home || inst.ends.from?.here) {
+      inst.ends.from = null;
+      inst.input('from').value = '';
+      inst.input('from').title = '';
+    }
+    inst.ready = inst.ready.then(() => _rtDefaultStart(inst));
+  }
+  inst.ready.then(() => _rtSyncHome(inst));
+  _rtInvalidate(inst);
+  return view;
+}
+
+/** Card location: the place on the map ("Route here" starts at the browser location, else home) —
+ *  full-screen panel (phones, detail panel). Without a location: the empty Place tab to search. */
+function openMapAt(location) {
+  const view = _rtViewOpen('here');
+  view.querySelector('#routeViewTitle').textContent = 'Map';
+  const loc = String(location || '').trim();
+  if (loc) _rtShowPlace(_rtViewInst, loc, { asDestination: true });
+  else { _rtSetTab(_rtViewInst, 'place'); _rtViewInst.input('place').focus({ preventScroll: true }); }
+}
+
+/** Place tab with `text` searched and shown on the map.
+ *  asDestination (card locations): the text is also the Route tab's destination — the place found is
+ *  taken over, so routing needs no second search. */
+function _rtShowPlace(inst, text, { asDestination = false } = {}) {
+  const t = String(text || '').replace(/\s+/g, ' ').trim();
+  inst.input('place').value = t;
   inst.ends.place = null;
   _rtShowPick(inst, 'place', []);
+  if (asDestination) _rtSetDestination(inst, t);
   _rtSetTab(inst, 'place', { draw: false });
-  _rtFind(inst);
+  return _rtFind(inst).then(() => {
+    const p = inst.ends.place;
+    if (!asDestination || !p || inst.input('to').value.trim() !== t || inst.ends.to) return;
+    inst.ends.to = { ...p };
+    _rtShowPick(inst, 'to', inst.hits.place, p);
+  });
+}
+
+/** Destination field set from outside (a route drawn for another one is dropped). */
+function _rtSetDestination(inst, text) {
+  const to = inst.input('to');
+  if (to.value.trim() === text && (inst.ends.to || !text)) return;
+  inst.run++;   // a route still being calculated for the old destination is dropped
+  to.value = text;
+  inst.ends.to = null;
+  inst.result = null;
+  inst.root.querySelector('.rt-result').innerHTML = '';
+  _rtShowPick(inst, 'to', []);
+  inst.root.classList.remove('rt--busy');
+}
+
+/** Route button / Enter: card maps fill an empty start in their order (location, then home). */
+function _rtRouteNow(inst) {
+  if (inst.startOrder === 'here') _rtStartAndGo(inst);
+  else _rtGo(inst);
 }
 
 // Route buttons (agenda rows, event detail panel): [data-route-to="<location>"]
@@ -845,6 +1007,23 @@ document.addEventListener?.('click', e => {
   e.stopPropagation();
   openRouteTo(btn.dataset.routeTo);
 });
+
+// Card location buttons (card detail panel): [data-map-at="<location>"]
+document.addEventListener?.('click', e => {
+  const btn = e.target.closest?.('[data-map-at]');
+  if (!btn) return;
+  e.preventDefault();
+  e.stopPropagation();
+  openMapAt(btn.dataset.mapAt);
+});
+
+/** Map button after a card location (detail panel): the place on the map, route from there. */
+function _rtMapAtBtnHtml(location, size = 14) {
+  const loc = String(location || '').trim();
+  if (!loc) return '';
+  const title = `Show ${loc} on the map`;
+  return `<button type="button" class="rt-to-btn rt-to-btn--place" data-map-at="${escHtml(loc)}" title="${escHtml(title)}" aria-label="${escHtml(title)}">${SVGICONS.pin(size, size)}</button>`;
+}
 
 /** Online meeting instead of a place (pure): a link anywhere in the text, or a meeting service / "online" named. */
 const _RT_ONLINE_RE = /\b(microsoft teams|ms teams|teams[- ]?(meeting|besprechung|call)|google meet|hangouts|zoom|webex|skype|gotomeeting|goto meeting|jitsi|whereby|bigbluebutton|online|virtual|virtuell|remote|video ?(call|conference|konferenz)|videocall)\b/i;

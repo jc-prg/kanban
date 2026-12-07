@@ -144,3 +144,14 @@ describe('getLinkBadgeHtml', () => {
     div.remove()
   })
 })
+
+describe('cardLocationMetaHtml', () => {
+  it('R-9: pin + escaped text, full text as tooltip; empty location → nothing', () => {
+    globalThis.SVGICONS = { pin: () => '<svg class="pin"></svg>' }
+    const html = globalThis.cardLocationMetaHtml('Café <b>"A"</b> & Co')
+    expect(html).toContain('<svg class="pin"></svg>')
+    expect(html).toContain('title="Café &lt;b&gt;&quot;A&quot;&lt;/b&gt; &amp; Co"')
+    expect(html).toContain('<span class="card-location-text">Café &lt;b&gt;&quot;A&quot;&lt;/b&gt; &amp; Co</span>')
+    expect(globalThis.cardLocationMetaHtml('  ')).toBe('')
+  })
+})

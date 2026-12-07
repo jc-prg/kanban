@@ -10,6 +10,14 @@ function fmtDate(iso) {
   return `${months[+m-1]} ${+d}`;
 }
 
+/** Card meta item for a location: pin + text (cut with …, full text as tooltip). */
+function cardLocationMetaHtml(location) {
+  const loc = String(location || '').trim();
+  if (!loc) return '';
+  const pin = typeof SVGICONS !== 'undefined' && SVGICONS.pin ? SVGICONS.pin(10, 10) : '';
+  return `<span class="card-location" title="${escHtml(loc)}">${pin}<span class="card-location-text">${escHtml(loc)}</span></span>`;
+}
+
 function countCheckboxes(desc) {
   if (!desc) return null;
   const total = (desc.match(/^\s*- \[[ xX]\]/mg) || []).length;
@@ -321,6 +329,7 @@ function render() {
           else
             metaParts.push(`<span class="${cls}">→ ${fmtDate(card.endDate)}</span>`);
         }
+        if (card.location) metaParts.push(cardLocationMetaHtml(card.location));
         if (card.done) {
           metaParts.push(`<span class="card-done-mark">${ICONS.done} done</span>`);
         }
