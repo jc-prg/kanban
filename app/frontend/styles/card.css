@@ -124,18 +124,14 @@
 
 .card-date--overdue { color: var(--danger); }
 
-/* Location (pin + text) — cut with … so the other meta items keep their room */
+/* Location: just the pin, the location as tooltip */
 .card-location {
   display: inline-flex;
   align-items: center;
-  gap: 3px;
-  min-width: 0;
-  max-width: 14em;
-  font-size: 0.65rem;
+  flex-shrink: 0;
   color: var(--text-muted);
+  cursor: default;
 }
-.card-location svg { flex-shrink: 0; }
-.card-location-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .card-date--warning { color: #f59e0b; }
 
 .card--overdue {

@@ -10,12 +10,12 @@ function fmtDate(iso) {
   return `${months[+m-1]} ${+d}`;
 }
 
-/** Card meta item for a location: pin + text (cut with …, full text as tooltip). */
+/** Card meta item for a location: just the pin, the location as its tooltip. */
 function cardLocationMetaHtml(location) {
   const loc = String(location || '').trim();
   if (!loc) return '';
   const pin = typeof SVGICONS !== 'undefined' && SVGICONS.pin ? SVGICONS.pin(10, 10) : '';
-  return `<span class="card-location" title="${escHtml(loc)}">${pin}<span class="card-location-text">${escHtml(loc)}</span></span>`;
+  return `<span class="card-location" title="${escHtml(loc)}" aria-label="Location: ${escHtml(loc)}">${pin}</span>`;
 }
 
 function countCheckboxes(desc) {
@@ -316,6 +316,7 @@ function render() {
         if (card.calEvent) {
           metaParts.push(`<span class="card-cal-badge" title="Linked calendar event">${SVGICONS.date(10, 10)}</span>`);
         }
+        if (card.location) metaParts.push(cardLocationMetaHtml(card.location));
         if (card.priority) {
           const pc = PRIORITY_COLORS[card.priority];
           metaParts.push(`<span class="priority-badge" style="background:${pc}22;color:${pc}">${PRIORITY_LABELS[card.priority]}</span>`);
@@ -329,7 +330,6 @@ function render() {
           else
             metaParts.push(`<span class="${cls}">→ ${fmtDate(card.endDate)}</span>`);
         }
-        if (card.location) metaParts.push(cardLocationMetaHtml(card.location));
         if (card.done) {
           metaParts.push(`<span class="card-done-mark">${ICONS.done} done</span>`);
         }

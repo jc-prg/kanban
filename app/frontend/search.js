@@ -553,6 +553,7 @@
       const today   = new Date().toISOString().slice(0, 10);
       const overdue = !card.done && card.endDate && card.endDate < today;
       const meta    = [];
+      if (card.location) meta.push(cardLocationMetaHtml(card.location));
       if (card.priority) {
         const pc = PRIORITY_COLORS[card.priority];
         meta.push(`<span class="priority-badge" style="background:${pc}22;color:${pc}">${PRIORITY_LABELS[card.priority]}</span>`);
@@ -566,7 +567,6 @@
         else
           meta.push(`<span class="${cls}">→ ${fmtDate(card.endDate)}</span>`);
       }
-      if (card.location) meta.push(cardLocationMetaHtml(card.location));
       if (card.description) meta.push(`<span class="card-desc" title="${escHtml(card.description)}">${SVGICONS.description()}</span>`);
       if (card.done)        meta.push(`<span class="card-done-mark">${ICONS.done} done</span>`);
       if (card.duplicate && !dashMode) {
