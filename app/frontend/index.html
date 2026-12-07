@@ -489,7 +489,7 @@
     </div>
     <div class="modal-field">
       <label class="modal-label" for="calEventDescription">Description</label>
-      <textarea id="calEventDescription" class="modal-input" rows="4"></textarea>
+      <textarea id="calEventDescription" class="modal-input" rows="4" data-mobile-focus="Description"></textarea>
     </div>
     <p class="cal-event-error" id="calEventError" hidden></p>
   </div>
@@ -873,7 +873,7 @@
               <button class="btn btn-accent" id="boardRenameBtn">Rename</button>
             </div>
             <p id="boardRenameError" class="new-board-error" style="display:none"></p>
-            <textarea id="boardDescription" class="prompt-textarea" style="min-height:80px" placeholder="Short description shown in the board overview…"></textarea>
+            <textarea id="boardDescription" data-mobile-focus="Board description" class="prompt-textarea" style="min-height:80px" placeholder="Short description shown in the board overview…"></textarea>
           </div>
         </div>
 
@@ -1261,7 +1261,7 @@
               </div>
               <div class="settings-field-row">
                 <label class="settings-field-label" for="rtCardDesc">Description</label>
-                <textarea id="rtCardDesc" class="new-board-input recurring-desc-input" rows="2" spellcheck="false"></textarea>
+                <textarea id="rtCardDesc" class="new-board-input recurring-desc-input" rows="2" data-mobile-focus="Description" spellcheck="false"></textarea>
               </div>
               <div class="settings-field-row">
                 <label class="settings-field-label">Color</label>
@@ -1598,7 +1598,7 @@
               </div>
               <div class="settings-field-row">
                 <label class="settings-field-label" for="tplDesc">Description</label>
-                <textarea id="tplDesc" class="new-board-input recurring-desc-input" rows="3" spellcheck="false" placeholder="Optional markdown content…"></textarea>
+                <textarea id="tplDesc" class="new-board-input recurring-desc-input" rows="3" data-mobile-focus="Template text" spellcheck="false" placeholder="Optional markdown content…"></textarea>
               </div>
               <div id="tplFormError" class="recurring-form-error" hidden></div>
               <div class="settings-webdav-actions">
@@ -1685,7 +1685,7 @@
                   <code id="promptUrl" class="prompt-url"></code>
                   <button type="button" class="btn prompt-url-copy" id="promptUrlCopy" title="Copy URL" aria-label="Copy URL">Copy</button>
                 </div>
-                <textarea id="promptValue" class="prompt-textarea" placeholder="Prompt text…"></textarea>
+                <textarea id="promptValue" data-mobile-focus="Prompt" class="prompt-textarea" placeholder="Prompt text…"></textarea>
                 <div class="prompt-panel-actions">
                   <button type="button" class="btn btn-danger-outline prompt-delete" id="promptDeleteBtn">Delete prompt</button>
                 </div>
@@ -1892,6 +1892,7 @@
 <script src="/vendor-libs/purify.min.js"></script>
 <script src="/footnotes.js"></script>
 <script src="/attach-list.js"></script>
+<script src="/mobile-focus.js"></script>
 <script type="module" src="/editor.js"></script>
 <script src="/icons.js"></script>
 <script src="/state.js"></script>

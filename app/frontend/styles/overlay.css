@@ -2475,3 +2475,83 @@
 }
 .recurring-sched-notice a { color: var(--accent); text-decoration: none; }
 .recurring-sched-notice a:hover { text-decoration: underline; }
+
+/* ---- Phones: focus mode for text fields (MobileFocus in mobile-focus.js) ----
+   The field covers the screen between the header (title, Undo / Redo, Done) and — for Markdown editors —
+   the formatting toolbar at the bottom, right above the keyboard; top / height set by layout() from the
+   visualViewport. The parts live inside the field's dialog (.mfocus-host), above its content. */
+.mfocus-backdrop, .mfocus-header, .mfocus-tools { display: none; }
+body.mfocus-open { overflow: hidden; }
+.mfocus-host { -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }
+/* ancestors of the field must not become the containing block of a fixed element */
+.mfocus-host :has(.mfocus-el) {
+  transform: none !important; filter: none !important; -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important; contain: none !important; will-change: auto !important; animation: none !important;
+}
+body.mfocus-open .mfocus-backdrop {
+  display: block; position: fixed; left: 0; right: 0; top: -50vh; bottom: -50vh;
+  background: var(--surface); z-index: 1000;
+}
+body.mfocus-open .mfocus-header {
+  display: flex; align-items: center; gap: 4px;
+  position: fixed; left: 0; right: 0; top: 0; min-height: 46px; z-index: 1003;
+  padding: 3px 6px 3px 14px; box-sizing: border-box;
+  /* bars a shade off the text area (statusbar.css paints the header with --hdr-bg) */
+  --hdr-bg: var(--surface2);
+  background: var(--hdr-bg); color: var(--text);
+  border-bottom: 1px solid var(--border);
+}
+.mfocus-title {
+  flex: 1; min-width: 0; font-family: Helvetica, sans-serif; font-size: 15px; font-weight: 600;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.mfocus-btn {
+  width: 40px; height: 40px; display: inline-flex; align-items: center; justify-content: center;
+  background: none; border: none; border-radius: 6px; color: var(--text-muted); cursor: pointer;
+}
+.mfocus-btn[hidden] { display: none; }
+.mfocus-btn:active { background: var(--surface); color: var(--text); }
+.mfocus-done {
+  margin-left: 4px; height: 34px; padding: 0 16px; border: none; border-radius: 17px;
+  background: var(--accent); color: #fff; font-family: Helvetica, sans-serif; font-size: 14px; font-weight: 600; cursor: pointer;
+}
+body.mfocus-open .mfocus-tools:not([hidden]) {
+  display: block; position: fixed; left: 0; right: 0; z-index: 1003;
+  background: var(--surface2); border-top: 1px solid var(--border);
+  padding: 4px max(6px, var(--safe-right)) 4px max(6px, var(--safe-left));
+}
+body.mfocus-open:not(.mfocus-kb) .mfocus-tools { padding-bottom: max(4px, var(--safe-bottom)); }
+/* toolbar on one scrolling line, finger-sized buttons */
+.mfocus-tools .note-desc-toolbar {
+  flex-wrap: nowrap; overflow-x: auto; -webkit-overflow-scrolling: touch; scrollbar-width: none;
+}
+.mfocus-tools .note-desc-toolbar::-webkit-scrollbar { display: none; }
+.mfocus-tools .note-desc-toolbar { justify-content: space-between; }
+.mfocus-tools .note-tb-btn:hover { background: var(--surface); }
+.mfocus-tools .note-tb-btn { min-width: 34px; height: 36px; flex-shrink: 0; font-size: 14px; padding: 2px 4px; }
+.mfocus-tools .note-tb-sep { margin: 0 1px; }
+/* H1 / H2 / H3 collapsed into "H1…" + menu (mobile-focus.js) */
+.mfocus-tools .note-tb-btn[data-fmt="h1"], .mfocus-tools .note-tb-btn[data-fmt="h2"],
+.mfocus-tools .note-tb-btn[data-fmt="h3"] { display: none; }
+.mfocus-tools .mfocus-hmenu { position: absolute; bottom: calc(100% + 4px); left: 8px; animation: none; }
+.mfocus-tools .mfocus-hmenu[hidden] { display: none; }
+.mfocus-tools .mfocus-hmenu .ctx-item { font-family: Helvetica, sans-serif; font-weight: 600; min-height: 40px; }
+.mfocus-hmenu-h1 { font-size: 1.15rem !important; }
+.mfocus-hmenu-h2 { font-size: 1rem !important; }
+.mfocus-hmenu-h3 { font-size: 0.9rem !important; }
+.mfocus-el {
+  position: fixed !important; left: 0 !important; right: 0 !important; z-index: 1002;
+  width: auto !important; max-width: none !important; min-height: 0 !important; max-height: none !important;
+  margin: 0 !important; border-radius: 0 !important; box-sizing: border-box;
+  background: var(--surface);
+}
+textarea.mfocus-el {
+  border: none !important; outline: none !important; box-shadow: none !important; resize: none !important;
+  padding: 12px max(14px, var(--safe-right)) 24px max(14px, var(--safe-left)) !important;
+  font-size: 16px !important; line-height: 1.5;
+}
+/* Markdown editor: borderless, 16 px (iOS zooms into smaller text fields) */
+.cm-mount.mfocus-el { display: flex; flex-direction: column; overflow: hidden; }
+.cm-mount.mfocus-el .cm-editor,
+.cm-mount.mfocus-el .cm-preview { border: none; border-radius: 0; background: var(--surface); font-size: 16px; min-height: 0; }
+.cm-mount.mfocus-el .cm-scroller { padding: 12px max(14px, var(--safe-right)) 32px max(14px, var(--safe-left)); }

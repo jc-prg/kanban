@@ -322,13 +322,51 @@ function _activateEditor(id, srcPos, viewFraction) {
     });
   }
 
+  _mfEnter(id, entry);
   view.focus();
   requestAnimationFrame(() => view.requestMeasure());
+}
+
+// ---- phones: full-screen editor above the keyboard (MobileFocus in mobile-focus.js) ----
+// Title source (the dialog's title field) and the formatting toolbar that moves to the bottom bar
+const _mfFields = {
+  cardDesc:     { title: 'cardText',      fallback: 'Description', toolbar: 'cardDescToolbar' },
+  notePageDesc: { title: 'notePageTitle', fallback: 'Note',        toolbar: 'noteDescToolbar' },
+};
+
+function _mfHistory(view, key) {
+  historyKeymap.find(k => k.key === key)?.run(view);
+  view.focus();
+}
+
+function _mfEnter(id, entry) {
+  const mf = window.MobileFocus;
+  if (!mf) return;
+  const f = _mfFields[id] || {};
+  const view = entry.view;
+  entry.mfH = Infinity;
+  mf.enter(entry.mount, {
+    title: () => document.getElementById(f.title)?.value.trim().split('\n')[0] || f.fallback || 'Text',
+    toolbar: f.toolbar ? document.getElementById(f.toolbar) : null,
+    onDone: () => view.contentDOM.blur(),   // focusout → _deactivateEditor → preview + exit
+    undo: () => _mfHistory(view, 'Mod-z'),
+    redo: () => _mfHistory(view, 'Mod-y'),
+    // Keyboard opened (area got smaller): keep the cursor line in sight
+    onLayout: () => {
+      const h = entry.mount.offsetHeight;
+      view.requestMeasure();
+      if (h < entry.mfH - 20 && view.hasFocus) {
+        view.dispatch({ effects: EditorView.scrollIntoView(view.state.selection.main.head, { y: 'nearest', yMargin: 48 }) });
+      }
+      entry.mfH = h;
+    },
+  });
 }
 
 function _deactivateEditor(id) {
   const entry = _editors.get(id);
   if (!entry) return;
+  window.MobileFocus?.exit(entry.mount);
   entry.lastCursor = entry.view.state.selection.main.head;   // images uploaded later go here
   _renderPreview(entry, entry.view.state.doc.toString());
   entry.editorWrap.style.display = 'none';
@@ -424,7 +462,7 @@ function createMarkdownEditor(id, { onChange, onPreview, sanitizeOpts } = {}) {
     parent: editorWrap,
   });
 
-  const entry = { view, preview, editorWrap, onPreview, sanitizeOpts };
+  const entry = { view, mount, preview, editorWrap, onPreview, sanitizeOpts };
   _editors.set(id, entry);
 
   // Render initial preview
@@ -492,6 +530,7 @@ function setEditorValue(id, text) {
     entry.view.dispatch({ changes: { from: 0, to: entry.view.state.doc.length, insert: text } });
     _renderPreview(entry, text);
     // Return to preview mode when value is set programmatically
+    window.MobileFocus?.exit(entry.mount);
     entry.editorWrap.style.display = 'none';
     entry.preview.style.display = '';
     return;

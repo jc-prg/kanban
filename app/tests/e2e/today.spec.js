@@ -4011,6 +4011,118 @@ test.describe('Today page — phone', () => {
     }
   });
 
+  test('E-T-85 phone focus mode: Markdown editor / textarea full screen above the keyboard, toolbar at the bottom, Undo / Done', async ({ page }) => {
+    const state = { layouts: { sm: { columns: [{ width: 1 }], tiles: [{ id: 'attention', col: 0, order: 0, size: 'container' }] } } };
+    await mockApis(page, state);
+    const board = JSON.parse(JSON.stringify(BOARD_TODAY));
+    board.board.columns[0].cards[0].description = 'Hello world';
+    await mockBoard(page, 'e2e-today', board, state);
+    // Controllable visualViewport: the keyboard is simulated by shrinking its height
+    await page.addInitScript(() => {
+      const vv = new EventTarget();
+      vv._h = null; vv._top = 0;
+      Object.defineProperties(vv, {
+        height: { get() { return this._h ?? innerHeight; } }, width: { get() { return innerWidth; } },
+        offsetTop: { get() { return this._top; } }, offsetLeft: { value: 0 }, pageTop: { get() { return scrollY + this._top; } },
+        pageLeft: { value: 0 }, scale: { value: 1 },
+      });
+      Object.defineProperty(window, 'visualViewport', { value: vv, configurable: true });
+      window.__vv = vv;
+    });
+    await page.goto('/today');
+    await page.addStyleTag({ content: ':root { --safe-top: 47px; --safe-bottom: 34px; }' });
+    const vh = page.viewportSize().height;
+    await page.evaluate(() => _todayEditCard('e2e-today', 'id-due1'));
+    await expect(page.locator('#modal .modal')).toBeVisible();
+    await page.waitForTimeout(400);
+    const geo = () => page.evaluate(() => {
+      const r = (el) => { const b = el.getBoundingClientRect(); return { top: Math.round(b.top), bottom: Math.round(b.bottom) }; };
+      const hdr = document.querySelector('.mfocus-header'), tools = document.querySelector('.mfocus-tools');
+      return { hdr: r(hdr), mount: r(document.getElementById('cardDesc-mount')), tools: r(tools),
+        title: hdr.querySelector('.mfocus-title').textContent,
+        titleTop: Math.round(hdr.querySelector('.mfocus-title').getBoundingClientRect().top),
+        toolbarIn: !!tools.querySelector('#cardDescToolbar'), focused: !!document.activeElement.closest('#cardDesc-mount') };
+    });
+
+    // Tap on the preview → editor covers the screen: header, editor, formatting toolbar at the bottom
+    await page.locator('#cardDesc-mount .cm-preview').tap();
+    await expect(page.locator('#cardDesc-mount')).toHaveClass(/mfocus-el/);
+    await expect(page.locator('.mfocus-header')).toBeVisible();
+    let g = await geo();
+    expect(g.title).toBe('Send offer');
+    expect(g.toolbarIn).toBe(true);
+    expect(g.focused).toBe(true);
+    expect(g.hdr.top).toBe(0);
+    expect(g.titleTop).toBeGreaterThanOrEqual(47 + 16);   // below the status bar band (statusbar.css)
+    expect(g.mount.top).toBe(g.hdr.bottom);
+    expect(g.mount.bottom).toBe(g.tools.top);
+    expect(g.tools.bottom).toBe(vh);
+    const hdrStyle = await page.evaluate(() => { const cs = getComputedStyle(document.querySelector('.mfocus-header')); return [cs.backgroundImage, cs.backdropFilter, /rgba/.test(cs.backgroundColor)]; });
+    expect(hdrStyle).toEqual(['none', 'none', false]);
+
+    // Keyboard opens: everything moves into the visible area above it
+    await page.evaluate(() => { __vv._h = 480; __vv.dispatchEvent(new Event('resize')); });
+    g = await geo();
+    expect(g.tools.bottom).toBe(480);
+    expect(g.mount.bottom).toBe(g.tools.top);
+    expect(await page.evaluate(() => document.body.classList.contains('mfocus-kb'))).toBe(true);
+
+    // Toolbar and Undo keep the focus (and the keyboard) in the editor
+    await page.evaluate(() => getEditorValue('cardDesc').length).then(n => expect(n).toBe(11));
+    await page.locator('.mfocus-tools [data-fmt="bold"]').tap();
+    await expect(page.locator('#cardDesc')).toHaveValue(/\*\*\*\*/);
+    expect((await geo()).focused).toBe(true);
+    await page.locator('.mfocus-header [data-act="undo"]').tap();
+    await expect(page.locator('#cardDesc')).toHaveValue('Hello world');
+    expect((await geo()).focused).toBe(true);
+    await expect(page.locator('#cardDesc-mount')).toHaveClass(/mfocus-el/);
+
+    // Headings: one "H1…" button instead of H1 / H2 / H3, so the whole toolbar fits on one line
+    await expect(page.locator('.mfocus-tools [data-fmt="h2"]')).toBeHidden();
+    const fit = await page.evaluate(() => {
+      const tb = document.querySelector('.mfocus-tools .note-desc-toolbar');
+      const toc = tb.querySelector('[data-fmt="toc"]').getBoundingClientRect();
+      return { overflow: tb.scrollWidth - tb.clientWidth, tocRight: Math.round(toc.right) };
+    });
+    expect(fit.overflow).toBeLessThanOrEqual(0);
+    expect(fit.tocRight).toBeLessThanOrEqual(390);
+    await page.locator('.mfocus-hbtn').tap();
+    await expect(page.locator('.mfocus-hmenu')).toBeVisible();
+    await page.locator('.mfocus-hmenu [data-h="h2"]').tap();
+    await expect(page.locator('#cardDesc')).toHaveValue('## Hello world');
+    await expect(page.locator('.mfocus-hmenu')).toBeHidden();
+    expect((await geo()).focused).toBe(true);
+    await page.locator('.mfocus-header [data-act="undo"]').tap();
+    await expect(page.locator('#cardDesc')).toHaveValue('Hello world');
+
+    // Done: back to the preview, toolbar back in the dialog, overlay gone
+    await page.locator('.mfocus-done').tap();
+    await expect(page.locator('#cardDesc-mount')).not.toHaveClass(/mfocus-el/);
+    await expect(page.locator('.mfocus-header')).toHaveCount(0);
+    await expect(page.locator('#modal .modal-field-label-row #cardDescToolbar')).toHaveCount(1);
+    await expect(page.locator('.mfocus-hbtn')).toHaveCount(0);
+    await expect(page.locator('#cardDescToolbar [data-fmt="h2"]')).toBeVisible();
+    await expect(page.locator('#cardDesc-mount .cm-preview')).toBeVisible();
+    expect(await page.evaluate(() => document.body.classList.contains('mfocus-open'))).toBe(false);
+    await page.evaluate(() => { document.getElementById('modal').style.display = 'none'; });
+
+    // Textareas with data-mobile-focus: on focus, no toolbar; blur ends it
+    await page.evaluate(() => {
+      const ta = document.createElement('textarea');
+      ta.id = 'mfTest'; ta.dataset.mobileFocus = 'Prompt'; ta.rows = 3;
+      document.getElementById('today').prepend(ta);
+    });
+    await page.locator('#mfTest').tap();
+    await expect(page.locator('#mfTest')).toHaveClass(/mfocus-el/);
+    await expect(page.locator('.mfocus-title')).toHaveText('Prompt');
+    await expect(page.locator('.mfocus-tools')).toBeHidden();
+    const ta = await page.locator('#mfTest').boundingBox();
+    expect(Math.round(ta.y + ta.height)).toBe(480);
+    await page.locator('.mfocus-done').tap();
+    await expect(page.locator('#mfTest')).not.toHaveClass(/mfocus-el/);
+    await expect(page.locator('.mfocus-header')).toHaveCount(0);
+  });
+
   test('E-T-27 phone calendar view and Today page end above the home indicator', async ({ page }) => {
     const state = { layouts: { sm: { columns: [{ width: 1 }], tiles: [{ id: 'agenda', col: 0, order: 0, size: 'container' }] } } };
     await mockApis(page, state);

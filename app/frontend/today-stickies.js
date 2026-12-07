@@ -1104,7 +1104,7 @@ function _stkOpenDetail(sticky, { category } = {}) {
   _detailCloseHook = () => { if (_stkEdit === ed) { _stkFlush(); _stkEdit = null; } };
 
   body.innerHTML = `<div class="stk-detail">
-      <textarea class="stk-detail-text" maxlength="5000" placeholder="A thought, a quote, an idea …" aria-label="Sticky text"></textarea>
+      <textarea class="stk-detail-text" data-mobile-focus="Sticky" maxlength="5000" placeholder="A thought, a quote, an idea …" aria-label="Sticky text"></textarea>
       <p class="stk-detail-hint">**bold** · *italic* · __underline__ · ~~strike~~ · {-} = hyphenation point</p>
       <div class="stk-detail-row">
         <label class="stk-detail-label" for="stkDetailSource">Source</label>
