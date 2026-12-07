@@ -1563,11 +1563,24 @@ test.describe('Today page', () => {
     await expect(tile.locator('.rt-input--from')).toHaveValue('Leopoldstraße 10, Schwabing, München');
     await expect.poll(() => state.routeCalls.at(-1).from).toBe('48.155,11.585');
 
-    // Modes: direct buttons, each one routes again; transit lists connections
-    await tile.locator('[data-rt-mode="foot"]').click();
+    // Modes (≥ 640 px): one button after the tabs (Route only) with the current mode's icon, the modes as a menu;
+    // each pick routes again; transit lists connections
+    const modesBtn = tile.locator('[data-rt-act="modes"]');
+    await expect(tile.locator('.rt-modes')).toBeHidden();
+    await expect(modesBtn).toHaveAttribute('title', 'Means of transport: Car');
+    const tabsB = await tile.locator('.rt-tabs').boundingBox(), modesB = await modesBtn.boundingBox();
+    expect(modesB.x).toBeGreaterThan(tabsB.x + tabsB.width - 1);
+    expect(Math.abs(modesB.y - tabsB.y)).toBeLessThan(2);
+    const modeMenu = page.locator('#_genericCtxMenu');
+    const pickMode = async label => { await modesBtn.click(); await modeMenu.locator('.ctx-item', { hasText: label }).click(); };
+    await modesBtn.click();
+    await expect(modeMenu.locator('.ctx-item')).toHaveText([/Car/, /Walk/, /Bike/, /Public transport/]);
+    await expect(modeMenu.locator('.ctx-item').first()).toContainText('✓');
+    await modeMenu.locator('.ctx-item', { hasText: 'Walk' }).click();
     await expect.poll(() => state.routeCalls.at(-1).mode).toBe('foot');
+    await expect(modesBtn).toHaveAttribute('title', 'Means of transport: Walk');
     await expect(tile.locator('.rt-result .rt-osm')).toHaveAttribute('href', /engine=fossgis_osrm_foot/);
-    await tile.locator('[data-rt-mode="transit"]').click();
+    await pickMode('Public transport');
     await expect.poll(() => state.routeCalls.at(-1).mode).toBe('transit');
     await expect(tile.locator('.rt-conn')).toHaveCount(2);
     await expect(tile.locator('.rt-conn').first()).toHaveAttribute('open', '');
@@ -1580,6 +1593,10 @@ test.describe('Today page', () => {
     await tile.locator('.today-tile-actions [title="Fullscreen"]').click();
     await expect(tile).toHaveClass(/today-tile--fs/);
     expect((await tile.locator('.rt-map').boundingBox()).width).toBeGreaterThan(500);
+    await expect(modesBtn).toBeVisible();   // fullscreen tile: the modes menu button too
+    await tile.locator('[data-rt-tab="place"]').click();
+    await expect(modesBtn).toBeHidden();    // Place: no modes
+    await tile.locator('[data-rt-tab="route"]').click();
     await page.keyboard.press('Escape');
     await expect(tile).not.toHaveClass(/today-tile--fs/);
     await expect(tile.locator('.rt-input--to')).toHaveValue('Hauptbahnhof');
@@ -1767,11 +1784,34 @@ test.describe('Today page', () => {
     const box = await map.locator('.rt-map').boundingBox();
     expect(box.width).toBeLessThan(500);
 
-    // Route tab: the card location is the default destination (the place found reused, no second search);
-    // Route with an empty start: the browser location first (asked now)
-    await map.locator('[data-rt-tab="route"]').click();
+    // Place (≥ 640 px): no tabs; pin + select, search, fullscreen in one row, Route here below; no place input
+    const placePane = map.locator('[data-rt-pane="place"]');
+    await expect(map.locator('.rt-tabs')).toBeHidden();
+    for (const sel of ['.rt-input--place', '[data-rt-act="here"]', '.rt-osm'])
+      await expect(placePane.locator(sel)).toBeHidden();
+    const rowY = async sel => (b => b.y + b.height / 2)(await map.locator(sel).boundingBox());
+    const selX = await map.locator('[data-rt-pick="place"] select').boundingBox();
+    const findX = await placePane.locator('[data-rt-act="find"]').boundingBox(), fsX = await map.locator('[data-rt-act="fs"]').boundingBox();
+    expect(findX.x).toBeGreaterThan(selX.x + selX.width - 1);
+    expect(fsX.x).toBeGreaterThan(findX.x + findX.width - 1);   // fullscreen right after search
+    for (const sel of ['[data-rt-act="find"]', '[data-rt-act="fs"]'])
+      expect(Math.abs(await rowY(sel) - await rowY('[data-rt-pick="place"] select'))).toBeLessThan(3);
+
+    // The card location is also the Route tab's destination (the place found reused, no second search);
+    // Route here with an empty start: the browser location first (asked now)
     await expect(map.locator('.rt-input--to')).toHaveValue('Marienplatz 1, München');
-    await map.locator('[data-rt-act="go"]').click();
+    await placePane.locator('[data-rt-act="route-here"]').click();
+    await expect(map.locator('.rt-tabs')).toBeVisible();   // Route: the tabs lead back to Place
+    // Modes: one menu button between the tabs and fullscreen instead of the mode buttons
+    const modesBtn = map.locator('[data-rt-act="modes"]');
+    await expect(map.locator('.rt-modes')).toBeHidden();
+    await expect(modesBtn).toBeVisible();
+    await expect(modesBtn).toHaveAttribute('title', 'Means of transport: Car');
+    const tabsB = await map.locator('.rt-tabs').boundingBox(), modesB = await modesBtn.boundingBox();
+    const fsB = await map.locator('.rt-tabbar [data-rt-act="fs"]').boundingBox();
+    expect(modesB.x).toBeGreaterThan(tabsB.x + tabsB.width - 1);
+    expect(fsB.x).toBeGreaterThan(modesB.x + modesB.width - 1);
+    expect(Math.abs(modesB.y - tabsB.y)).toBeLessThan(2);
     await expect(map.locator('.rt-sum')).toContainText('12.3 km');
     expect(state.routeCalls.filter(c => c.geocode === 'Marienplatz 1, München')).toHaveLength(1);
     // Cards: no start → destination addresses, no OSM directions link
@@ -1780,6 +1820,17 @@ test.describe('Today page', () => {
     expect(routes().at(-1)).toMatchObject({ from: '48.139,11.566', to: '48.14,11.56' });
     await expect(map.locator('.rt-input--from')).toHaveValue('Karlsplatz, Altstadt, München');
     expect(await page.evaluate(() => localStorage.getItem('map-tab'))).toBeNull();   // the widget's tab is left alone
+    // The modes menu: all four, the current one ticked; a pick routes in that mode
+    await modesBtn.click();
+    const modeMenu = page.locator('#_genericCtxMenu');
+    await expect(modeMenu.locator('.ctx-item')).toHaveText([/Car/, /Walk/, /Bike/, /Public transport/]);
+    await expect(modeMenu.locator('.ctx-item').first()).toContainText('✓');
+    await modeMenu.locator('.ctx-item', { hasText: 'Bike' }).click();
+    await expect.poll(() => routes().at(-1)?.mode).toBe('bike');
+    await expect(modesBtn).toHaveAttribute('title', 'Means of transport: Bike');
+    await modesBtn.click();
+    await modeMenu.locator('.ctx-item', { hasText: 'Car' }).click();
+    await expect.poll(() => routes().at(-1)?.mode).toBe('car');
 
     // Route tab: no visible select — a picker button after the field; the full label as the field's tooltip
     await expect(map.locator('[data-rt-pick="to"]')).toBeHidden();
@@ -1869,6 +1920,27 @@ test.describe('Today page', () => {
     expect(Math.abs(sideBox.y - mapBox.y)).toBeLessThan(2);
     await expect(map.locator('[data-rt-act="fs"]')).toBeVisible();
     await expect(page.locator('#routeView')).toBeHidden();
+    // Place tab reduced to: pin + select, search + fullscreen icons (same line), Route here; no tabs
+    await expect(map.locator('.rt-tabs')).toBeHidden();
+    await expect(placePane.locator('[data-rt-act="fs"]')).toBeVisible();
+    for (const sel of ['.rt-input--place', '[data-rt-act="here"]', '.rt-osm', '.rt-place-label'])
+      await expect(placePane.locator(sel)).toBeHidden();
+    for (const sel of ['.rt-pick-pin', '[data-rt-pick="place"] select', '[data-rt-act="find"]', '[data-rt-act="route-here"]'])
+      await expect(placePane.locator(sel)).toBeVisible();
+    const selB = await placePane.locator('[data-rt-pick="place"] select').boundingBox();
+    const findB = await placePane.locator('[data-rt-act="find"]').boundingBox();
+    const hereB = await placePane.locator('[data-rt-act="route-here"]').boundingBox();
+    expect(findB.x).toBeGreaterThan(selB.x + selB.width - 1);                          // search icon right of the select
+    expect(Math.abs((findB.y + findB.height / 2) - (selB.y + selB.height / 2))).toBeLessThan(3);   // same line
+    expect(hereB.y).toBeGreaterThan(selB.y + selB.height - 1);                         // Route here below
+    await placePane.locator('[data-rt-act="find"]').click();                           // searches the card location again
+    await expect.poll(() => state.routeCalls.filter(c => c.geocode === 'Marienplatz 1, München').length).toBeGreaterThan(1);
+    await placePane.locator('[data-rt-act="route-here"]').click();
+    await expect(map.locator('[data-rt-tab="route"]')).toHaveAttribute('aria-selected', 'true');
+    await expect(map.locator('.rt-tabbar [data-rt-act="fs"]')).toBeVisible();   // fullscreen back next to the tabs
+    await map.locator('[data-rt-tab="place"]').click();
+    await expect(map.locator('.rt-tabs')).toBeHidden();
+    await expect(placePane.locator('[data-rt-act="fs"]')).toBeVisible();
     // The pin still closes it; closing and reopening the section opens it again
     await page.locator('#cardLocationMapBtn').click();
     await expect(map).toBeHidden();

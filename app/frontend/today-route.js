@@ -177,6 +177,7 @@ function _rtHtml(uid) {
           <button type="button" class="rt-tab" role="tab" data-rt-tab="place" aria-selected="false">${SVGICONS.pin(14, 14)} Place</button>
           <button type="button" class="rt-tab" role="tab" data-rt-tab="route" aria-selected="false">${SVGICONS.route(14, 14)} Route</button>
         </div>
+        <button type="button" class="rt-icon-btn rt-modes-btn" data-rt-act="modes" aria-haspopup="menu"></button>
         <button type="button" class="rt-icon-btn rt-fs-btn" data-rt-act="fs" title="Full screen" aria-label="Full screen">${SVGICONS.fullscreen(14, 14)}</button>
       </div>
       <div class="rt-pane" data-rt-pane="place" role="tabpanel">
@@ -268,6 +269,7 @@ function _rtCreate(container, { onFs, startOrder = 'home' } = {}) {
       b.setAttribute('aria-checked', String(on));
     });
     $('.rt-depart').hidden = inst.mode !== 'transit';
+    _rtSyncModesBtn(inst);
   };
   const syncRecent = () => {
     $('datalist').innerHTML = _rtLs('route-recent', []).map(t => `<option value="${escHtml(t)}"></option>`).join('');
@@ -292,6 +294,7 @@ function _rtCreate(container, { onFs, startOrder = 'home' } = {}) {
     }
     else if (act === 'locate') _rtLocate(inst, { silent: false }).then(ok => { if (ok && inst.input('to').value.trim()) _rtGo(inst); });
     else if (act === 'fs') _rtFsBorrow(inst);
+    else if (act === 'modes') { e.stopPropagation(); _rtModesMenu(inst, e.target.closest('[data-rt-act]')); }
     const pickBtn = e.target.closest('[data-rt-pickbtn]');
     if (pickBtn) { e.stopPropagation(); _rtPickMenu(inst, pickBtn.dataset.rtPickbtn, pickBtn); }
     else if (act === 'swap') _rtSwap(inst);
@@ -385,6 +388,12 @@ function _rtMsg(inst, text, kind = '') {
 function _rtSetTab(inst, tab, { draw = true } = {}) {
   inst.tab = tab === 'route' ? 'route' : 'place';
   if (inst.persistTab) _rtLsSet('map-tab', inst.tab);
+  inst.root.dataset.tab = inst.tab;
+  // Card maps: the Place row carries the fullscreen icon (its tab bar is hidden there — overlay.css)
+  const fs = inst.root.querySelector('[data-rt-act="fs"]');
+  const fsHome = inst.startOrder === 'here' && inst.tab === 'place'
+    ? inst.root.querySelector('[data-rt-pane="place"] .rt-field') : inst.root.querySelector('.rt-tabbar');
+  if (fs && fsHome && fs.parentElement !== fsHome) fsHome.appendChild(fs);
   inst.root.querySelectorAll('[data-rt-tab]').forEach(b => {
     const on = b.dataset.rtTab === inst.tab;
     b.classList.toggle('rt-tab--on', on);
@@ -474,7 +483,28 @@ function _rtSetMode(inst, mode) {
     b.setAttribute('aria-checked', String(on));
   });
   inst.root.querySelector('.rt-depart').hidden = mode !== 'transit';
+  _rtSyncModesBtn(inst);
   if (inst.ends.from && inst.ends.to) _rtGo(inst);
+}
+
+/** Card maps (≥ 640 px, CSS): one button in the tab bar instead of the mode buttons — the current mode's icon. */
+function _rtSyncModesBtn(inst) {
+  const btn = inst.root.querySelector('[data-rt-act="modes"]');
+  const m = _RT_MODES[inst.mode];
+  if (!btn || !m) return;
+  btn.innerHTML = SVGICONS[m.icon](16, 16);
+  btn.title = `Means of transport: ${m.label}`;
+  btn.setAttribute('aria-label', btn.title);
+}
+
+/** The modes as a menu (icon + label, the current one ticked). */
+function _rtModesMenu(inst, btn) {
+  if (typeof openContextMenu !== 'function') return;
+  const r = btn.getBoundingClientRect();
+  openContextMenu({ clientX: r.left, clientY: r.bottom + 2 }, Object.entries(_RT_MODES).map(([id, m]) => ({
+    labelHtml: `<span class="rt-pick-check">${id === inst.mode ? '✓' : ''}</span><span class="ctx-icon">${SVGICONS[m.icon](14, 14)}</span>${escHtml(m.label)}`,
+    action: () => _rtSetMode(inst, id),
+  })));
 }
 
 function _rtSwap(inst) {

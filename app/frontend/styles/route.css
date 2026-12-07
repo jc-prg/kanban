@@ -30,8 +30,13 @@
 .rt-tabs { flex: 1 1 auto; display: flex; gap: 0; border: 1px solid var(--border); border-radius: 6px; overflow: hidden; }
 /* Fullscreen icon next to the tabs: only on the card dialog's map from 640 px on (phones open full screen anyway) */
 .rt-fs-btn { display: none !important; height: auto; min-height: 32px; }
+/* Card maps and the Map widget (tile, also its fullscreen) from 640 px: the mode buttons folded into one menu
+   button after the tabs (card maps: before the fullscreen icon) — on the Route tab only */
+.rt-modes-btn { display: none !important; height: auto; min-height: 32px; }
 @media (min-width: 640px) {
   .card-location-map .rt-fs-btn { display: inline-flex !important; }
+  :is(.card-location-map, .today-tile[data-tile="map"]) .rt[data-tab="route"] .rt-modes-btn { display: inline-flex !important; }
+  :is(.card-location-map, .today-tile[data-tile="map"]) .rt-modes { display: none; }
 }
 .rt-tab {
   flex: 1 1 0; display: inline-flex; align-items: center; justify-content: center; gap: 6px;

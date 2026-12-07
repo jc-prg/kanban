@@ -553,6 +553,18 @@
   .card-location-map .rt-map { width: 200px; height: 200px; min-height: 0; aspect-ratio: auto; }
   .card-location-map .rt-side { flex: 1 1 auto; }
 }
+/* From 640 px (phones open #routeView instead): the Place tab reduced to [pin + match select] [search]
+   [fullscreen] / Route here — the place text comes from the card's location field (no input, no "my location"
+   button, no OSM link), and no Place | Route tabs while Place is shown (Route here switches to Route, where the
+   tabs lead back). The fullscreen icon moves between the tab bar and the Place row (_rtSetTab, today-route.js). */
+@media (min-width: 640px) {
+  .card-location-map .rt[data-tab="place"] .rt-tabbar { display: none; }
+  .card-location-map [data-rt-pane="place"]:not([hidden]) { flex-direction: row; flex-wrap: wrap; align-items: center; }
+  .card-location-map [data-rt-pane="place"] .rt-pick { order: 0; flex: 1 1 0; min-width: 0; }
+  .card-location-map [data-rt-pane="place"] .rt-field { order: 1; flex: none; margin-left: auto; }
+  .card-location-map [data-rt-pane="place"] .rt-place { order: 2; flex: 1 0 100%; }
+  .card-location-map [data-rt-pane="place"] :is(.rt-input--place, [data-rt-act="here"], .rt-osm) { display: none !important; }
+}
 
 .modal-field input, .modal-field textarea {
   width: 100%;
