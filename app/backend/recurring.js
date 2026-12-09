@@ -214,7 +214,7 @@ async function createDueCards(db, task, dueDates, boardState) {
     ...(task.card.link      ? { link:        task.card.link }  : {}),
   };
 
-  col.cards.push(newCard);
+  col.cards.unshift(newCard);   // on top — never into a separator's group
   await saveBoardData(db, boardState);
   return { created: 1, skipped: 0 };
 }

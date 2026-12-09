@@ -209,6 +209,15 @@ describe('addCard()', () => {
     expect(card.priority).toBe(5)
   })
 
+  it('S-23: new cards go on top of the column (never into a separator group)', () => {
+    const colId = ctx.__state().columns[0].id
+    ctx.addCard(colId, { text: '# Group' })
+    ctx.addCard(colId, { text: 'Grouped' })
+    // order now: Grouped, # Group — add a card and expect it first
+    const card = ctx.addCard(colId, { text: 'Newest' })
+    expect(ctx.__state().columns[0].cards[0].id).toBe(card.id)
+  })
+
   it('returns null for unknown column id', () => {
     expect(ctx.addCard('no-such-col', { text: 'X' })).toBeNull()
   })

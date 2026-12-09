@@ -463,7 +463,7 @@ function addCard(colId, data) {
   const col = state.columns.find(c => c.id === colId);
   if (!col) return null;
   const card = { id: uid(), created: new Date().toISOString().slice(0, 10), ...data, lastModified: new Date().toISOString() };
-  col.cards.push(card);
+  col.cards.unshift(card);   // new cards go on top — never into a separator's group
   render();
   schedulesSave();
   return card;

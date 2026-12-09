@@ -285,6 +285,7 @@ router.post('/:board/import', writeRateLimit, withBoard(async (req, res, db) => 
 
   const existingTexts = new Set(data.columns.flatMap(c => c.cards.map(card => card.text)));
   const relevant_items = [], excluded_items = [], duplicate_items = [];
+  const added = [];
 
   for (const { item, color, bucket } of rawItems) {
     const normalized = { ...item };
@@ -311,10 +312,12 @@ router.post('/:board/import', writeRateLimit, withBoard(async (req, res, db) => 
     if (Array.isArray(normalized.moves) && normalized.moves.length) card.moves = normalized.moves;
     if (isDuplicate) card.duplicate = true; else existingTexts.add(normalized.text);
 
-    inbox.cards.push(card);
+    added.push(card);
     if (isDuplicate) duplicate_items.push(card);
     else if (bucket === 'excluded') excluded_items.push(card); else relevant_items.push(card);
   }
+  // New cards go on top (in import order) — never into a separator's group at the end
+  inbox.cards.unshift(...added);
 
   await saveBoardData(db, data);
   res.json({

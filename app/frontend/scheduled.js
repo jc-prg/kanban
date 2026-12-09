@@ -365,7 +365,7 @@ function _submitScheduleDialog() {
     const schedCol = state.columns.find(c => c.id === scheduledColId);
     if (!schedCol) { closeScheduleDialog(); return; }
     card = { id: uid(), text, created: _today(), lastModified: new Date().toISOString() };
-    schedCol.cards.push(card);
+    schedCol.cards.unshift(card);
     _schedDialogColId  = scheduledColId;
     _schedDialogCardId = card.id;
   } else {
