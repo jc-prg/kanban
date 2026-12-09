@@ -1045,7 +1045,7 @@ async function loadToday({ quiet = false } = {}) {
     const el = _todayTileEls.get(id);
     return !(el?.dataset.loaded === '1' && el.classList.contains('today-tile--collapsed'));
   });
-  const results = await Promise.all(ids.map(id => _todayLoadTile(id, { keepState: quiet })));
+  const results = await Promise.all(ids.map(id => _todayLoadTile(id, { keepState: quiet, skipSame: quiet })));
   fetchedAt.textContent = (results.includes(false) ? 'Partial load — ' : 'Refreshed at ') +
     new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
   _fetchedAtTimer = setTimeout(() => fetchedAt.classList.remove('show'), 10000);
@@ -1091,21 +1091,50 @@ function _todayRestoreState(body, st) {
   if (input) { input.focus(); if (st.focus.caret != null) input.setSelectionRange(st.focus.caret, st.focus.caret); }
 }
 
-async function _todayLoadTile(id, { keepState = false } = {}) {
+// Quiet auto-refreshes (loadToday({ quiet }) → skipSame) skip re-rendering a tile whose data, day and widget settings are the same as
+// at its last render (most minutes nothing changed — the rebuild cost DOM work, hover and focus).
+// The tile body's element count is kept too: an optimistic change of the DOM since then (a row
+// removed by an action, a mode toggle re-rendering the body) differs and renders again.
+// Tiles with `alwaysRender` (side effects in render, e.g. the Stickies rhythm) are never skipped.
+const _todayRendered = new Map();   // tile id → { key, nodes }
+
+function _todayRenderKey(data) {
+  try { return `${_todayToday()}\n${JSON.stringify(_todayCfg?.widgets || {})}\n${JSON.stringify(data)}`; } catch { return null; }
+}
+
+/** Pure: whether a quiet refresh can keep the shown tile (same key, DOM untouched since). */
+function _todaySameRender(prev, key, nodes) {
+  return !!prev && key != null && prev.key === key && prev.nodes === nodes;
+}
+
+/**
+ * Load and render one tile. `keepState`: keep scroll / open sections (re-renders); `skipSame`:
+ * only the quiet auto-refresh — keep the tile when nothing changed (UI toggles that call this to
+ * re-render with the same data must not pass it).
+ */
+async function _todayLoadTile(id, { keepState = false, skipSame = false } = {}) {
   const def = TODAY_TILES[id];
   const el  = _todayTileEl(id);
   const body = el.querySelector('.today-tile-body');
   _todaySetTileActions(id);
   try {
     const data = await def.load();
+    const key = def.alwaysRender ? null : _todayRenderKey(data);
+    if (skipSame && el.dataset.loaded === '1' && _todaySameRender(_todayRendered.get(id), key, body.getElementsByTagName('*').length)) {
+      _todayTileLoadedAt.set(id, Date.now());
+      return true;
+    }
     const st = keepState && el.dataset.loaded === '1' ? _todaySaveState(body) : null;
     def.render(body, data, el);
     body.querySelectorAll('[data-hscroll]').forEach(_todayHScroll);
     if (st) _todayRestoreState(body, st);
     el.dataset.loaded = '1';
     _todayTileLoadedAt.set(id, Date.now());
+    if (key != null) _todayRendered.set(id, { key, nodes: body.getElementsByTagName('*').length });
+    else _todayRendered.delete(id);
     return true;
   } catch (err) {
+    _todayRendered.delete(id);
     // A failed background refresh keeps what is shown
     if (keepState && el.dataset.loaded === '1') return false;
     el.querySelector('.today-tile-count').textContent = '';

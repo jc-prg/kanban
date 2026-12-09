@@ -865,6 +865,7 @@ function _rtFsKey(e) {
 }
 
 TODAY_TILES.map = {
+  alwaysRender: true,   // render has side effects (today.js#_todayLoadTile never skips it)
   title: 'Map',
   desc: 'OpenStreetMap map: search a place, or plan a route by car, on foot, by bike or by public transport — from your home address by default',
   settings: true,

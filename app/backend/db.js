@@ -28,6 +28,19 @@ function validBoardName(name) {
   return typeof name === 'string' && /^[a-z0-9][a-z0-9-]*$/.test(name) && name.length <= 64 && name !== 'inbox';
 }
 
+/**
+ * Current revision of a document without reading its body (HEAD → ETag) — board documents are
+ * several hundred KB, and existence / revision checks used to GET them in full. Falls back to a
+ * GET where the client has no `head` (test doubles). Rejects like `get` (statusCode 404).
+ */
+async function headRev(db, id) {
+  if (typeof db.head !== 'function') return (await db.get(id))._rev;
+  const headers = await db.head(id);
+  const etag = headers?.etag || headers?.ETag;
+  if (!etag) return (await db.get(id))._rev;
+  return String(etag).replace(/^W\//, '').replace(/"/g, '');
+}
+
 async function getBoardDb(name) {
   const dbName = DB_PREFIX + name;
   try {
@@ -38,7 +51,7 @@ async function getBoardDb(name) {
   }
   const db = couch.use(dbName);
   try {
-    await db.get(DOC_ID);
+    await headRev(db, DOC_ID);
   } catch (err) {
     if (err.statusCode !== 404) throw err;
     await db.insert({ _id: DOC_ID, columns: [] });
@@ -53,7 +66,7 @@ async function loadBoardData(db) {
 }
 
 async function saveBoardData(db, data) {
-  const { _rev } = await db.get(DOC_ID);
+  const _rev = await headRev(db, DOC_ID);
   return db.insert({ _id: DOC_ID, _rev, ...sanitize(data) });
 }
 
@@ -141,7 +154,7 @@ async function initDb() {
 
 module.exports = {
   getCouch, getPromptsDb,
-  validBoardName, getBoardDb,
+  validBoardName, getBoardDb, headRev,
   loadBoardData, saveBoardData,
   loadNotesData, saveNotesData,
   upsertDoc, withHandler, withBoard, withExistingBoard,

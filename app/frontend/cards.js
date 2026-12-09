@@ -294,14 +294,30 @@ function _scheduleInboxCleanup(board, cardId, delayMs = 60 * 60 * 1000) {
 
 let cardAttachMap = new Map(); // cardId → attachment count (null = unknown, number = known)
 
-async function loadCardAttachSet() {
-  if (!CARD_ATTACH_API) return;
+/** cardId → attachment count of the current board (empty map on errors). */
+async function fetchCardAttachSet() {
+  if (!CARD_ATTACH_API) return new Map();
   try {
     const r = await fetch(CARD_ATTACH_API);
     const entries = r.ok ? await r.json() : [];
-    cardAttachMap = new Map(entries.map(({ id, count }) => [id, count]));
-  } catch { cardAttachMap = new Map(); }
-  render();
+    return new Map(entries.map(({ id, count }) => [id, count]));
+  } catch { return new Map(); }
+}
+
+/** Pure: same card → count entries. */
+function sameAttachMap(a, b) {
+  if (a.size !== b.size) return false;
+  for (const [id, n] of a) if (b.get(id) !== n) return false;
+  return true;
+}
+
+/** Reload the attachment set; the board is rendered again only when it changed. */
+async function loadCardAttachSet() {
+  if (!CARD_ATTACH_API) return;
+  const next = await fetchCardAttachSet();
+  const changed = !sameAttachMap(cardAttachMap, next);
+  cardAttachMap = next;
+  if (changed) render();
 }
 
 function _fmtSize(bytes) {

@@ -14,3 +14,6 @@ data/*
 # Runtime data of local / test runs (attachments, JSON backups, icons) and backup archives
 app/data/
 backup/
+
+# Performance benchmark output (npm run test:perf)
+app/tests/perf/results/

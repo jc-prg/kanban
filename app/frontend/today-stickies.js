@@ -1250,6 +1250,7 @@ async function _stkConvert(kind, ed) {
 }
 
 TODAY_TILES.stickies = {
+  alwaysRender: true,   // render has side effects (today.js#_todayLoadTile never skips it)
   title: 'Stickies',
   desc: 'Quick notes without a home yet — flip through them, get a random one, turn one into a mail, event, card or note page',
   settings: true,

@@ -2,7 +2,10 @@ const express = require('express');
 const crypto  = require('crypto');
 const router  = express.Router();
 const { writeRateLimit }                                      = require('../auth');
-const { withBoard, withExistingBoard, loadBoardData, saveBoardData } = require('../db');
+const dbHelpers = require('../db');
+const { withBoard, withExistingBoard, loadBoardData, saveBoardData } = dbHelpers;
+// Revision without the body (db.js#headRev); a full GET where db.js is replaced by a test double
+const headRev = dbHelpers.headRev || (async (db, id) => (await db.get(id))._rev);
 const { validateBoard, validateBoardPatch, validateInboxCards, schemaError } = require('../schemas');
 const { DOC_ID }                                              = require('../config');
 
@@ -80,6 +83,10 @@ router.post('/:board/webhook/trigger', writeRateLimit, withExistingBoard(async (
 }));
 
 router.get('/:board/board', withExistingBoard(async (req, res, db) => {
+  // The change poll (settings.js#checkForUpdates, every 5 s) sends If-None-Match: answer an
+  // unchanged board from its revision alone (HEAD) instead of reading the whole document
+  const inm = req.headers['if-none-match'];
+  if (inm && inm === `"${await headRev(db, DOC_ID)}"`) return res.status(304).end();
   const { _id, _rev, ...data } = await db.get(DOC_ID);
   const etag = `"${_rev}"`;
   if (req.headers['if-none-match'] === etag) return res.status(304).end();
@@ -102,10 +109,7 @@ router.put('/:board/board', writeRateLimit, withBoard(async (req, res, db) => {
   if (!validateBoard(body))
     return res.status(400).json({ error: 'Invalid board data', details: schemaError(validateBoard) });
   const ifMatch = req.headers['if-match'];
-  if (ifMatch) {
-    const { _rev } = await db.get(DOC_ID);
-    if (ifMatch !== `"${_rev}"`) return res.status(409).json({ error: 'conflict' });
-  }
+  if (ifMatch && ifMatch !== `"${await headRev(db, DOC_ID)}"`) return res.status(409).json({ error: 'conflict' });
   const result = await saveBoardData(db, body);
   res.setHeader('ETag', `"${result.rev}"`);
   res.json({ success: true });

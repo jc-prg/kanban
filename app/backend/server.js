@@ -13,6 +13,7 @@ const { authenticate, parseCookies, writeRateLimit, uploadRateLimit } = require(
 const { isTwoFactorEnabled, isIntranet, isDeviceTokenValid, isAutoSend } = require('./twoFactor');
 const { runBackup, runPromptsBackup, runStickiesBackup, checkDataDirectories, refreshDbSize, runOrphanAttachmentCleanup } = require('./backup');
 const { initRecurring } = require('./recurring');
+const { invalidateAttachStats } = require('./attach-stats');
 
 const { createNotesRouter, createAccountsRouter } = require('../notes-webdav/backend');
 const notesAdapter = require('./notes-adapter');
@@ -186,6 +187,11 @@ site.use('/api', (req, res, next) => {
 site.use('/api', require('./routes/auth'));
 site.use('/api', require('./routes/prompts'));
 site.use('/api', require('./routes/link-icons'));
+// Attachment uploads / deletes (cards, notes, WebDAV notes): the board list caches attachment counts (attach-stats.js)
+site.use('/api/:board', (req, res, next) => {
+  if (req.method !== 'GET' && req.method !== 'HEAD' && req.path.includes('/attachments')) invalidateAttachStats(req.params.board);
+  next();
+});
 site.use('/api', require('./routes/boards'));
 site.use('/api', require('./routes/board'));
 site.use('/api', createNotesRouter({ adapter: notesAdapter, withBoard, withExistingBoard, writeRateLimit, attachmentsDir: ATTACHMENTS_DIR, resolveCards,

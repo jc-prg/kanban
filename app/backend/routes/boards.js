@@ -1,31 +1,13 @@
 const express = require('express');
 const router  = express.Router();
-const fs      = require('fs');
-const path    = require('path');
 const { writeRateLimit }                          = require('../auth');
 const { getCouch, validBoardName, getBoardDb, loadBoardData } = require('../db');
-const { sharedGet, sharedDbList } = require('../shared-reads');
-const { DB_PREFIX, DOC_ID, ATTACHMENTS_DIR }      = require('../config');
+const { sharedGet, sharedDbList, cachedGet } = require('../shared-reads');
+const { DB_PREFIX, DOC_ID }                       = require('../config');
+const { getBoardAttachStats, invalidateAttachStats } = require('../attach-stats');
 
 /** Board document without CouchDB's `_id` / `_rev` (what loadBoardData returns). */
 function _stripMeta({ _id, _rev, ...data }) { return data; }
-
-/** Count / size of a board's attachment files (async — this runs for every board on each GET /boards). */
-async function getBoardAttachStats(name) {
-  const boardDir = path.join(ATTACHMENTS_DIR, name);
-  let count = 0, size = 0;
-  let subs;
-  try { subs = await fs.promises.readdir(boardDir, { withFileTypes: true }); } catch { return { count, size }; }
-  await Promise.all(subs.filter(d => d.isDirectory()).map(async d => {
-    const subDir = path.join(boardDir, d.name);
-    try {
-      const files = (await fs.promises.readdir(subDir)).filter(n => !n.startsWith('.'));
-      const stats = await Promise.all(files.map(f => fs.promises.stat(path.join(subDir, f)).catch(() => null)));
-      for (const st of stats) if (st) { count++; size += st.size; }
-    } catch {}
-  }));
-  return { count, size };
-}
 
 router.get('/boards', async (req, res) => {
   try {
@@ -34,7 +16,7 @@ router.get('/boards', async (req, res) => {
     const names = all.filter(n => n.startsWith(DB_PREFIX)).map(n => n.slice(DB_PREFIX.length)).sort();
     const boards = await Promise.all(names.map(async name => {
       try {
-        const data = _stripMeta(await sharedGet(couch, DB_PREFIX + name, DOC_ID));
+        const data = _stripMeta(await cachedGet(couch, DB_PREFIX + name, DOC_ID));
         const hideDone        = data.settings?.hideDoneInOverview !== false;
         const visibleCards    = col => col.cards.filter(c => !c.text?.startsWith('#'));
         const trackedCards    = col => col.cards.filter(c => !c.text?.startsWith('#') && !(hideDone && c.done));
@@ -100,7 +82,7 @@ router.get('/achievements/range', async (req, res) => {
 
     await Promise.all(names.map(async name => {
       try {
-        const data = _stripMeta(await sharedGet(couch, DB_PREFIX + name, DOC_ID));
+        const data = _stripMeta(await cachedGet(couch, DB_PREFIX + name, DOC_ID));
         if (data.settings?.archived) return;
         for (const col of data.columns) {
           for (const card of col.cards) {
@@ -154,7 +136,7 @@ router.get('/achievements/today', async (req, res) => {
     const createdCards = [], movedCards = [], doneCards = [], inboxCreatedCards = [];
     await Promise.all(names.map(async name => {
       try {
-        const data = _stripMeta(await sharedGet(couch, DB_PREFIX + name, DOC_ID));
+        const data = _stripMeta(await cachedGet(couch, DB_PREFIX + name, DOC_ID));
         if (data.settings?.archived) return;
         for (const col of data.columns) {
           for (const card of col.cards) {
@@ -227,6 +209,7 @@ router.post('/boards/:name/rename', writeRateLimit, async (req, res) => {
     const data = _stripMeta(await sharedGet(couch, DB_PREFIX + name, DOC_ID));
     await couch.use(DB_PREFIX + newName).insert({ _id: DOC_ID, ...data });
     await couch.db.destroy(DB_PREFIX + name);
+    invalidateAttachStats(name);
     res.json({ ok: true });
   } catch (err) {
     res.status(500).json({ error: err.message });
@@ -238,6 +221,7 @@ router.delete('/boards/:name', writeRateLimit, async (req, res) => {
   if (!validBoardName(name)) return res.status(400).json({ error: 'Invalid board name' });
   try {
     await getCouch().db.destroy(DB_PREFIX + name);
+    invalidateAttachStats(name);
     res.json({ ok: true });
   } catch (err) {
     res.status(err.statusCode === 404 ? 404 : 500).json({ error: err.message });

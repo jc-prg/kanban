@@ -4,9 +4,11 @@
   "description": "## Setup & Start",
   "main": "backend/server.js",
   "scripts": {
-    "test": "vitest run",
-    "test:watch": "vitest",
+    "test": "vitest run --project api --project unit",
+    "test:watch": "vitest --project api --project unit",
     "test:e2e": "playwright test",
+    "test:perf": "vitest run --project perf && playwright test --config playwright.perf.config.js",
+    "test:perf:baseline": "PERF_BASELINE=1 npm run test:perf",
     "start": "node backend/server.js",
     "release:patch": "npm version patch",
     "release:minor": "npm version minor",

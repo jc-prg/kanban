@@ -1831,10 +1831,14 @@ async function afterAuth() {
     const loadingEl = document.getElementById('noteModalLoading');
     if (loadingEl) loadingEl.style.display = 'flex';
   }
-  // Prime WebDAV, webhook config and recurring tasks (board only)
-  if (typeof loadWebdavSettings  === 'function') await loadWebdavSettings();
-  if (typeof loadWebhookSettings === 'function') await loadWebhookSettings();
-  if (typeof loadRecurringTasks  === 'function') await loadRecurringTasks();
+  // Prime WebDAV, webhook config and recurring tasks (board only) — independent requests, in
+  // parallel; the card attachment set is fetched alongside, so the first render already has it
+  const attachSet = typeof fetchCardAttachSet === 'function' ? fetchCardAttachSet() : null;
+  await Promise.all([
+    typeof loadWebdavSettings  === 'function' ? loadWebdavSettings()  : null,
+    typeof loadWebhookSettings === 'function' ? loadWebhookSettings() : null,
+    typeof loadRecurringTasks  === 'function' ? loadRecurringTasks()  : null,
+  ]);
   document.title = `jc://${BOARD_NAME}/`;
   document.getElementById('boardSwitchWrap').style.display = '';
   document.getElementById('notesToggleBtn').style.display = '';
@@ -1856,6 +1860,7 @@ async function afterAuth() {
   if (window.matchMedia('(min-width: 640px)').matches) document.getElementById('schedToggleBtn').style.display = '';
   // ?cal= / ?mail= on a board URL (reload, back / forward, card links): the view first, then the board behind it
   await _overlayViewsFromUrl();
+  if (attachSet) cardAttachMap = await attachSet;
   await load();
   if (typeof ensureScheduledColumn === 'function' && state.settings?.scheduledColumnId && state.columns.find(c => c.id === state.settings.scheduledColumnId)) ensureScheduledColumn();
   await editorReady;   // the notes module creates its Markdown editor right away (editor.js globals)
@@ -1868,7 +1873,7 @@ async function afterAuth() {
     if (treeBody) treeBody.innerHTML = '<p class="notes-empty notes-loading">Loading\u2026</p>';
   }
   await window._notesModule.loadNotes();
-  loadCardAttachSet();
+  if (!attachSet) loadCardAttachSet();
   handleUrlHash();
 }
 
@@ -1885,7 +1890,8 @@ function _createNotesModule(extra = {}) {
     ...extra,
     hooks: {
       scheduleSave:       () => schedulesSave(),
-      render:             () => render(),
+      // Linked notes changed (load, link / unlink): only a different set of linked cards changes the board
+      render:             () => { if (_noteLinkedKey() !== _renderedNoteLinkedKey) render(); },
       showConfirm:        (msg, opts) => showConfirm(msg, opts),
       showMessage:        msg => showMessage(msg),
       escHtml:            s => escHtml(s),

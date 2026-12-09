@@ -21,6 +21,18 @@ export default defineConfig({
           globals: true,
         },
       },
+      // Timing benchmarks — not part of `npm test`; run with `npm run test:perf`
+      // (budgets in tests/perf/budgets.json, results in tests/perf/results/latest.json)
+      {
+        test: {
+          name: 'perf',
+          include: ['tests/perf/**/*.perf.test.js'],
+          environment: 'node',
+          globals: true,
+          testTimeout: 120_000,
+          fileParallelism: false,   // timings of one file are not disturbed by another
+        },
+      },
     ],
   },
 })

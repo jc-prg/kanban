@@ -8,7 +8,7 @@ const { getDashboardConfig, saveDashboardConfig, getMailAccount, getCalAccount, 
         getHiddenFolders, setHiddenFolders } = require('../global-db');
 const { getCouch, withHandler }                   = require('../db');
 const { DB_PREFIX, DOC_ID, NOTES_DOC_ID }         = require('../config');
-const { sharedGet, sharedDbList } = require('../shared-reads');
+const { cachedGet, sharedDbList } = require('../shared-reads');
 const { fetchCalendarAccount, fetchRawEvents, testCalendarAccount, clearCalendarUrlCache, clearCalendarEventCache,
         buildIcs, fetchRawIcs, patchMasterIcs, buildOccurrenceOverrideIcs, buildDeleteOccurrenceIcs,
         addCardRefIcs, resolveEventUrl, hrefToUrl, parseEvents } = require('../dashboard/calendar');
@@ -144,7 +144,7 @@ router.get('/dashboard/recent', withHandler(async (req, res) => {
   const boardNames = allDbs.filter(n => n.startsWith(DB_PREFIX)).map(n => n.slice(DB_PREFIX.length));
   const items = [];
   await Promise.allSettled(boardNames.map(async board => {
-    const [boardRes, notesRes] = await Promise.allSettled([sharedGet(couch, DB_PREFIX + board, DOC_ID), sharedGet(couch, DB_PREFIX + board, NOTES_DOC_ID)]);
+    const [boardRes, notesRes] = await Promise.allSettled([cachedGet(couch, DB_PREFIX + board, DOC_ID), cachedGet(couch, DB_PREFIX + board, NOTES_DOC_ID)]);
     if (boardRes.status === 'fulfilled') {
       const doc = boardRes.value;
       if (!doc.settings?.archived) {

@@ -115,6 +115,10 @@ function _buildNoteLinkedSet() {
   return s;
 }
 
+/** Key of the linked-card set — the notes module's render hook skips render() while it is unchanged. */
+let _renderedNoteLinkedKey = null;
+function _noteLinkedKey(set = _buildNoteLinkedSet()) { return [...set].sort().join(','); }
+
 function render() {
   if (ROUTE !== 'board') return;   // Today edits a board in place without showing it
   const board = document.getElementById('board');
@@ -124,6 +128,7 @@ function render() {
   board.innerHTML = '';
   const builtCols = [];
   const noteLinkedCards = _buildNoteLinkedSet();
+  _renderedNoteLinkedKey = _noteLinkedKey(noteLinkedCards);
 
   const _scheduledColId = state.settings?.scheduledColumnId;
 
