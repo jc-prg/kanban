@@ -2,8 +2,9 @@
 // SecEvent v1 writer — see dashboard/concepts/security-logging/02-event-schema.md and
 // 07-anleitung-apps-anbinden.md. One JSON line per security event, appended to SECLOG_FILE
 // (container: /var/log/seclog/<app>.jsonl, host: /var/log/seclog/apps/<app>/); the dashboard's
-// seclog collector tails it. Opt-in: nothing is written unless SECLOG_APP or SECLOG_FILE is set.
-// Never throws and never blocks a request.
+// seclog collector tails it. On by default (app name "kanban"); SECLOG_APP=off disables it, and test
+// runs (VITEST / NODE_ENV=test) write nothing unless SECLOG_APP / SECLOG_FILE is set.
+// Never throws and never blocks a request; write failures are reported once per minute.
 const fs   = require('fs')
 const os   = require('os')
 const path = require('path')
@@ -13,25 +14,48 @@ const FORBIDDEN = /pass(word)?|token|secret|cookie|authorization|code|otp|sessio
 
 let APP, FILE, HOST, ENABLED
 let stream = null
+let _failedAt = 0   // last write failure (ms) — retried / reported at most once a minute
+const RETRY_MS = 60 * 1000
 
 function _configure(env = process.env) {
   if (stream) { try { stream.end() } catch {} }
   stream  = null
-  ENABLED = !!(env.SECLOG_APP || env.SECLOG_FILE)
-  APP     = env.SECLOG_APP || 'kanban'
+  _failedAt = 0
+  const off  = /^(off|0|false|no|none)$/i.test(String(env.SECLOG_APP || '').trim())
+  const test = !!(env.VITEST || env.NODE_ENV === 'test')
+  ENABLED = !off && (!test || !!(env.SECLOG_APP || env.SECLOG_FILE))
+  APP     = (!off && env.SECLOG_APP) || 'kanban'
   FILE    = env.SECLOG_FILE || `/var/log/seclog/${APP}.jsonl`
   HOST    = env.SECLOG_HOST || os.hostname()
   _once.clear()
 }
 
+function _fail(err) {
+  const now = Date.now()
+  if (now - _failedAt >= RETRY_MS) console.error(`[seclog] cannot write ${FILE}: ${err.message}`)
+  _failedAt = now
+}
+
 function out() {
   if (!stream) {
     fs.mkdirSync(path.dirname(FILE), { recursive: true })
+    fs.accessSync(path.dirname(FILE), fs.constants.W_OK)
     const s = fs.createWriteStream(FILE, { flags: 'a' })
-    s.on('error', (e) => { console.error('[seclog] write failed:', e.message); if (stream === s) stream = null })
+    s.on('error', (e) => { _fail(e); if (stream === s) stream = null })
     stream = s
   }
   return stream
+}
+
+/** Startup check for the log: { enabled, file, ok, error? } — server.js prints it. */
+function seclogStatus() {
+  if (!ENABLED) return { enabled: false, file: FILE, ok: true }
+  try {
+    fs.mkdirSync(path.dirname(FILE), { recursive: true })
+    fs.accessSync(path.dirname(FILE), fs.constants.W_OK)
+    if (fs.existsSync(FILE)) fs.accessSync(FILE, fs.constants.W_OK)
+    return { enabled: true, file: FILE, ok: true }
+  } catch (err) { return { enabled: true, file: FILE, ok: false, error: err.message } }
 }
 
 const cut = (v, n) => (typeof v === 'string' && v.length > n ? v.slice(0, n) : v)
@@ -75,8 +99,9 @@ function buildEvent(event, { req, severity = 'info', user, status, msg, tags, da
 function secEvent(event, opts = {}) {
   if (opts.res?.locals) opts.res.locals.secLogged = true
   if (!ENABLED) return
+  if (!stream && _failedAt && Date.now() - _failedAt < RETRY_MS) return   // still failing — retry later
   try { out().write(JSON.stringify(buildEvent(event, opts)) + '\n') }
-  catch (err) { console.error('[seclog]', err.message) }
+  catch (err) { _fail(err) }
 }
 
 // secEventOnce: log only the first event per key within windowMs (throttled 429s would
@@ -108,4 +133,4 @@ function secHttpLogger() {
 
 _configure()
 
-module.exports = { secEvent, secEventOnce, secQuiet, secHttpLogger, buildEvent, _configure }
+module.exports = { secEvent, secEventOnce, secQuiet, secHttpLogger, seclogStatus, buildEvent, _configure }

@@ -66,13 +66,28 @@ describe('seclog', () => {
     expect(e.severity).toBe('info')
   })
 
-  it('SL-4: disabled without SECLOG_APP / SECLOG_FILE — nothing written, response still marked', async () => {
-    seclog._configure({})
+  it('SL-4: SECLOG_APP=off (or a test run without SECLOG_*) — nothing written, response still marked', async () => {
+    seclog._configure({ VITEST: 'true' })
+    expect(seclog.seclogStatus().enabled).toBe(false)
+    seclog._configure({ SECLOG_APP: 'off', SECLOG_FILE: FILE })
+    expect(seclog.seclogStatus().enabled).toBe(false)
     const res = { locals: {} }
     seclog.secEvent('auth.failed', { req: fakeReq(), res })
     await new Promise(r => setTimeout(r, 30))
     expect(fs.existsSync(FILE)).toBe(false)
     expect(res.locals.secLogged).toBe(true)
+  })
+
+  it('SL-4b: on by default outside tests (app "kanban"); seclogStatus reports an unwritable directory', () => {
+    seclog._configure({ SECLOG_FILE: FILE })
+    expect(seclog.seclogStatus()).toMatchObject({ enabled: true, ok: true })
+    seclog._configure({})
+    expect(seclog.seclogStatus().file).toBe('/var/log/seclog/kanban.jsonl')
+    const ro = path.join(dir, 'ro')
+    fs.mkdirSync(ro, { mode: 0o500 })
+    seclog._configure({ SECLOG_FILE: path.join(ro, 'x.jsonl') })
+    if (process.getuid?.() !== 0) expect(seclog.seclogStatus().ok).toBe(false)
+    fs.chmodSync(ro, 0o700)
   })
 
   it('SL-5: secEventOnce logs a key once per window', async () => {

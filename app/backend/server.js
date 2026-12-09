@@ -11,7 +11,7 @@ const { PORT, HOST, BASE_PATH, BACKUP_INTERVAL_MS, DB_SIZE_INTERVAL_MS, LOG_API_
 const { initDb, getCouch, withBoard, withExistingBoard } = require('./db');
 const { initGlobalDb }                    = require('./global-db');
 const { authenticate, parseCookies, writeRateLimit, uploadRateLimit } = require('./auth');
-const { secHttpLogger, secQuiet } = require('./seclog');
+const { secHttpLogger, secQuiet, seclogStatus } = require('./seclog');
 const { secAdminLogger } = require('./seclog-admin');
 const { isTwoFactorEnabled, isIntranet, isDeviceTokenValid, isAutoSend } = require('./twoFactor');
 const { runBackup, runPromptsBackup, runStickiesBackup, checkDataDirectories, refreshDbSize, runOrphanAttachmentCleanup } = require('./backup');
@@ -230,6 +230,10 @@ initDb()
   .then(() => {
     checkDataDirectories();
     app.listen(PORT, () => console.log(`Kanban server running at http://${HOST}:${PORT}${BASE_PATH}/`));
+    const sl = seclogStatus();
+    if (!sl.enabled)  console.log('Security log: off (SECLOG_APP=off)');
+    else if (sl.ok)   console.log(`Security log: ${sl.file}`);
+    else              console.error(`Security log: cannot write ${sl.file} — ${sl.error}. Make the mounted directory writable for uid ${process.getuid?.()} (or group seclog), or set SECLOG_APP=off.`);
     runBackup();                    setInterval(runBackup,                    BACKUP_INTERVAL_MS);
     runPromptsBackup();             setInterval(runPromptsBackup,             BACKUP_INTERVAL_MS);
     runStickiesBackup();            setInterval(runStickiesBackup,            BACKUP_INTERVAL_MS);
