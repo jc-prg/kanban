@@ -214,7 +214,7 @@ function _showRecurringTaskMenu(e, task, editTask) {
       action: async () => {
         const copy = JSON.parse(JSON.stringify(task));
         delete copy.id;
-        copy.card.text = '(copy) ' + copy.card.text;
+        copy.card.text = copyCardText(copy.card.text);
         copy.lastCreatedDate = null;
         copy.nextDueDate = null;
         _recurringTasks.push(copy);

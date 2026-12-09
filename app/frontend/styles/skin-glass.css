@@ -148,6 +148,13 @@
   :root[data-skin="glass"] .card--label:hover { --glass-label-tint: 40%; }
   :root[data-skin="glass"] .card--label .card-label-text { color: color-mix(in srgb, var(--card-color) 60%, var(--text)); }
 }
+/* Collapsed group hiding overdue cards (card.css .card--group-overdue): red edge over the label's own */
+:root[data-skin="glass"] .card--label.card--group-overdue,
+:root[data-skin="glass"] .card--label.card--group-overdue:hover { border-color: var(--danger); }
+:root[data-skin="glass"] .card--label.card--group-unread,
+:root[data-skin="glass"] .card--label.card--group-unread:hover { border-color: var(--unread); }
+/* Drop into a group (card.css .card--drop-into): keep the accent glow over the label's shadow */
+:root[data-skin="glass"] .card--group.card--drop-into { box-shadow: 0 0 10px var(--accent); }
 
 /* ---- Menus and popups (panel.css --menu-*): frosted glass — translucent accent-tinted panel colour over a
    blurred backdrop, glass edge, light top edge. Submenus sit inside their menu, whose filter becomes their

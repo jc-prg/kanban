@@ -193,7 +193,15 @@ const PRIORITY_COLORS = ['', '#ef4444', '#f97316', '#f59e0b', '#10b981', '#6b728
 const PRIORITY_LABELS = ['—', 'P1', 'P2', 'P3', 'P4', 'P5'];
 
 const CARDS_PER_PAGE = 30;
+const CARDS_PER_PAGE_STEPS = [30, 50, 100, 200, 500];
+// Cards shown per column at first and per "load more" (board setting cardsPerPage)
+function cardsPerPage() {
+  const n = state?.settings?.cardsPerPage;
+  return CARDS_PER_PAGE_STEPS.includes(n) ? n : CARDS_PER_PAGE;
+}
 const colVisible      = {}; // colId → number of cards currently shown
+const colLoadedGroups = {}; // colId → Set of separator ids beyond the loaded cards whose group was opened
+const colPagedOut     = {}; // colId → Set of separator ids shown collapsed only because they lie beyond the loaded cards (set by render)
 const colCollapsed    = new Set(); // colIds whose content is hidden
 const colColorFilter  = {}; // colId → color string (active filter) or undefined
 const colDupFilter      = new Set(); // colIds with duplicate filter active
@@ -465,6 +473,151 @@ function applyColumnActions(card, col) {
     if (action === 'setStartDate') card.startDate = today;
     if (action === 'setEndDate')   card.endDate   = today;
   }
+}
+
+// ---- Card copies ("Duplicate") ----
+// Copies get " (copy)" at the end of the text; older copies started with "(copy) " — both count.
+const COPY_SUFFIX = ' (copy)';
+const COPY_PREFIX_OLD = '(copy) ';
+function copyCardText(text) { return text + COPY_SUFFIX; }
+// Text of the original a copy was made from, or null when `text` is no copy
+function copyOriginalText(text) {
+  if (typeof text !== 'string') return null;
+  if (text.endsWith(COPY_SUFFIX) && text.length > COPY_SUFFIX.length) return text.slice(0, -COPY_SUFFIX.length);
+  if (text.startsWith(COPY_PREFIX_OLD)) return text.slice(COPY_PREFIX_OLD.length);
+  return null;
+}
+function isCopyText(text) { return copyOriginalText(text) !== null; }
+// Card shown with the "duplicate" label (import duplicates and copies)
+function isDuplicateCard(card) { return !!card?.duplicate || isCopyText(card?.text); }
+
+// ---- Separator cards as group headers ----
+// A card whose text starts with "#" is a separator; it heads every card below it up to the
+// next separator. `collapsed: true` on the separator hides that group (false once expanded —
+// mergeStates only propagates keys present locally).
+function isSeparatorCard(card) { return typeof card?.text === 'string' && card.text.startsWith('#'); }
+
+// Index after the last card of the group headed by cards[idx]
+function separatorGroupEnd(cards, idx) {
+  let end = idx + 1;
+  while (end < cards.length && !isSeparatorCard(cards[end])) end++;
+  return end;
+}
+
+// Same rule as the card's red frame (render.js): not done, end date before today (YYYY-MM-DD)
+function isCardOverdue(card, today) { return !card.done && !!card.endDate && card.endDate < today; }
+
+// { hidden: Set of ids inside collapsed groups, counts: Map separatorId → cards in its group,
+//   overdue / unread: Map separatorId → overdue / unread cards in its group (only groups with some) }
+function cardGroupInfo(cards, today = new Date().toISOString().slice(0, 10)) {
+  const hidden = new Set();
+  const counts = new Map();
+  const overdue = new Map();
+  const unread = new Map();
+  for (let i = 0; i < cards.length; i++) {
+    if (!isSeparatorCard(cards[i])) continue;
+    const end = separatorGroupEnd(cards, i);
+    counts.set(cards[i].id, end - i - 1);
+    let n = 0, u = 0;
+    for (let j = i + 1; j < end; j++) {
+      if (cards[i].collapsed) hidden.add(cards[j].id);
+      if (isCardOverdue(cards[j], today)) n++;
+      if (cards[j].unread === true) u++;
+    }
+    if (n) overdue.set(cards[i].id, n);
+    if (u) unread.set(cards[i].id, u);
+  }
+  return { hidden, counts, overdue, unread };
+}
+
+// Array index in `cards` for a drop before the visible card at visibleIds[domIdx] (visibleIds =
+// the card elements shown in the column, in order). Past the last visible card: after it, and
+// after its hidden group when it is a collapsed separator. Ids no longer in `cards` (the dragged
+// cards) are skipped; without any reference the DOM index is used.
+function dropIndexForCards(cards, visibleIds, domIdx, collapsedIds) {
+  for (let j = domIdx; j < visibleIds.length; j++) {
+    const i = cards.findIndex(c => c.id === visibleIds[j]);
+    if (i >= 0) return i;
+  }
+  for (let j = Math.min(domIdx, visibleIds.length) - 1; j >= 0; j--) {
+    const i = cards.findIndex(c => c.id === visibleIds[j]);
+    if (i < 0) continue;
+    const collapsed = collapsedIds ? collapsedIds.has(cards[i].id) : cards[i].collapsed;
+    return isSeparatorCard(cards[i]) && collapsed ? separatorGroupEnd(cards, i) : i + 1;
+  }
+  return Math.min(domIdx, cards.length);
+}
+
+// Paging with separator groups. `cards` = the column's shown cards (collapsed groups already left
+// out). The first `limit` are loaded; beyond them every separator is still listed — in `pagedOut`
+// (shown collapsed, nothing saved) unless its id is in `loadedGroups`, then with its cards.
+// `remaining` = cards not shown, `firstBeyondId` = first listed card past the limit.
+function pageCardsWithGroups(cards, limit, grouped, loadedGroups) {
+  const pagedOut = new Set();
+  if (!grouped || cards.length <= limit) {
+    return { visible: cards.slice(0, limit), pagedOut, remaining: Math.max(0, cards.length - limit), firstBeyondId: null };
+  }
+  const visible = cards.slice(0, limit);
+  let remaining = 0, inLoaded = false, firstBeyondId = null;
+  for (let i = limit; i < cards.length; i++) {
+    const c = cards[i];
+    if (isSeparatorCard(c)) {
+      inLoaded = !!loadedGroups?.has(c.id);
+      if (!inLoaded) pagedOut.add(c.id);
+    } else if (!inLoaded) { remaining++; continue; }
+    visible.push(c);
+    firstBeyondId ??= c.id;
+  }
+  return { visible, pagedOut, remaining, firstBeyondId };
+}
+
+// Group shown collapsed: saved as collapsed, or beyond the loaded cards and not opened
+function isGroupShownCollapsed(colId, card) {
+  return !!card?.collapsed || !!colPagedOut[colId]?.has(card?.id);
+}
+
+function toggleCardGroup(colId, cardId) {
+  const col = state.columns.find(c => c.id === colId);
+  const card = col?.cards.find(c => c.id === cardId);
+  if (!card || !isSeparatorCard(card)) return;
+  const pagedOut = !!colPagedOut[colId]?.has(cardId);
+  if (pagedOut && !card.collapsed) {
+    // Only collapsed because it lies beyond the loaded cards: load its group, nothing to save
+    (colLoadedGroups[colId] ??= new Set()).add(cardId);
+    render();
+    return;
+  }
+  const collapse = !isGroupShownCollapsed(colId, card);
+  card.collapsed = collapse;
+  card.lastModified = new Date().toISOString();
+  if (collapse) colLoadedGroups[colId]?.delete(cardId);
+  else if (pagedOut) (colLoadedGroups[colId] ??= new Set()).add(cardId);
+  render();
+  schedulesSave();
+}
+
+// Moves the cards `ids` (a group, in their order) from one column to another, inserted before
+// the card `beforeId` (null = at the end). Returns false when nothing moved.
+function moveCardGroup(fromColId, ids, toColId, beforeId) {
+  const fromCol = state.columns.find(c => c.id === fromColId);
+  const toCol   = state.columns.find(c => c.id === toColId);
+  if (!fromCol || !toCol || ids.includes(beforeId)) return false;
+  const idSet = new Set(ids);
+  const group = fromCol.cards.filter(c => idSet.has(c.id));
+  if (!group.length) return false;
+  fromCol.cards = fromCol.cards.filter(c => !idSet.has(c.id));
+  let at = beforeId == null ? toCol.cards.length : toCol.cards.findIndex(c => c.id === beforeId);
+  if (at < 0) at = toCol.cards.length;
+  if (fromColId !== toColId) {
+    const now = new Date().toISOString();
+    for (const card of group) {
+      recordMove(card, fromCol.title, toCol.title);
+      applyColumnActions(card, toCol);
+      card.lastModified = now;
+    }
+  }
+  toCol.cards.splice(at, 0, ...group);
+  return true;
 }
 
 function moveCardToColumn(fromColId, cardId, toColId) {

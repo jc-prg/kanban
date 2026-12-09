@@ -813,6 +813,8 @@
   flex-shrink: 0;
 }
 
+select.settings-select-input { width: auto; min-width: 70px; cursor: pointer; }
+
 /* Login */
 .login-modal {
   width: 320px;

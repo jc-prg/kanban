@@ -145,6 +145,16 @@ function showContextMenu(x, y, colId, card) {
   document.getElementById('ctxEditSchedule').style.display  = isScheduledCol  ? '' : 'none';
   document.getElementById('ctxRemoveSchedule').style.display = 'none';
 
+  // Separator ("#…") heading a group: only Collapse / Expand, Edit, Duplicate, Delete
+  const isGroupHead = !isScheduledCol && isSeparatorCard(card);
+  document.getElementById('ctxToggleGroup').style.display = isGroupHead ? '' : 'none';
+  if (isGroupHead) {
+    document.getElementById('ctxToggleGroupLabel').textContent = `  ${isGroupShownCollapsed(colId, card) ? 'Expand group' : 'Collapse group'}`;
+    for (const id of ['ctxInfo', 'ctxCopyLink', 'ctxDone', 'ctxRead', 'ctxColor', 'ctxPriority', 'ctxSchedule', 'ctxEditSchedule', 'ctxRemoveSchedule'])
+      document.getElementById(id).style.display = 'none';
+    document.querySelector('#contextMenu .ctx-submenu-trigger').style.display = 'none';
+  }
+
   const submenu = document.getElementById('ctxMoveSubmenu');
   submenu.innerHTML = state.columns
     .filter(c => c.id !== colId)
@@ -198,6 +208,7 @@ function showDashboardContextMenu(x, y, board, card) {
   document.getElementById('ctxColorRow').style.display = 'none';
   document.getElementById('ctxPriorityRow').style.display = 'none';
   document.getElementById('ctxDuplicate').style.display = 'none';
+  document.getElementById('ctxToggleGroup').style.display = 'none';
   // Reset items the scheduled-column menu may have changed
   for (const id of ['ctxDone', 'ctxRead', 'ctxColor', 'ctxPriority']) document.getElementById(id).style.display = '';
   for (const id of ['ctxSchedule', 'ctxEditSchedule', 'ctxRemoveSchedule']) document.getElementById(id).style.display = 'none';
@@ -258,6 +269,12 @@ document.getElementById('ctxInfo').addEventListener('click', async () => {
   if (card) openCardInfo(card);
 });
 
+document.getElementById('ctxToggleGroup').addEventListener('click', () => {
+  const colId = ctxColId, card = ctxCard;
+  hideContextMenu();
+  if (colId && card) toggleCardGroup(colId, card.id);
+});
+
 document.getElementById('ctxEdit').addEventListener('click', () => {
   const board = _dashCtxBoard, colId = ctxColId, card = ctxCard;
   hideContextMenu();
@@ -307,9 +324,12 @@ document.getElementById('ctxDuplicate').addEventListener('click', () => {
   const col = state.columns.find(c => c.id === colId);
   if (!col) return;
   const idx = col.cards.findIndex(c => c.id === card.id);
-  const copy = { ...JSON.parse(JSON.stringify(card)), id: uid(), text: '(copy) ' + card.text, lastModified: new Date().toISOString() };
+  // "Title (copy)" — a separator's copy stays a separator ("# Title (copy)"), expanded
+  const copy = { ...JSON.parse(JSON.stringify(card)), id: uid(), text: copyCardText(card.text), lastModified: new Date().toISOString() };
   delete copy.unread;
-  col.cards.splice(idx + 1, 0, copy);
+  delete copy.collapsed;
+  // A separator copy goes below the group (directly after it, it would take over the group's cards)
+  col.cards.splice(isSeparatorCard(card) ? separatorGroupEnd(col.cards, idx) : idx + 1, 0, copy);
   render();
   schedulesSave();
 });
@@ -537,7 +557,7 @@ function showColContextMenu(x, y, colId) {
   }
 
   const col = state.columns.find(c => c.id === colId);
-  const hasDuplicates = col?.cards.some(c => c.duplicate || c.text?.startsWith('(copy) '));
+  const hasDuplicates = col?.cards.some(isDuplicateCard);
   document.getElementById('colCtxDeleteDuplicates').style.display = hasDuplicates ? '' : 'none';
 
   const dupFilterBtn = document.getElementById('colCtxFilterDuplicates');

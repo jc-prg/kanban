@@ -3,7 +3,7 @@
  * E2E — 3.3 Column & card CRUD
  *
  * Each test resets the board to a known seed state before running.
- * Scenarios: E-B-1 … E-B-13, UR-E-1 … UR-E-5 (unread state)
+ * Scenarios: E-B-1 … E-B-22, UR-E-1 … UR-E-5 (unread state)
  */
 const { test, expect } = require('@playwright/test');
 const path = require('path');
@@ -281,6 +281,260 @@ test.describe('3.3 Column & card CRUD', () => {
     await expect(page.locator('.load-more-btn')).toBeVisible();
     await page.click('.load-more-btn');
     await expect(page.locator('.load-more-btn')).toBeHidden();
+  });
+
+  // E-B-16 -----------------------------------------------------------------
+  test('E-B-16: Settings → Behavior "Cards per column" sets the initial count and the load-more step', async ({ page }) => {
+    const cards = Array.from({ length: 120 }, (_, i) => ({
+      id: `id-cp${String(i).padStart(3, '0')}`,
+      text: `Paged Card ${i + 1}`,
+      created: '2024-01-01',
+    }));
+    await apiPut(`/api/${BOARD}/board`, {
+      columns: [{ id: 'col-big', title: 'Big Column', cards }],
+    });
+    await page.reload();
+    const shown = page.locator('.column .card');
+    await expect(shown).toHaveCount(30);
+    await expect(page.locator('.load-more-btn')).toContainText('load 30 more');
+
+    await page.click('#headerMenuBtn');
+    await page.click('#menuSettings');
+    await page.click('#settingsNavList .settings-nav-item:has-text("Behavior")');
+    const saved = waitForBoardSave(page);
+    await page.selectOption('#cardsPerPageSelect', '50');
+    await saved;
+    await page.click('#settingsBackdrop [data-close-via="settingsCloseBtn"]');
+
+    await expect(shown).toHaveCount(50);
+    await expect(page.locator('.load-more-btn')).toContainText('load 50 more');
+    await page.click('.load-more-btn');
+    await expect(shown).toHaveCount(100);
+    await expect(page.locator('.load-more-btn')).toContainText('load 20 more');
+
+    // Persisted with the board
+    await page.reload();
+    await expect(shown).toHaveCount(50);
+  });
+
+  // E-B-17 -----------------------------------------------------------------
+  test('E-B-17: separator cards head collapsible groups — count, reduced menu, persisted, group drag with confirm', async ({ page }) => {
+    const C = (id, text) => ({ id, text, created: '2024-01-01' });
+    await apiPut(`/api/${BOARD}/board`, {
+      columns: [{ id: 'col-g', title: 'Groups', cards: [
+        C('id-ga', '# Group A'), C('id-a1', 'A one'), C('id-a2', 'A two'), C('id-a3', 'A three'),
+        C('id-gb', '# Group B'), C('id-b1', 'B one'), C('id-b2', 'B two'),
+      ] }],
+    });
+    await page.reload();
+    const order = () => page.locator('.column .card').evaluateAll(els => els.map(el => el.dataset.cardId));
+    const groupA = page.locator('.card[data-card-id="id-ga"]');
+    await expect(page.locator('.column .card')).toHaveCount(7);
+
+    // Click collapses (no edit dialog), count in brackets
+    let saved = waitForBoardSave(page);
+    await groupA.click();
+    await expect(page.locator('#modal')).toBeHidden();
+    await expect(page.locator('.column .card')).toHaveCount(4);
+    await expect(groupA).toHaveClass(/card--collapsed/);
+    await expect(groupA.locator('.card-label-text')).toHaveText('Group A (3)');
+    await saved;
+
+    // Persisted with the board
+    await page.reload();
+    await expect(page.locator('.column .card')).toHaveCount(4);
+    await expect(groupA.locator('.card-group-count')).toHaveText('(3)');
+
+    // Reduced context menu
+    await groupA.click({ button: 'right' });
+    const shown = await page.locator('#contextMenu > .ctx-item').evaluateAll(els =>
+      els.filter(el => getComputedStyle(el).display !== 'none').map(el => el.textContent.trim()));
+    expect(shown).toEqual(['Expand group', 'Edit', 'Duplicate', 'Delete']);
+    await page.keyboard.press('Escape');
+    await page.mouse.click(5, 5);
+
+    // Drag the collapsed group below Group B: Cancel keeps the order, confirm moves all of it
+    const cardsBox = await page.locator('.column .cards').first().boundingBox();
+    const dragBelow = () => groupA.dragTo(page.locator('.column .cards').first(),
+      { targetPosition: { x: cardsBox.width / 2, y: cardsBox.height - 5 } });
+    await dragBelow();
+    await expect(page.locator('#dialogBackdrop')).toBeVisible();
+    await expect(page.locator('#dialogMsg')).toContainText('with its 3 cards');
+    await page.click('#dialogCancelBtn');
+    expect(await order()).toEqual(['id-ga', 'id-gb', 'id-b1', 'id-b2']);
+
+    await expect(page.locator('#dialogBackdrop')).toBeHidden();
+    // HTML5 drag & drop right after a re-render can be dropped by Chromium now and then — retry
+    await expect(async () => {
+      await dragBelow();
+      await expect(page.locator('#dialogBackdrop')).toBeVisible({ timeout: 1500 });
+    }).toPass({ timeout: 15_000 });
+    saved = waitForBoardSave(page);
+    await page.click('#dialogOkBtn');
+    await saved;
+    expect(await order()).toEqual(['id-gb', 'id-b1', 'id-b2', 'id-ga']);
+    await groupA.click();   // expand
+    expect(await order()).toEqual(['id-gb', 'id-b1', 'id-b2', 'id-ga', 'id-a1', 'id-a2', 'id-a3']);
+  });
+
+  // E-B-18 -----------------------------------------------------------------
+  test('E-B-18: Duplicate appends " (copy)"; new and old copies carry the duplicate label', async ({ page }) => {
+    const C = (id, text) => ({ id, text, created: '2024-01-01' });
+    await apiPut(`/api/${BOARD}/board`, {
+      columns: [{ id: 'col-d', title: 'Dups', cards: [C('id-orig', 'Original task'), C('id-old', '(copy) Legacy task'), C('id-leg', 'Legacy task')] }],
+    });
+    await page.reload();
+    await page.locator('.card[data-card-id="id-orig"]').click({ button: 'right' });
+    await page.click('#ctxDuplicate');
+    const texts = await page.locator('.column .card .card-text').allTextContents();
+    expect(texts).toEqual(['Original task', 'Original task (copy)', '(copy) Legacy task', 'Legacy task']);
+
+    const copy = page.locator('.column .card').filter({ hasText: 'Original task (copy)' });
+    await expect(copy.locator('.card-duplicate-badge')).toHaveText('duplicate');
+    await expect(copy.locator('.card-duplicate-badge')).toHaveAttribute('title', /Also in: "Dups"/);
+    await expect(page.locator('.card[data-card-id="id-old"] .card-duplicate-badge')).toHaveAttribute('title', /Also in: "Dups"/);
+    await expect(page.locator('.card[data-card-id="id-orig"] .card-duplicate-badge')).toHaveCount(0);
+    await expect(page.locator('.card[data-card-id="id-leg"] .card-duplicate-badge')).toHaveCount(0);
+  });
+
+  // E-B-19 -----------------------------------------------------------------
+  test('E-B-19: dropping a card onto a separator puts it first into the group, with an indicator while hovering', async ({ page }) => {
+    const C = (id, text, extra = {}) => ({ id, text, created: '2024-01-01', ...extra });
+    await apiPut(`/api/${BOARD}/board`, {
+      columns: [{ id: 'col-g', title: 'Groups', cards: [
+        C('id-ga', '# Group A', { collapsed: true }), C('id-a1', 'A one'), C('id-a2', 'A two'),
+        C('id-gb', '# Group B'), C('id-b1', 'B one'), C('id-b2', 'B two'),
+      ] }],
+    });
+    await page.reload();
+    const order = () => page.locator('.column .card').evaluateAll(els => els.map(el => el.dataset.cardId));
+    await expect(page.locator('.column .card')).toHaveCount(4);
+
+    // Hover over the collapsed separator: outlined + line directly below it
+    const src = page.locator('.card[data-card-id="id-b2"]');
+    const headA = page.locator('.card[data-card-id="id-ga"]');
+    const s = await src.boundingBox(), h = await headA.boundingBox();
+    await page.mouse.move(s.x + s.width / 2, s.y + s.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(h.x + h.width / 2, h.y + h.height / 2, { steps: 8 });
+    await page.mouse.move(h.x + h.width / 2, h.y + h.height * 0.25, { steps: 2 });
+    await expect(headA).toHaveClass(/card--drop-into/);
+    await expect(page.locator('.drop-indicator.active')).toHaveCount(1);
+    const lineIdx = await page.locator('.column .cards > *').evaluateAll(els =>
+      els.findIndex(el => el.classList.contains('drop-indicator') && el.classList.contains('active')));
+    const headIdx = await page.locator('.column .cards > *').evaluateAll(els =>
+      els.findIndex(el => el.dataset.cardId === 'id-ga'));
+    expect(lineIdx).toBe(headIdx + 1);
+    let saved = waitForBoardSave(page);
+    await page.mouse.up();
+    await saved;
+    await expect(page.locator('.card--drop-into')).toHaveCount(0);
+    expect(await order()).toEqual(['id-ga', 'id-gb', 'id-b1']);
+    await headA.click();   // expand: the card is the group's first
+    expect(await order()).toEqual(['id-ga', 'id-b2', 'id-a1', 'id-a2', 'id-gb', 'id-b1']);
+
+    // Expanded separator: same — first card of Group B
+    saved = waitForBoardSave(page);
+    await page.locator('.card[data-card-id="id-a2"]').dragTo(page.locator('.card[data-card-id="id-gb"]'));
+    await saved;
+    expect(await order()).toEqual(['id-ga', 'id-b2', 'id-a1', 'id-gb', 'id-a2', 'id-b1']);
+  });
+
+  // E-B-20 -----------------------------------------------------------------
+  test('E-B-20: separators beyond the loaded cards are shown collapsed; a click loads their group', async ({ page }) => {
+    const cards = [];
+    const add = (id, text) => cards.push({ id, text, created: '2024-01-01' });
+    for (let i = 0; i < 10; i++) add(`id-l${i}`, `Loose ${i}`);
+    add('id-g1', '# G1'); for (let i = 0; i < 15; i++) add(`id-a${i}`, `A ${i}`);
+    add('id-g2', '# G2'); for (let i = 0; i < 10; i++) add(`id-b${i}`, `B ${i}`);
+    add('id-g3', '# G3'); for (let i = 0; i < 5; i++) add(`id-c${i}`, `C ${i}`);
+    await apiPut(`/api/${BOARD}/board`, { columns: [{ id: 'col-p', title: 'Paged', cards }] });
+    await page.reload();
+
+    // 30 loaded (up to B 2), plus the G3 separator beyond them — collapsed in the view only
+    const g3 = page.locator('.card[data-card-id="id-g3"]');
+    await expect(page.locator('.column .card')).toHaveCount(31);
+    await expect(g3).toHaveClass(/card--collapsed/);
+    await expect(g3.locator('.card-group-count')).toHaveText('(5)');
+    await expect(page.locator('.card[data-card-id="id-g2"]')).not.toHaveClass(/card--collapsed/);
+    // "load more" right after the last loaded card, above G3
+    const seq = () => page.locator('.column .cards > .card, .column .cards > .load-more-btn').evaluateAll(els =>
+      els.map(el => el.dataset.cardId || 'more'));
+    expect((await seq()).slice(-3)).toEqual(['id-b2', 'more', 'id-g3']);
+    await expect(page.locator('.load-more-btn')).toContainText('12 remaining');
+
+    // Context menu offers Expand; a click loads the group without saving anything
+    await g3.click({ button: 'right' });
+    await expect(page.locator('#ctxToggleGroupLabel')).toHaveText(/Expand group/);
+    await page.keyboard.press('Escape');
+    await page.mouse.click(5, 5);
+    let patched = false;
+    page.on('request', r => { if (r.method() === 'PATCH' && r.url().includes('/board')) patched = true; });
+    await g3.click();
+    await expect(g3).not.toHaveClass(/card--collapsed/);
+    await expect(page.locator('.column .card')).toHaveCount(36);
+    await expect(page.locator('.load-more-btn')).toContainText('7 remaining');
+    await page.waitForTimeout(900);
+    expect(patched).toBe(false);
+
+    // Load more brings the rest of G2
+    await page.click('.load-more-btn');
+    await expect(page.locator('.column .card')).toHaveCount(43);
+    await expect(page.locator('.load-more-btn')).toHaveCount(0);
+  });
+
+  // E-B-21 -----------------------------------------------------------------
+  test('E-B-21: a collapsed group with overdue cards shows the count in its header', async ({ page }) => {
+    const C = (id, text, extra = {}) => ({ id, text, created: '2024-01-01', ...extra });
+    await apiPut(`/api/${BOARD}/board`, {
+      columns: [{ id: 'col-o', title: 'Overdue', cards: [
+        C('id-ga', '# Group A', { collapsed: true }),
+        C('id-a1', 'Late one', { endDate: '2020-01-01' }), C('id-a2', 'Late two', { endDate: '2021-06-01' }),
+        C('id-a3', 'Late but done', { endDate: '2020-01-01', done: true }), C('id-a4', 'Future', { endDate: '2099-01-01' }),
+        C('id-gb', '# Group B', { collapsed: true }), C('id-b1', 'Future B', { endDate: '2099-01-01' }),
+      ] }],
+    });
+    await page.reload();
+    const headA = page.locator('.card[data-card-id="id-ga"]');
+    await expect(headA).toHaveClass(/card--group-overdue/);
+    await expect(headA.locator('.card-group-overdue')).toHaveText('2');
+    await expect(headA.locator('.card-group-overdue')).toHaveAttribute('title', '2 overdue cards');
+    await expect(page.locator('.card[data-card-id="id-gb"] .card-group-overdue')).toHaveCount(0);
+
+    // Expanded: the cards show it themselves, the header doesn't
+    await headA.click();
+    await expect(headA.locator('.card-group-overdue')).toHaveCount(0);
+    await expect(headA).not.toHaveClass(/card--group-overdue/);
+    await expect(page.locator('.card--overdue')).toHaveCount(2);
+  });
+
+  // E-B-22 -----------------------------------------------------------------
+  test('E-B-22: a collapsed group with unread cards shows their count — unless it has overdue ones', async ({ page }) => {
+    const C = (id, text, extra = {}) => ({ id, text, created: '2024-01-01', ...extra });
+    await apiPut(`/api/${BOARD}/board`, {
+      columns: [{ id: 'col-u', title: 'Unread', cards: [
+        C('id-ga', '# Only unread', { collapsed: true }), C('id-a1', 'New one', { unread: true }), C('id-a2', 'New two', { unread: true }), C('id-a3', 'Read', { unread: false }),
+        C('id-gb', '# Both', { collapsed: true }), C('id-b1', 'New', { unread: true }), C('id-b2', 'Late', { endDate: '2020-01-01' }),
+        C('id-gc', '# Neither', { collapsed: true }), C('id-c1', 'Plain'),
+      ] }],
+    });
+    await page.reload();
+    const head = id => page.locator(`.card[data-card-id="${id}"]`);
+    await expect(head('id-ga')).toHaveClass(/card--group-unread/);
+    await expect(head('id-ga').locator('.card-group-unread')).toHaveText('2');
+    await expect(head('id-ga').locator('.card-group-unread')).toHaveAttribute('title', '2 unread cards');
+    await expect(head('id-ga').locator('.card-group-overdue')).toHaveCount(0);
+
+    // Overdue and unread: only the overdue indicator
+    await expect(head('id-gb').locator('.card-group-pill')).toHaveCount(1);
+    await expect(head('id-gb').locator('.card-group-overdue')).toHaveText('1');
+    await expect(head('id-gb')).not.toHaveClass(/card--group-unread/);
+
+    await expect(head('id-gc').locator('.card-group-pill')).toHaveCount(0);
+
+    // Expanded: no indicator
+    await head('id-ga').click();
+    await expect(head('id-ga').locator('.card-group-pill')).toHaveCount(0);
   });
 
   // UR-E-1 … UR-E-4: unread state -------------------------------------------

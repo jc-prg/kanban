@@ -228,6 +228,39 @@ describe('PATCH /:board/board', () => {
     expect(saved.settings?.description).toBe('Test board')
   })
 
+  it('D-16: settings.cardsPerPage accepts 30 / 50 / 100 / 200 / 500 only', async () => {
+    const ok = await request(app)
+      .patch(`/api/${BOARD}/board`)
+      .set(AUTH)
+      .send({ settings: { cardsPerPage: 100 } })
+    expect(ok.status).toBe(200)
+    expect(mockDbCtx.db.insert.mock.calls[0][0].settings?.cardsPerPage).toBe(100)
+
+    for (const bad of [40, 0, '50', 1000]) {
+      const res = await request(app)
+        .patch(`/api/${BOARD}/board`)
+        .set(AUTH)
+        .send({ settings: { cardsPerPage: bad } })
+      expect(res.status).toBe(400)
+    }
+  })
+
+  it('D-17: separator card collapsed flag accepted and persisted; non-boolean → 400', async () => {
+    const ok = await request(app)
+      .patch(`/api/${BOARD}/board`)
+      .set(AUTH)
+      .send({ updatedColumns: [{ id: 'col-a', title: 'Alpha', cards: [{ id: 'card-s', text: '# Group', collapsed: true }] }] })
+    expect(ok.status).toBe(200)
+    const saved = mockDbCtx.db.insert.mock.calls[0][0]
+    expect(saved.columns.find(c => c.id === 'col-a').cards[0].collapsed).toBe(true)
+
+    const bad = await request(app)
+      .patch(`/api/${BOARD}/board`)
+      .set(AUTH)
+      .send({ updatedColumns: [{ id: 'col-a', title: 'Alpha', cards: [{ id: 'card-s', text: '# Group', collapsed: 'yes' }] }] })
+    expect(bad.status).toBe(400)
+  })
+
   it('UR-1: card unread flag accepted and persisted', async () => {
     const res = await request(app)
       .patch(`/api/${BOARD}/board`)

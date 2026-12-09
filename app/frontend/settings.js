@@ -610,6 +610,7 @@ document.getElementById('twoFactorForm').addEventListener('submit', async () => 
       document.getElementById('boardArchivedToggle').checked    = state.settings?.archived           ?? false;
       document.getElementById('autoSaveDialogsToggle').checked    = state.settings?.autoSaveDialogs     ?? false;
       document.getElementById('autoSaveIntervalInput').value      = state.settings?.autoSaveIntervalMin  ?? 5;
+      document.getElementById('cardsPerPageSelect').value         = String(cardsPerPage());
       document.getElementById('hideDoneInOverviewToggle').checked = state.settings?.hideDoneInOverview   ?? true;
       renderTrackedCols();
     }
@@ -1582,6 +1583,16 @@ document.getElementById('twoFactorForm').addEventListener('submit', async () => 
       const val = Math.max(1, Math.min(60, parseInt(e.target.value) || 5));
       e.target.value = val;
       (state.settings ??= {}).autoSaveIntervalMin = val === 5 ? undefined : val;
+      schedulesSave();
+      flashSaved();
+    });
+
+    document.getElementById('cardsPerPageSelect').addEventListener('change', e => {
+      const val = parseInt(e.target.value, 10);
+      (state.settings ??= {}).cardsPerPage = CARDS_PER_PAGE_STEPS.includes(val) && val !== CARDS_PER_PAGE ? val : undefined;
+      for (const id of Object.keys(colVisible)) delete colVisible[id];
+      for (const id of Object.keys(colLoadedGroups)) delete colLoadedGroups[id];
+      render();
       schedulesSave();
       flashSaved();
     });

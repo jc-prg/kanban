@@ -322,3 +322,153 @@ describe('markRead()', () => {
     expect(merged.columns[0].cards[0].unread).toBe(false)
   })
 })
+
+// ---------------------------------------------------------------------------
+// Separator groups (cards starting with "#")
+// ---------------------------------------------------------------------------
+describe('separator groups', () => {
+  const C = (id, text, extra = {}) => ({ id, text, ...extra })
+  const cards = () => [
+    C('a0', 'loose'),                          // before the first separator: never in a group
+    C('s1', '# One', { collapsed: true }), C('a1', 'x'), C('a2', 'y'),
+    C('s2', '#Two'),                           // expanded
+    C('b1', 'z'),
+    C('s3', '# Three', { collapsed: true }),  // empty collapsed group
+    C('s4', '# Four', { collapsed: true }), C('d1', 'w'),
+  ]
+
+  it('S-11: separatorGroupEnd stops at the next separator or the column end', () => {
+    const cs = cards()
+    expect(ctx.separatorGroupEnd(cs, 1)).toBe(4)
+    expect(ctx.separatorGroupEnd(cs, 4)).toBe(6)
+    expect(ctx.separatorGroupEnd(cs, 6)).toBe(7)
+    expect(ctx.separatorGroupEnd(cs, 7)).toBe(9)
+  })
+
+  it('S-12: cardGroupInfo hides only cards of collapsed groups and counts every group', () => {
+    const { hidden, counts } = ctx.cardGroupInfo(cards())
+    expect([...hidden].sort()).toEqual(['a1', 'a2', 'd1'])
+    expect(Object.fromEntries(counts)).toEqual({ s1: 2, s2: 1, s3: 0, s4: 1 })
+    expect(ctx.cardGroupInfo([C('a', 'x'), C('b', 'y')]).hidden.size).toBe(0)
+  })
+
+  it('S-13: dropIndexForCards maps the shown cards to array positions', () => {
+    const cs = cards()
+    const shown = ['a0', 's1', 's2', 'b1', 's3', 's4']   // a1, a2, d1 hidden
+    expect(ctx.dropIndexForCards(cs, shown, 0)).toBe(0)
+    expect(ctx.dropIndexForCards(cs, shown, 2)).toBe(4)   // before s2 = after the hidden a1, a2
+    expect(ctx.dropIndexForCards(cs, shown, 6)).toBe(9)   // past s4 → after its hidden d1
+    expect(ctx.dropIndexForCards(cs, ['a0', 's2'], 2)).toBe(5)        // past an expanded separator
+    expect(ctx.dropIndexForCards(cs, ['gone', 's2'], 0)).toBe(4)      // dragged id skipped
+    expect(ctx.dropIndexForCards([], [], 0)).toBe(0)
+  })
+
+  it('S-14: moveCardGroup moves the group before a card or to the end, recording moves across columns', () => {
+    ctx.__setState({ columns: [
+      { id: 'c1', title: 'A', cards: [C('s1', '# G', { collapsed: true }), C('a1', 'x'), C('s2', '# H'), C('b1', 'y')] },
+      { id: 'c2', title: 'B', actions: ['markDone'], cards: [C('z', 'z')] },
+    ] })
+    expect(ctx.moveCardGroup('c1', ['s1', 'a1'], 'c1', null)).toBe(true)
+    expect(ctx.__state().columns[0].cards.map(c => c.id)).toEqual(['s2', 'b1', 's1', 'a1'])
+    expect(ctx.moveCardGroup('c1', ['s1', 'a1'], 'c2', 'z')).toBe(true)
+    const [c1, c2] = ctx.__state().columns
+    expect(c1.cards.map(c => c.id)).toEqual(['s2', 'b1'])
+    expect(c2.cards.map(c => c.id)).toEqual(['s1', 'a1', 'z'])
+    expect(c2.cards[1].done).toBe(true)
+    expect(c2.cards[1].moves.at(-1)).toMatchObject({ from: 'A', to: 'B' })
+    expect(ctx.moveCardGroup('c2', ['s1', 'a1'], 'c2', 'a1')).toBe(false)   // into itself
+  })
+})
+
+// ---------------------------------------------------------------------------
+// Card copies — " (copy)" suffix, old "(copy) " prefix still recognised
+// ---------------------------------------------------------------------------
+describe('card copies', () => {
+  it('S-15: copyCardText appends " (copy)"; separators stay separators', () => {
+    expect(ctx.copyCardText('Task')).toBe('Task (copy)')
+    expect(ctx.copyCardText('# Group')).toBe('# Group (copy)')
+    expect(ctx.isSeparatorCard({ text: ctx.copyCardText('# Group') })).toBe(true)
+  })
+
+  it('S-16: copyOriginalText / isDuplicateCard recognise new and old copies', () => {
+    expect(ctx.copyOriginalText('Task (copy)')).toBe('Task')
+    expect(ctx.copyOriginalText('Task (copy) (copy)')).toBe('Task (copy)')
+    expect(ctx.copyOriginalText('(copy) Task')).toBe('Task')
+    expect(ctx.copyOriginalText('Task')).toBeNull()
+    expect(ctx.copyOriginalText(' (copy)')).toBeNull()
+    expect(ctx.isDuplicateCard({ text: 'Task (copy)' })).toBe(true)
+    expect(ctx.isDuplicateCard({ text: '(copy) Task' })).toBe(true)
+    expect(ctx.isDuplicateCard({ text: 'Task', duplicate: true })).toBe(true)
+    expect(ctx.isDuplicateCard({ text: 'Task copy' })).toBe(false)
+  })
+})
+
+// ---------------------------------------------------------------------------
+// Paging with separator groups
+// ---------------------------------------------------------------------------
+describe('pageCardsWithGroups()', () => {
+  const C = (id, text = id) => ({ id, text })
+  // l0 l1 | #A a0 a1 | #B b0 | #C c0 c1
+  const cards = [C('l0'), C('l1'), C('A', '# A'), C('a0'), C('a1'), C('B', '# B'), C('b0'), C('C', '# C'), C('c0'), C('c1')]
+  const ids = r => r.visible.map(c => c.id)
+
+  it('S-17: all cards fit → plain slice, nothing paged out', () => {
+    const r = ctx.pageCardsWithGroups(cards, 30, true)
+    expect(ids(r)).toHaveLength(10)
+    expect(r.pagedOut.size).toBe(0)
+    expect(r.remaining).toBe(0)
+    expect(r.firstBeyondId).toBeNull()
+  })
+
+  it('S-18: separators beyond the limit are listed and paged out; their cards are not', () => {
+    const r = ctx.pageCardsWithGroups(cards, 4, true)
+    expect(ids(r)).toEqual(['l0', 'l1', 'A', 'a0', 'B', 'C'])
+    expect([...r.pagedOut]).toEqual(['B', 'C'])
+    expect(r.remaining).toBe(4)          // a1, b0, c0, c1
+    expect(r.firstBeyondId).toBe('B')
+  })
+
+  it('S-19: a loaded group beyond the limit shows its cards', () => {
+    const r = ctx.pageCardsWithGroups(cards, 4, true, new Set(['C']))
+    expect(ids(r)).toEqual(['l0', 'l1', 'A', 'a0', 'B', 'C', 'c0', 'c1'])
+    expect([...r.pagedOut]).toEqual(['B'])
+    expect(r.remaining).toBe(2)
+  })
+
+  it('S-20: without grouping (Scheduled column) a plain slice', () => {
+    const r = ctx.pageCardsWithGroups(cards, 4, false)
+    expect(ids(r)).toEqual(['l0', 'l1', 'A', 'a0'])
+    expect(r.remaining).toBe(6)
+  })
+})
+
+describe('cardGroupInfo() overdue', () => {
+  it('S-21: counts overdue cards (not done, end date before today) per group', () => {
+    const cards = [
+      { id: 'x', text: 'loose', endDate: '2020-01-01' },                 // outside any group
+      { id: 'A', text: '# A', collapsed: true },
+      { id: 'a1', text: 'a1', endDate: '2026-12-08' },                    // overdue
+      { id: 'a2', text: 'a2', endDate: '2026-12-01', done: true },        // done
+      { id: 'a3', text: 'a3', endDate: '2026-12-09' },                    // due today
+      { id: 'a4', text: 'a4', endDate: '2025-05-05' },                    // overdue
+      { id: 'B', text: '# B' },
+      { id: 'b1', text: 'b1', endDate: '2027-01-01' },
+    ]
+    const { overdue } = ctx.cardGroupInfo(cards, '2026-12-09')
+    expect(Object.fromEntries(overdue)).toEqual({ A: 2 })
+    expect(ctx.isCardOverdue({ endDate: '2026-12-08' }, '2026-12-09')).toBe(true)
+    expect(ctx.isCardOverdue({ endDate: '2026-12-08', done: true }, '2026-12-09')).toBe(false)
+    expect(ctx.isCardOverdue({}, '2026-12-09')).toBe(false)
+  })
+})
+
+describe('cardGroupInfo() unread', () => {
+  it('S-22: counts unread cards (unread === true) per group', () => {
+    const cards = [
+      { id: 'x', text: 'loose', unread: true },
+      { id: 'A', text: '# A' }, { id: 'a1', text: 'a1', unread: true }, { id: 'a2', text: 'a2', unread: false }, { id: 'a3', text: 'a3', unread: true },
+      { id: 'B', text: '# B' }, { id: 'b1', text: 'b1' },
+    ]
+    expect(Object.fromEntries(ctx.cardGroupInfo(cards, '2026-12-09').unread)).toEqual({ A: 2 })
+  })
+})

@@ -49,6 +49,39 @@
 .card--label::before { display: none; }
 .card--label:hover { border-color: transparent; }
 .card--label .card-body { text-align: center; }
+/* Separator as group header (render.js): click toggles; chevron at the left edge, "(N)" while collapsed */
+.card--group { position: relative; cursor: pointer; user-select: none; }
+.card-group-chev {
+  position: absolute; left: 7px; top: 50%;
+  display: inline-flex; transform: translateY(-50%);
+  transition: transform 0.15s ease;
+}
+.card--collapsed .card-group-chev { transform: translateY(-50%) rotate(-90deg); }
+.card-group-count { font-weight: 500; opacity: 0.9; }
+/* Collapsed group hiding overdue cards (render.js groupOverdue): red frame + pill at the right edge;
+   else unread cards (groupUnread): the same in the unread colour */
+.card--label.card--group-overdue,
+.card--label.card--group-overdue:hover { border-color: var(--danger); opacity: 0.85; }
+.card--label.card--group-unread,
+.card--label.card--group-unread:hover { border-color: var(--unread); opacity: 0.85; }
+.card-group-pill {
+  position: absolute; right: 6px; top: 50%; transform: translateY(-50%);
+  display: inline-flex; align-items: center; gap: 3px;
+  padding: 1px 6px; border-radius: 999px;
+  background: var(--danger); color: #fff;
+  font: 600 0.68rem/1.4 'DM Mono', monospace; text-shadow: none;
+}
+.card-group-unread { background: var(--unread); box-shadow: 0 0 6px var(--unread-glow); }
+.card--group-overdue .card-body,
+.card--group-unread .card-body { padding: 0 34px; }   /* both sides: the label stays centred */
+
+/* Drag over a separator: the card goes into its group (drag.js _dropIntoHead) */
+.card--group.card--drop-into {
+  opacity: 1;
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+  box-shadow: 0 0 10px var(--accent);
+}
 .card-label-text {
   font-size: 0.85rem;
   font-weight: 600;

@@ -160,7 +160,7 @@ function render() {
     colEl.addEventListener('dragleave', e => {
       if (!colEl.contains(e.relatedTarget)) {
         colEl.classList.remove('drag-over', 'col-drop-left', 'col-drop-right');
-        colEl.querySelectorAll('.drop-indicator.active').forEach(el => el.classList.remove('active'));
+        _clearDropMarks(colEl);
       }
     });
     colEl.addEventListener('drop', e => {
@@ -177,7 +177,7 @@ function render() {
         <input class="column-title panel-hdr-title" value="${escHtml(isScheduledCol ? col.title.replace(/^⏰\s*/, '') : col.title)}" spellcheck="false"${isScheduledCol ? ' readonly' : ''} />
         ${isScheduledCol ? '' : `<button class="col-btn" title="Column options" style="margin-left:auto">${_svgMoreOptions()}</button>`}
         ${(colColorFilter[col.id] || colDupFilter.has(col.id) || colPriorityFilter[col.id]) ? `<span class="col-filter-icon" title="Filter active — click to clear">${SVGICONS.filter(15, 15)}</span>` : ''}
-        <span class="column-count">${(() => { const filterColor = colColorFilter[col.id]; const filterDup = colDupFilter.has(col.id); const filterPriority = colPriorityFilter[col.id]; const total = col.cards.filter(c => !c.text.startsWith('#')).length; if (!filterColor && !filterDup && !filterPriority) return total; const filtered = col.cards.filter(c => !c.text.startsWith('#') && (!filterColor || c.color === filterColor) && (!filterDup || c.duplicate || c.text.startsWith('(copy) ')) && (!filterPriority || c.priority === filterPriority)).length; return `${filtered}/${total}`; })()}</span>
+        <span class="column-count">${(() => { const filterColor = colColorFilter[col.id]; const filterDup = colDupFilter.has(col.id); const filterPriority = colPriorityFilter[col.id]; const total = col.cards.filter(c => !c.text.startsWith('#')).length; if (!filterColor && !filterDup && !filterPriority) return total; const filtered = col.cards.filter(c => !c.text.startsWith('#') && (!filterColor || c.color === filterColor) && (!filterDup || isDuplicateCard(c)) && (!filterPriority || c.priority === filterPriority)).length; return `${filtered}/${total}`; })()}</span>
       </div>
       <div class="cards"></div>
       <button class="add-card-btn">+ add card</button>
@@ -254,7 +254,7 @@ function render() {
     const filterPriority = colPriorityFilter[col.id];
     const filteredCards = col.cards
       .filter(c => !filterColor    || c.color === filterColor)
-      .filter(c => !filterDup      || c.duplicate || c.text.startsWith('(copy) '))
+      .filter(c => !filterDup      || isDuplicateCard(c))
       .filter(c => !filterPriority || c.priority === filterPriority);
     let orderedCards = filteredCards;
     let firstRecurId = null;
@@ -263,10 +263,18 @@ function render() {
       orderedCards = [...oneTime, ...recurring];
       if (recurring.length) firstRecurId = recurring[0].id;
     }
+    // Separator groups (not in the date-sorted Scheduled column): cards of collapsed groups are
+    // left out before paging, so they don't use up the page.
+    const groups = isScheduledCol ? null : cardGroupInfo(orderedCards);
+    const shownCards = groups?.hidden.size ? orderedCards.filter(c => !groups.hidden.has(c.id)) : orderedCards;
     const isInbox  = col.title.toLowerCase().startsWith('inbox');
-    const limit    = isInbox ? orderedCards.length : (colVisible[col.id] || CARDS_PER_PAGE);
-    const visible  = orderedCards.slice(0, limit);
-    const remaining = filteredCards.length - limit;
+    const limit    = isInbox ? shownCards.length : (colVisible[col.id] || cardsPerPage());
+    // Beyond the loaded cards every separator is still shown — collapsed in the view (`pagedOut`,
+    // nothing saved) unless its group was loaded by a click (colLoadedGroups); "load more" sits
+    // right after the last loaded card.
+    const { visible, pagedOut, remaining, firstBeyondId } = pageCardsWithGroups(shownCards, limit, !!groups, colLoadedGroups[col.id]);
+    colPagedOut[col.id] = pagedOut;
+    let loadMoreAnchor = null;
 
     if (filterColor || filterDup || filterPriority) {
       colEl.querySelector('.col-filter-icon').addEventListener('click', e => {
@@ -281,14 +289,20 @@ function render() {
     visible.forEach(card => {
       const isLabel = card.text.startsWith('#');
       const displayText = isLabel ? card.text.slice(1).trimStart() : card.text;
+      const isGroupHead = isLabel && !!groups;
+      const isGroupCollapsed = isGroupHead && (!!card.collapsed || pagedOut.has(card.id));
+      // Collapsed group hiding overdue cards: red frame + pill with the count; else unread ones:
+      // the same in the unread colour (overdue wins — one indicator only)
+      const groupOverdue = isGroupCollapsed ? groups.overdue.get(card.id) || 0 : 0;
+      const groupUnread  = isGroupCollapsed && !groupOverdue ? groups.unread.get(card.id) || 0 : 0;
 
       const cardEl = document.createElement('div');
       const today0 = new Date().toISOString().slice(0, 10);
       const warnD0 = new Date(); warnD0.setDate(warnD0.getDate() + 2);
       const warnDate0 = warnD0.toISOString().slice(0, 10);
-      const isOverdue = !card.done && card.endDate && card.endDate < today0;
+      const isOverdue = isCardOverdue(card, today0);
       const isWarning = !card.done && !isOverdue && card.endDate && card.endDate >= today0 && card.endDate <= warnDate0;
-      cardEl.className = 'card' + (card.done ? ' card--done' : '') + (isLabel ? ' card--label' : '') + (isOverdue ? ' card--overdue' : '') + (card.unread === true ? ' card--unread' : '') + (selectedCards.has(card.id) ? ' card--selected' : '');
+      cardEl.className = 'card' + (card.done ? ' card--done' : '') + (isLabel ? ' card--label' : '') + (isGroupHead ? ' card--group' : '') + (isGroupCollapsed ? ' card--collapsed' : '') + (groupOverdue ? ' card--group-overdue' : '') + (groupUnread ? ' card--group-unread' : '') + (isOverdue ? ' card--overdue' : '') + (card.unread === true ? ' card--unread' : '') + (selectedCards.has(card.id) ? ' card--selected' : '');
       cardEl.dataset.cardId = card.id;
       cardEl.draggable = true;
       cardEl.style.setProperty('--card-color', card.color || color);
@@ -336,11 +350,11 @@ function render() {
         if (isScheduledCol && (card.scheduledFor || card.recurrence) && typeof getScheduledBadgeHtml === 'function') {
           metaParts.push(getScheduledBadgeHtml(card));
         }
-        if (card.duplicate || card.text.startsWith('(copy) ')) {
-          const origText = card.duplicate ? card.text : card.text.slice('(copy) '.length);
+        if (isDuplicateCard(card)) {
+          const origText = card.duplicate ? card.text : copyOriginalText(card.text);
           let origCol = null, origCard = null;
           for (const c of state.columns) {
-            const found = c.cards.find(c2 => c2.id !== card.id && c2.text === origText && !c2.text.startsWith('(copy) ') && !c2.duplicate);
+            const found = c.cards.find(c2 => c2.id !== card.id && c2.text === origText && !isDuplicateCard(c2));
             if (found) { origCol = c; origCard = found; break; }
           }
           const datePart = origCard?.created ? ` (${origCard.created.slice(8,10)}.${origCard.created.slice(5,7)}.${origCard.created.slice(2,4)})` : '';
@@ -353,9 +367,22 @@ function render() {
       const safeLinkHref = card.link ? safeLink(card.link) : '';
       const linkBadgeHtml = safeLinkHref ? getLinkBadgeHtml(card.link, safeLinkHref) : '';
 
+      const groupCount = isGroupHead ? groups.counts.get(card.id) || 0 : 0;
+      const groupToggleHtml = isGroupHead
+        ? `<span class="card-group-chev" aria-hidden="true">${SVGICONS.chevronDown(10, 10)}</span>` : '';
+      const groupCountHtml = (isGroupCollapsed
+        ? ` <span class="card-group-count" title="${groupCount} card${groupCount === 1 ? '' : 's'} in this group">(${groupCount})</span>` : '')
+        + (groupOverdue
+        ? `<span class="card-group-pill card-group-overdue" title="${groupOverdue} overdue card${groupOverdue === 1 ? '' : 's'}" aria-label="${groupOverdue} overdue">${SVGICONS.date(10, 10)}${groupOverdue}</span>` : '')
+        + (groupUnread
+        ? `<span class="card-group-pill card-group-unread" title="${groupUnread} unread card${groupUnread === 1 ? '' : 's'}" aria-label="${groupUnread} unread">${SVGICONS.email(10, 10)}${groupUnread}</span>` : '');
+      if (isGroupHead) {
+        cardEl.title = `${isGroupCollapsed ? 'Expand' : 'Collapse'} group (${groupCount} card${groupCount === 1 ? '' : 's'})`;
+        cardEl.setAttribute('aria-expanded', String(!isGroupCollapsed));
+      }
       cardEl.innerHTML = isLabel ? `
         <div class="card-body">
-          <div class="card-label-text">${escHtml(displayText)}</div>
+          <div class="card-label-text">${groupToggleHtml}${escHtml(displayText)}${groupCountHtml}</div>
           ${metaHtml}
         </div>
       ` : `
@@ -400,6 +427,7 @@ function render() {
           clearSelection();
           return;
         }
+        if (isGroupHead) { toggleCardGroup(col.id, card.id); return; }
         if (isScheduledCol && typeof openScheduleDialog === 'function') openScheduleDialog(col.id, card.id);
         else openEditModal(col.id, card);
       });
@@ -468,7 +496,8 @@ function render() {
             cardId: card.id,
             timer: setTimeout(() => {
               cardTapState = null;
-              if (isScheduledCol && typeof openScheduleDialog === 'function') openScheduleDialog(col.id, card.id);
+              if (isGroupHead) toggleCardGroup(col.id, card.id);
+              else if (isScheduledCol && typeof openScheduleDialog === 'function') openScheduleDialog(col.id, card.id);
               else openEditModal(col.id, card);
             }, 280),
           };
@@ -488,6 +517,8 @@ function render() {
         ind.className = 'drop-indicator';
         cardsEl.appendChild(ind);
       }
+      // "load more" goes before the drop line of the first card beyond the loaded ones
+      if (card.id === firstBeyondId) loadMoreAnchor = cardsEl.lastChild?.classList?.contains('drop-indicator') ? cardsEl.lastChild : cardEl;
       cardsEl.appendChild(cardEl);
     });
 
@@ -504,12 +535,13 @@ function render() {
     if (remaining > 0) {
       const loadMoreBtn = document.createElement('button');
       loadMoreBtn.className = 'load-more-btn';
-      loadMoreBtn.textContent = `+ load ${Math.min(CARDS_PER_PAGE, remaining)} more  (${remaining} remaining)`;
+      loadMoreBtn.textContent = `+ load ${Math.min(cardsPerPage(), remaining)} more  (${remaining} remaining)`;
       loadMoreBtn.addEventListener('click', () => {
-        colVisible[col.id] = limit + CARDS_PER_PAGE;
+        colVisible[col.id] = limit + cardsPerPage();
         render();
       });
-      cardsEl.appendChild(loadMoreBtn);
+      if (loadMoreAnchor) cardsEl.insertBefore(loadMoreBtn, loadMoreAnchor);
+      else cardsEl.appendChild(loadMoreBtn);
     }
 
     if (colCollapsed.has(col.id)) colEl.classList.add('column--collapsed');

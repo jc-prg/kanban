@@ -134,7 +134,7 @@ function onDragStart(e, colId, cardId) {
 function onDragEnd() {
   document.querySelectorAll('.dragging').forEach(el => el.classList.remove('dragging'));
   document.querySelectorAll('.drag-over').forEach(el => el.classList.remove('drag-over'));
-  document.querySelectorAll('.drop-indicator.active').forEach(el => el.classList.remove('active'));
+  _clearDropMarks();
   dragState = null;
 }
 
@@ -152,17 +152,91 @@ function onDragOver(e, colId) {
   if (cardsEl) showDropIndicator(cardsEl, e.clientY);
 }
 
-function getDropIndex(cardsEl, clientY) {
-  const cards = [...cardsEl.querySelectorAll('.card:not(.dragging)')];
-  for (let i = 0; i < cards.length; i++) {
-    const rect = cards[i].getBoundingClientRect();
-    if (clientY < rect.top + rect.height / 2) return i;
+// Insert position in `cards` (the target column's cards, dragged ones already removed) for a
+// drop at clientY. The shown card elements are mapped to array positions by id — cards of
+// collapsed separator groups aren't rendered (dropIndexForCards in state.js).
+function getDropIndex(cardsEl, clientY, cards, { into = true } = {}) {
+  const head = into && cards ? _dropIntoHead(cardsEl, clientY) : null;
+  if (head) {
+    const i = cards.findIndex(c => c.id === head.dataset.cardId);
+    if (i >= 0) return i + 1;   // first card of the group
   }
-  return cards.length;
+  const els = [...cardsEl.querySelectorAll('.card:not(.dragging)')];
+  let domIdx = els.length;
+  for (let i = 0; i < els.length; i++) {
+    const rect = els[i].getBoundingClientRect();
+    if (clientY < rect.top + rect.height / 2) { domIdx = i; break; }
+  }
+  if (!cards) return domIdx;
+  // Separators shown collapsed (saved, or beyond the loaded cards): a drop past them skips their group
+  const collapsedIds = new Set(els.filter(el => el.classList.contains('card--collapsed')).map(el => el.dataset.cardId));
+  return dropIndexForCards(cards, els.map(el => el.dataset.cardId), domIdx, collapsedIds);
+}
+
+// Separator (group header) under the pointer that a drop goes into, or null. Not while a
+// separator itself is dragged (it would end up inside another group).
+function _dropIntoHead(cardsEl, clientY) {
+  if (document.querySelector('.card.dragging.card--label')) return null;
+  for (const el of cardsEl.querySelectorAll('.card--group:not(.dragging)')) {
+    const r = el.getBoundingClientRect();
+    if (clientY >= r.top && clientY <= r.bottom) return el;
+  }
+  return null;
+}
+
+function _clearDropMarks(root = document) {
+  root.querySelectorAll('.drop-indicator.active').forEach(el => el.classList.remove('active'));
+  root.querySelectorAll('.card--drop-into').forEach(el => el.classList.remove('card--drop-into'));
+}
+
+// The cards moving with a dragged collapsed separator (itself first), or null
+function _collapsedGroupOf(col, cardId) {
+  if (col.id === state.settings?.scheduledColumnId) return null;
+  const idx = col.cards.findIndex(c => c.id === cardId);
+  const card = col.cards[idx];
+  if (idx < 0 || !isSeparatorCard(card) || !isGroupShownCollapsed(col.id, card)) return null;
+  const group = col.cards.slice(idx, separatorGroupEnd(col.cards, idx));
+  return group.length > 1 ? group : null;
+}
+
+// Drop of a collapsed group: target from the pointer, then confirm, then move all of it.
+async function _dropCardGroup(fromCol, toCol, group, cardsEl, clientY) {
+  const fromColId = fromCol.id, toColId = toCol.id;
+  const ids = group.map(c => c.id);
+  if (toColId === state.settings?.scheduledColumnId) { render(); return; }
+  const rest = toCol.cards.filter(c => !ids.includes(c.id));
+  const at = getDropIndex(cardsEl, clientY, rest, { into: false });
+  const beforeId = rest[at]?.id ?? null;
+  if (fromColId === toColId) {
+    // Same place → nothing to ask
+    const oldIdx = fromCol.cards.findIndex(c => c.id === ids[0]);
+    if (oldIdx === at) { render(); return; }
+  }
+  const label = group[0].text.slice(1).trimStart() || 'group';
+  const n = group.length - 1;
+  const where = fromColId === toColId ? '' : ` to "${toCol.title}"`;
+  const ok = await showConfirm(`Move "${label}" with its ${n} card${n === 1 ? '' : 's'}${where}?`, { okLabel: 'Move group' });
+  if (ok === true && moveCardGroup(fromColId, ids, toColId, beforeId)) {
+    const _scrolls = saveColScrolls();
+    render();
+    restoreColScrolls(_scrolls);
+    schedulesSave();
+  } else {
+    render();
+  }
 }
 
 function showDropIndicator(cardsEl, clientY) {
-  document.querySelectorAll('.drop-indicator.active').forEach(el => el.classList.remove('active'));
+  _clearDropMarks();
+  const indicators = cardsEl.querySelectorAll('.drop-indicator');
+  // Over a separator: into its group — separator outlined, line directly below it
+  const head = _dropIntoHead(cardsEl, clientY);
+  if (head) {
+    head.classList.add('card--drop-into');
+    const headIdx = [...cardsEl.querySelectorAll('.card')].indexOf(head);
+    indicators[headIdx + 1]?.classList.add('active');
+    return;
+  }
   // Use all cards (including the dragging one, which still occupies space in the
   // layout). The midpoint comparison against the full list maps directly to the
   // correct indicator slot without any offset arithmetic.
@@ -172,7 +246,6 @@ function showDropIndicator(cardsEl, clientY) {
     const rect = allCards[i].getBoundingClientRect();
     if (clientY < rect.top + rect.height / 2) { insertIdx = i; break; }
   }
-  const indicators = cardsEl.querySelectorAll('.drop-indicator');
   if (indicators[insertIdx]) indicators[insertIdx].classList.add('active');
 }
 
@@ -186,6 +259,14 @@ function onDrop(e, toColId) {
   if (!fromCol || !toCol) return;
 
   if (isScheduledReorder(fromColId, toColId)) { onDragEnd(); return; }
+
+  const group = !multiIds && _collapsedGroupOf(fromCol, cardId);
+  if (group) {
+    const cardsEl = document.querySelector(`[data-col-id="${toColId}"] .cards`);
+    onDragEnd();
+    _dropCardGroup(fromCol, toCol, group, cardsEl, e.clientY);
+    return;
+  }
 
   // Single-card drop onto the scheduled column: intercept for scheduling dialog
   if (!multiIds && toColId === state.settings?.scheduledColumnId && fromColId !== toColId) {
@@ -201,7 +282,7 @@ function onDrop(e, toColId) {
     if (!cardsToMove.length) return;
     fromCol.cards = fromCol.cards.filter(c => !multiIds.includes(c.id));
     const cardsEl = document.querySelector(`[data-col-id="${toColId}"] .cards`);
-    const dropIdx = getDropIndex(cardsEl, e.clientY);
+    const dropIdx = getDropIndex(cardsEl, e.clientY, toCol.cards);
     const now = new Date().toISOString();
     for (const card of cardsToMove) {
       recordMove(card, fromCol.title, toCol.title);
@@ -216,7 +297,7 @@ function onDrop(e, toColId) {
     if (!card) return;
     fromCol.cards = fromCol.cards.filter(c => c.id !== cardId);
     const cardsEl = document.querySelector(`[data-col-id="${toColId}"] .cards`);
-    toCol.cards.splice(getDropIndex(cardsEl, e.clientY), 0, card);
+    toCol.cards.splice(getDropIndex(cardsEl, e.clientY, toCol.cards), 0, card);
     markRead(card);
     if (fromColId !== toColId) {
       recordMove(card, fromCol.title, toCol.title);
@@ -279,7 +360,7 @@ function endTouchDrag() {
   touchDrag.sourceEl.classList.remove('dragging-col');
   document.querySelectorAll('.drag-over, .col-drop-left, .col-drop-right')
     .forEach(e => e.classList.remove('drag-over', 'col-drop-left', 'col-drop-right'));
-  document.querySelectorAll('.drop-indicator.active').forEach(el => el.classList.remove('active'));
+  _clearDropMarks();
   document.querySelectorAll('.notes-tree-item--drag-over').forEach(el => el.classList.remove('notes-tree-item--drag-over'));
   touchDrag = null;
 }
@@ -316,12 +397,12 @@ document.addEventListener('touchmove', e => {
       if (y < cr.top + 50)    cardsEl.scrollTop -= 8;
       if (y > cr.bottom - 50) cardsEl.scrollTop += 8;
       if (isScheduledReorder(touchDrag.colId, under.closest('.column')?.dataset.colId)) {
-        document.querySelectorAll('.drop-indicator.active').forEach(el => el.classList.remove('active'));
+        _clearDropMarks();
       } else {
         showDropIndicator(cardsEl, y);
       }
     } else {
-      document.querySelectorAll('.drop-indicator.active').forEach(el => el.classList.remove('active'));
+      _clearDropMarks();
     }
   } else {
     document.querySelectorAll('.col-drop-left, .col-drop-right')
@@ -361,6 +442,13 @@ document.addEventListener('touchend', e => {
       const toCol   = state.columns.find(c => c.id === toColId);
       if (fromCol && toCol) {
         if (isScheduledReorder(fromColId, toColId)) { endTouchDrag(); return; }
+        const group = !multiIds && _collapsedGroupOf(fromCol, cardId);
+        if (group) {
+          const y = t.clientY;
+          endTouchDrag();
+          _dropCardGroup(fromCol, toCol, group, colEl.querySelector('.cards'), y);
+          return;
+        }
         // Single-card touch drop onto scheduled column: intercept for scheduling dialog
         if (!multiIds && toColId === state.settings?.scheduledColumnId && fromColId !== toColId) {
           endTouchDrag();
@@ -371,7 +459,7 @@ document.addEventListener('touchend', e => {
           const cardsToMove = fromCol.cards.filter(c => multiIds.includes(c.id));
           if (cardsToMove.length) {
             fromCol.cards = fromCol.cards.filter(c => !multiIds.includes(c.id));
-            const dropIdx = getDropIndex(colEl.querySelector('.cards'), t.clientY);
+            const dropIdx = getDropIndex(colEl.querySelector('.cards'), t.clientY, toCol.cards);
             const now = new Date().toISOString();
             for (const card of cardsToMove) {
               recordMove(card, fromCol.title, toCol.title);
@@ -389,7 +477,7 @@ document.addEventListener('touchend', e => {
           const card = fromCol.cards.find(c => c.id === cardId);
           if (card) {
             fromCol.cards = fromCol.cards.filter(c => c.id !== cardId);
-            toCol.cards.splice(getDropIndex(colEl.querySelector('.cards'), t.clientY), 0, card);
+            toCol.cards.splice(getDropIndex(colEl.querySelector('.cards'), t.clientY, toCol.cards), 0, card);
             markRead(card);
             if (fromColId !== toColId) {
               recordMove(card, fromCol.title, toCol.title);

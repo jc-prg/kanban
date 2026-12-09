@@ -32,6 +32,7 @@ const _cardSchema = {
     doneAt:       { type: 'string' },
     duplicate:    { type: 'boolean' },
     unread:       { type: 'boolean' },
+    collapsed:    { type: 'boolean' },   // separator card ("#…"): its group is collapsed
     created:      { type: 'string' },
     lastModified: { type: 'string' },
     moves:        { type: 'array', items: _moveSchema },
@@ -85,6 +86,7 @@ const _settingsSchema = {
     notesFontSize:         { type: 'number' },
     autoSaveDialogs:       { type: 'boolean' },
     autoSaveIntervalMin:   { type: 'number' },
+    cardsPerPage:          { type: 'integer', enum: [30, 50, 100, 200, 500] },
     hideDoneInOverview:    { type: 'boolean' },
     scheduledColumnId:     { type: 'string' },
   }
