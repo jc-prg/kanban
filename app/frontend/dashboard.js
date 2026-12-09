@@ -34,31 +34,31 @@ let _calModalOnSaved = null;    // create mode: prefill.onSaved, called after th
 
 async function _dashPatchCard(board, cardId, patchFn) {
   const data = await fetch(`/api/${encodeURIComponent(board)}/board`).then(r => r.json());
-  let foundCol = null;
+  let foundCol = null, baseCol = null;
   for (const col of data.columns) {
     const card = col.cards.find(c => c.id === cardId);
-    if (card) { patchFn(card); foundCol = col; break; }
+    if (card) { baseCol = JSON.parse(JSON.stringify(col)); patchFn(card); foundCol = col; break; }
   }
   if (!foundCol) return;
   await fetch(`/api/${encodeURIComponent(board)}/board`, {
     method: 'PATCH',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ updatedColumns: [foundCol] }),
+    body: JSON.stringify(columnsPatch([[baseCol, foundCol]])),   // large columns: just the card (state.js)
   });
 }
 
 async function _dashDeleteCard(board, cardId) {
   const data = await fetch(`/api/${encodeURIComponent(board)}/board`).then(r => r.json());
-  let foundCol = null;
+  let foundCol = null, baseCol = null;
   for (const col of data.columns) {
     const idx = col.cards.findIndex(c => c.id === cardId);
-    if (idx >= 0) { col.cards.splice(idx, 1); foundCol = col; break; }
+    if (idx >= 0) { baseCol = { ...col, cards: [...col.cards] }; col.cards.splice(idx, 1); foundCol = col; break; }
   }
   if (!foundCol) return;
   await fetch(`/api/${encodeURIComponent(board)}/board`, {
     method: 'PATCH',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ updatedColumns: [foundCol] }),
+    body: JSON.stringify(columnsPatch([[baseCol, foundCol]])),
   });
 }
 
@@ -72,6 +72,7 @@ async function _dashMoveCard(board, cardId, fromColId, toColId) {
   if (!fromCol || !toCol) return;
   const idx = fromCol.cards.findIndex(c => c.id === cardId);
   if (idx < 0) return;
+  const baseFrom = { ...fromCol, cards: [...fromCol.cards] }, baseTo = { ...toCol, cards: [...toCol.cards] };
   const [movedCard] = fromCol.cards.splice(idx, 1);
   if (movedCard.unread) movedCard.unread = false;
   movedCard.moves = [...(movedCard.moves || []), { at: new Date().toISOString(), from: fromCol.title, to: toCol.title }];
@@ -85,7 +86,7 @@ async function _dashMoveCard(board, cardId, fromColId, toColId) {
   await fetch(`/api/${encodeURIComponent(board)}/board`, {
     method: 'PATCH',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ updatedColumns: [fromCol, toCol] }),
+    body: JSON.stringify(columnsPatch([[baseFrom, fromCol], [baseTo, toCol]])),
   });
 }
 

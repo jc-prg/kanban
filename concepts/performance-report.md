@@ -26,14 +26,22 @@ Budgets: `tests/perf/budgets.json` (about 3× the current values for timings, ha
 
 All existing tests still pass (742 unit / API, E2E suite). The E2E suite caught one regression during the work and it is fixed: UI toggles call `_todayLoadTile` with `keepState` and must re-render, so the skip got its own flag (`skipSame`) and PFU-6 covers that case.
 
+## Second round (after v1.24.0): the proposals
+
+| # | Proposal | Change | Result |
+|---|---|---|---|
+| 7 | Notes tile waited up to 3 s for the WebDAV check | The tile loads from the index at once (`?quiet=1`, the server starts the check in the background). First / manual loads then fetch the checked version in the background and re-render only if it differs (`_todayLoadNotes`, `skipSame`) — no delay for Nextcloud / Obsidian changes | Notes tile 3.5 s → **0.55 s**; whole Today first load 3.55 → **0.66 s** |
+| 8 | Save sent whole columns | `PATCH` `columnPatches`: column fields + `cardOrder` (only when order / membership changed) + `upserts` (new / changed cards). `columnPatchOf` in state.js picks the smaller form (columns < 20 cards or ≥ half the cards changed: whole column); the server resolves ids from the stored board (`applyColumnPatches`, unknown id → 409 → reload + merge). The Today helpers (`_dashPatchCard`, `_dashMoveCard`, `_dashDeleteCard`) use it too | One moved card: jobs-like 429 KB → **25 KB**, org-like 29 KB → **1.3 KB** |
+| 9 | `render()` rebuilt every column | Column elements are reused while the column object, its card objects, its JSON and the UI state it shows (`_colUiKey`) are unchanged; reused columns stay attached (moving them re-laid out the whole board). Columns with duplicates and the Scheduled column are always rebuilt | org-like: after a card move 188 → **19 ms**, unchanged 188 → **6 ms** (a full rebuild still ~190 ms — first load, reloads) |
+| 10 | `mergeStates` quadratic | id maps instead of linear searches; same result (PFU-8 compares with the old implementation on random edits) | 72 → **10 ms** |
+
+Tried and dropped: `content-visibility: auto` on columns cut layout from ~105 to ~4 ms but made the DOM build as much slower — no gain overall.
+
 ## Remaining costs (not changed — proposals)
 
 | Proposal | Measured cost | Expected gain | Risk |
 |---|---|---|---|
-| **Notes tile waits up to 3 s for the WebDAV check** on the first / manual load (`fetchNoteTrees({ waitMs: 3000 })`) | Notes tile in at ~3.5 s; the other board tiles at ~0.5 s. "Refreshed at" appears only then | Load from the index (`?quiet=1`) and let the next auto-refresh pick up WebDAV changes (≤ 1 min later), or render at once and re-render when the check is done | Low–medium: Nextcloud / Obsidian changes would show up to one refresh later |
-| **Save sends whole columns**: one moved card in the 1300-card column = 429 KB PATCH body | `patchBytes` 428 858 (jobs-like) | Card-level patches (`movedCards`, `updatedCards`) → a few hundred bytes | High: the server merge, `mergeStates` and conflict handling depend on column granularity |
-| **Board `render()` rebuilds everything**, ~10 listeners per column and several per card | org-like (32 columns, 943 shown cards, 10.5k elements): **~188 ms per render**, every state change; one long task of ~1.5 s at load (mostly style / layout and script start; render is ~230 ms of it) | Event delegation on `#board` + re-rendering only changed columns; or `content-visibility: auto` on `.column` (off-screen columns skip layout / paint) | Medium (delegation, partial render: drag & drop, touch handlers) to low-medium (`content-visibility`: `getBoundingClientRect`-based drop targets need checking) |
-| **`mergeStates` on large boards** | 69 ms (jobs-like) — only on 409 conflicts and remote changes during a pending save | Compare per card id instead of stringifying columns | Medium; rare path |
+| **First load of a 32-column board**: one long task of ~1.6 s (org-like) | The first full render (~190 ms) plus style / layout of ~10.5k elements and script start | Event delegation (fewer listeners per card) for the full build; render only the visible columns first | Medium |
 | **One combined Today endpoint** | Now cheap thanks to #1 (≤ 40 ms each with cache) | Fewer requests (4–5 → 1) | Medium; mostly cosmetic now — not recommended |
 | **Lazy CodeMirror / `defer` scripts** | Script start is part of the 1.5 s long task | Faster first paint | Judged risky before (startup race, `editorReady`). Re-evaluate with a profile of the first load |
 

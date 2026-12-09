@@ -122,6 +122,33 @@ const _KNOWN_SETTINGS = new Set([
   'scheduledColumnId','cardsPerPage',
 ]);
 
+/**
+ * Apply card-level column patches (pure): each `{ id, title, …column fields, cardOrder?, upserts? }`
+ * replaces the column's fields; its cards = `cardOrder` resolved from `upserts`, else the stored
+ * cards (`pool`, any column) — without `cardOrder` the stored order with the upserts swapped in.
+ * Returns the new columns, or null when a column or card id is unknown (the stored board differs
+ * from what the client patched → 409).
+ */
+function applyColumnPatches(columns, patches, pool) {
+  const out = [...columns];
+  for (const { cardOrder, upserts = [], ...props } of patches) {
+    const idx = out.findIndex(c => c.id === props.id);
+    if (idx === -1) return null;
+    const up = new Map(upserts.map(c => [c.id, c]));
+    let cards;
+    if (cardOrder) {
+      cards = cardOrder.map(id => up.get(id) || pool.get(id));
+      if (cards.some(c => !c) || upserts.some(c => !cardOrder.includes(c.id))) return null;
+    } else {
+      const ids = new Set(out[idx].cards.map(c => c.id));
+      if (upserts.some(c => !ids.has(c.id))) return null;
+      cards = out[idx].cards.map(c => up.get(c.id) || c);
+    }
+    out[idx] = { ...props, cards };
+  }
+  return out;
+}
+
 router.patch('/:board/board', writeRateLimit, withBoard(async (req, res, db) => {
   const body = stripNulls(req.body);
   if (body.settings && typeof body.settings === 'object') {
@@ -137,8 +164,10 @@ router.patch('/:board/board', writeRateLimit, withBoard(async (req, res, db) => 
   const { _rev, ...data } = await db.get(DOC_ID);
   const ifMatch = req.headers['if-match'];
   if (ifMatch && ifMatch !== `"${_rev}"`) return res.status(409).json({ error: 'conflict' });
-  const { columnOrder, updatedColumns, removedColumnIds, settings } = body;
+  const { columnOrder, updatedColumns, columnPatches, removedColumnIds, settings } = body;
   let columns = data.columns;
+  // Every card of the stored board by id — cards a column patch moved in without sending them
+  const pool = columnPatches?.length ? new Map(columns.flatMap(c => c.cards.map(card => [card.id, card]))) : null;
 
   if (removedColumnIds?.length) {
     const removed = new Set(removedColumnIds);
@@ -149,6 +178,11 @@ router.patch('/:board/board', writeRateLimit, withBoard(async (req, res, db) => 
       const idx = columns.findIndex(c => c.id === col.id);
       if (idx !== -1) columns[idx] = col; else columns.push(col);
     }
+  }
+  if (columnPatches?.length) {
+    const applied = applyColumnPatches(columns, columnPatches, pool);
+    if (!applied) return res.status(409).json({ error: 'conflict' });   // card / column unknown: the client reloads and merges
+    columns = applied;
   }
   if (columnOrder?.length) {
     const map = new Map(columns.map(c => [c.id, c]));
@@ -330,3 +364,4 @@ router.post('/:board/inbox', writeRateLimit, withBoard(async (req, res, db) => {
 }));
 
 module.exports = router;
+module.exports.applyColumnPatches = applyColumnPatches;

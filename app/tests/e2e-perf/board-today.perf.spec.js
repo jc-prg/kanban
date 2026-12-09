@@ -135,13 +135,20 @@ for (const name of Object.keys(BOARDS)) {
     const startupRenders = await page.evaluate(() => window.__renders.splice(0));
     const dom = await page.evaluate(() => ({ cards: document.querySelectorAll('#board .card').length, nodes: document.querySelectorAll('#board *').length }));
 
-    // render() in Chrome — the full rebuild every state change runs
-    const times = await page.evaluate(() => {
+    // render() in Chrome (layout included: the scroll restore forces it anyway) — a full rebuild
+    // (no reusable columns), after one card moved between two columns, and without any change
+    const renderTimes = prep => page.evaluate(p => {
       const out = [];
-      for (let i = 0; i < 8; i++) { const t = performance.now(); render(); out.push(performance.now() - t); }
+      for (let i = 0; i < 8; i++) {
+        if (p === 'full') _colCache.clear();
+        if (p === 'move') { const a = state.columns[i % 2], b = state.columns[1 - i % 2]; if (a.cards.length) b.cards.unshift(a.cards.shift()); }
+        const t = performance.now(); render(); void document.body.offsetHeight; out.push(performance.now() - t);
+      }
       return out;
-    });
-    const rend = stats(`browser render ${name}`, times);
+    }, prep);
+    const rend     = stats(`browser render ${name}`, await renderTimes('full'));
+    const rendMove = stats(`browser render after move ${name}`, await renderTimes('move'));
+    const rendSame = stats(`browser render unchanged ${name}`, await renderTimes('same'));
 
     // Change poll (every 5 s): nothing changed → 304, the board is not sent again
     const poll = await traffic(page, async () => {
@@ -171,10 +178,11 @@ for (const name of Object.keys(BOARDS)) {
       firstCardMs: Math.round(firstCard), ...nav, ...dom,
       loadRequests: load.requests, loadBytes: load.bytes,
       startupRenders: { count: startupRenders.length, totalMs: startupRenders.reduce((a, b) => a + b, 0) },
-      render: rend, poll: { requests: poll.requests, bytes: poll.bytes },
+      render: rend, renderAfterMove: rendMove, renderUnchanged: rendSame, poll: { requests: poll.requests, bytes: poll.bytes },
       save, longTasks: { count: longTasks.length, totalMs: longTasks.reduce((a, b) => a + b, 0), max: Math.max(0, ...longTasks) },
     } });
     expectWithinBudget(rend, expect);
+    expectWithinBudget(rendMove, expect);
     expectMax(`browser ${name} firstCardMs`, Math.round(firstCard), expect);
     expectMax(`browser ${name} pollBytes`, poll.bytes, expect);
     expectMax(`browser ${name} patchBytes`, save.patchBytes, expect);
@@ -242,6 +250,8 @@ test('E-PF-2 Today: first load and quiet auto-refreshes', async ({ page }) => {
   } });
   expectWithinBudget(r, expect);
   expectMax('browser today boardTilesMs', boardTilesMs, expect);
+  // shown from the server's index; the WebDAV check re-renders it afterwards only when it changed something
+  expectMax('browser today notesTileMs', tileLoaded.notes || 0, expect);
   expectMax('browser today refreshBytes', refresh.bytes, expect);
   expectMax('browser today rerenderedTiles', rerendered.length, expect);
 });

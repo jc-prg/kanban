@@ -254,6 +254,31 @@ function _todayFetchJson(url) {
 
 function _todayToday() { return _todayLocalDay(new Date()); }
 
+// Notes tile: always shown from the server's index at once (?quiet=1 — the server starts the WebDAV
+// check in the background). On first / manual loads the tile then asks again WITH the check (the server
+// waits ≤ 3 s for it) and renders a second time only if that changed something — the check used to
+// hold the whole tile for up to 3 s.
+const _TODAY_NOTES_URL = '/api/today/widgets/notes?quiet=1';
+let _todayNotesCheck = 0;          // id of the latest background check
+let _todayNotesNoCheck = false;    // set while the background result is rendered (no new check)
+
+function _todayLoadNotes() {
+  const quick = _todayFetchJson(_TODAY_NOTES_URL);
+  if (_todayLoadKind !== 'quiet' && !_todayNotesNoCheck) {
+    const n = ++_todayNotesCheck;
+    const memo = _todayFetchMemo;
+    fetch('/api/today/widgets/notes').then(r => (r.ok ? r.json() : null)).then(data => {
+      // Only for the load cycle that asked (a newer load has its own check)
+      if (!data || n !== _todayNotesCheck || memo !== _todayFetchMemo || !_todayTileEls.get('notes')?.isConnected) return;
+      memo.set(_TODAY_NOTES_URL, Promise.resolve(data));
+      _todayNotesNoCheck = true;
+      try { _todayLoadTile('notes', { keepState: true, skipSame: true }); }   // def.load runs synchronously here
+      finally { _todayNotesNoCheck = false; }
+    }).catch(() => {});
+  }
+  return quick;
+}
+
 // Kind of the running Today load: 'quiet' (auto-refresh), 'manual' (refresh button, settings) or
 // 'first'. Quiet loads let the server answer from what it has (notes: no wait for the WebDAV check);
 // manual ones skip the server's mail overview cache.
@@ -442,7 +467,7 @@ const TODAY_TILES = {
   notes: {
     title: 'Notes',
     desc: 'Browse the note pages of all active boards and open one directly',
-    load: () => _todayFetchJson(`/api/today/widgets/notes${_todayLoadKind === 'quiet' ? '?quiet=1' : ''}`),
+    load: () => _todayLoadNotes(),
     render: _todayRenderNotes,
     actions: () => [
       { icon: SVGICONS.search(12, 12), title: _todayNotesSearch ? 'Hide the filter' : 'Filter pages', active: _todayNotesSearch,

@@ -108,3 +108,40 @@ test('PF-7 attachment stats of the board list are cached and dropped on invalida
   expect((await stats()).attachCount).toBe(2)
   readdir.mockRestore()
 })
+
+test('PF-8 card-level column patches: move between large columns, edit in place — the stored board matches a full save', async () => {
+  const { body: before } = await request(app).get('/api/jobs/board').expect(200)
+  // the client's view after moving a card from the 1300-card column to the top of the first, and editing one in place
+  const local = JSON.parse(JSON.stringify(before))
+  const [moved] = local.columns[1].cards.splice(5, 1)
+  moved.moves = [...(moved.moves || []), { at: '2026-12-09T10:00:00.000Z', from: local.columns[1].title, to: local.columns[0].title }]
+  local.columns[0].cards.unshift(moved)
+  local.columns[1].cards[100].text = 'edited in place'
+  const patch = {
+    columnPatches: [
+      { ...without(local.columns[0], 'cards'), cardOrder: local.columns[0].cards.map(c => c.id), upserts: [moved] },
+      { ...without(local.columns[1], 'cards'), cardOrder: local.columns[1].cards.map(c => c.id), upserts: [local.columns[1].cards[100]] },
+    ],
+  }
+  expect(JSON.stringify(patch).length).toBeLessThan(40_000)   // the full two columns: ~430 KB
+  await request(app).patch('/api/jobs/board').send(patch).expect(200)
+  const { body: after } = await request(app).get('/api/jobs/board').expect(200)
+  expect(after.columns).toEqual(local.columns)
+  // without cardOrder: the stored order, upserts swapped in
+  local.columns[2].cards[3].priority = 1
+  await request(app).patch('/api/jobs/board').send({ columnPatches: [{ ...without(local.columns[2], 'cards'), upserts: [local.columns[2].cards[3]] }] }).expect(200)
+  expect((await request(app).get('/api/jobs/board')).body.columns[2]).toEqual(local.columns[2])
+})
+
+test('PF-9 column patches naming an unknown card / column answer 409 and change nothing (the client reloads and merges)', async () => {
+  const { body: before, headers } = await request(app).get('/api/todo/board').expect(200)
+  const col = before.columns[1]
+  await request(app).patch('/api/todo/board').send({ columnPatches: [{ ...without(col, 'cards'), cardOrder: ['id-gone', ...col.cards.map(c => c.id)] }] }).expect(409)
+  await request(app).patch('/api/todo/board').send({ columnPatches: [{ ...without(col, 'cards'), upserts: [{ id: 'id-elsewhere', text: 'x' }] }] }).expect(409)
+  await request(app).patch('/api/todo/board').send({ columnPatches: [{ id: 'col-unknown', title: 'X' }] }).expect(409)
+  await request(app).patch('/api/todo/board').send({ columnPatches: [{ id: col.id, title: 'X', cards: [] }] }).expect(400)   // schema: no cards here
+  const now = await request(app).get('/api/todo/board').expect(200)
+  expect(now.headers.etag).toBe(headers.etag)
+})
+
+function without(obj, key) { const { [key]: _, ...rest } = obj; return rest }

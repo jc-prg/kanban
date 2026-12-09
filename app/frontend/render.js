@@ -119,16 +119,52 @@ function _buildNoteLinkedSet() {
 let _renderedNoteLinkedKey = null;
 function _noteLinkedKey(set = _buildNoteLinkedSet()) { return [...set].sort().join(','); }
 
+// ---- Column reuse ----
+// render() used to rebuild every column on every change (~190 ms for 32 columns / 940 shown cards,
+// while a card move touches two). A built column element is reused while everything it was built
+// from is the same: the column object and its card objects (the listeners close over them), its
+// content (JSON — in-place edits) and the UI state it shows (_colUiKey). Columns with duplicate
+// cards (their badge looks at other columns) and the Scheduled column are always rebuilt.
+const _colCache = new Map();   // col.id → { el, col, cards, json, ui }
+
+/** Everything besides the column's content that its element shows. */
+function _colUiKey(col, ci, today, noteLinkedCards) {
+  const ids = c => c.id;
+  return JSON.stringify([
+    col.color ? '' : ci % COL_COLORS.length,   // the position only sets the default colour
+    today, cardsPerPage(), colVisible[col.id] || 0, [...(colLoadedGroups[col.id] || [])].sort(),
+    colCollapsed.has(col.id), colColorFilter[col.id] || '', colDupFilter.has(col.id), colPriorityFilter[col.id] || 0,
+    col.cards.filter(c => selectedCards.has(c.id)).map(ids),
+    col.cards.filter(c => cardAttachMap.has(c.id)).map(c => [c.id, cardAttachMap.get(c.id)]),
+    col.cards.filter(c => noteLinkedCards.has(c.id)).map(ids),
+  ]);
+}
+
+/** Pure: whether the cached build of a column can be shown again. */
+function _colReusable(hit, col, json, ui) {
+  if (!hit || hit.col !== col || hit.json !== json || hit.ui !== ui || hit.cards.length !== col.cards.length) return false;
+  for (let i = 0; i < col.cards.length; i++) if (hit.cards[i] !== col.cards[i]) return false;
+  return true;
+}
+
+/** Drag & drop marks a reused element may still carry. */
+function _colClearTransient(el) {
+  el.classList.remove('drag-over', 'col-drop-left', 'col-drop-right', 'dragging-col');
+  el.querySelectorAll('.dragging').forEach(e => e.classList.remove('dragging'));
+  if (typeof _clearDropMarks === 'function') _clearDropMarks(el);
+}
+
 function render() {
   if (ROUTE !== 'board') return;   // Today edits a board in place without showing it
   const board = document.getElementById('board');
-  // Preserve per-column (and board) scroll positions across the full rebuild
+  // Preserve per-column (and board) scroll positions across the rebuild
   const _scrolls = typeof saveColScrolls === 'function' ? saveColScrolls() : {};
   const _boardScrollLeft = board.scrollLeft;
-  board.innerHTML = '';
   const builtCols = [];
   const noteLinkedCards = _buildNoteLinkedSet();
   _renderedNoteLinkedKey = _noteLinkedKey(noteLinkedCards);
+  const _today = new Date().toISOString().slice(0, 10);
+  const _shownIds = new Set();
 
   const _scheduledColId = state.settings?.scheduledColumnId;
 
@@ -139,6 +175,17 @@ function render() {
     const color = col.color || COL_COLORS[ci % COL_COLORS.length];
 
     const isScheduledCol = col.id === _scheduledColId;
+
+    const _reuse = !isScheduledCol && !col.cards.some(isDuplicateCard);
+    const _json = _reuse ? JSON.stringify(col) : null;
+    const _ui   = _reuse ? _colUiKey(col, ci, _today, noteLinkedCards) : null;
+    _shownIds.add(col.id);
+    const _hit = _colCache.get(col.id);
+    if (_reuse && _colReusable(_hit, col, _json, _ui)) {
+      _colClearTransient(_hit.el);
+      builtCols.push(_hit.el);
+      return;
+    }
 
     const colEl = document.createElement('div');
     colEl.className = 'column panel' + (isScheduledCol ? ' column--scheduled' : '');
@@ -551,10 +598,14 @@ function render() {
 
     if (colCollapsed.has(col.id)) colEl.classList.add('column--collapsed');
 
+    if (_reuse) _colCache.set(col.id, { el: colEl, col, cards: [...col.cards], json: _json, ui: _ui });
+    else _colCache.delete(col.id);
     builtCols.push(colEl);
   });
+  for (const id of [..._colCache.keys()]) if (!_shownIds.has(id)) _colCache.delete(id);
 
   // Wrap consecutive collapsed columns in a vertical stack
+  const wanted = [];
   let bci = 0;
   while (bci < builtCols.length) {
     const el = builtCols[bci];
@@ -564,9 +615,9 @@ function render() {
       while (bci < builtCols.length && builtCols[bci].classList.contains('column--collapsed')) {
         group.appendChild(builtCols[bci++]);
       }
-      board.appendChild(group);
+      wanted.push(group);
     } else {
-      board.appendChild(el);
+      wanted.push(el);
       bci++;
     }
   }
@@ -575,16 +626,24 @@ function render() {
   addColBtn.className = 'add-column-btn';
   addColBtn.textContent = '+ add column';
   addColBtn.addEventListener('click', addColumn);
-  const lastChild = board.lastElementChild;
-  if (lastChild && lastChild.classList.contains('collapsed-group')) {
-    lastChild.appendChild(addColBtn);
+  wanted.push(addColBtn);
+  // Into the board with as few DOM changes as possible: reused columns that are already in place
+  // stay attached (moving them would make the browser restyle and lay out the whole board again)
+  const keep = new Set(wanted);
+  for (const node of [...board.childNodes]) if (!keep.has(node)) node.remove();   // replaced first, so the rest stays put
+  let ref = board.firstChild;
+  for (const node of wanted) {
+    if (node === ref) { ref = ref.nextSibling; continue; }
+    board.insertBefore(node, ref);
+  }
+  const lastGroup = addColBtn.previousElementSibling;
+  if (lastGroup && lastGroup.classList.contains('collapsed-group')) {
+    lastGroup.appendChild(addColBtn);
     // If the group overflows vertically the button won't be visible without
     // scrolling — move it to the right of the group instead.
-    if (lastChild.scrollHeight > lastChild.clientHeight) {
+    if (lastGroup.scrollHeight > lastGroup.clientHeight) {
       board.appendChild(addColBtn);
     }
-  } else {
-    board.appendChild(addColBtn);
   }
 
   board.scrollLeft = _boardScrollLeft;

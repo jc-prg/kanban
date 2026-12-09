@@ -263,6 +263,38 @@ function autoCollapseLeadingInboxes() {
 }
 
 // ---- Save ----
+const COLUMN_PATCH_MIN_CARDS = 20;   // smaller columns are always sent whole
+
+/**
+ * Smallest PATCH form of a changed column (pure): `{ full: col }` (→ updatedColumns) or
+ * `{ patch: { …column fields, cardOrder?, upserts? } }` (→ columnPatches, routes/board.js#applyColumnPatches):
+ * `cardOrder` only when the order / set of cards changed, `upserts` = cards new to the column or changed.
+ * Moving one card out of a 1300-card column used to send the whole column (~430 KB).
+ */
+function columnPatchOf(baseCol, col) {
+  if (!baseCol || col.cards.length < COLUMN_PATCH_MIN_CARDS) return { full: col };
+  const baseCards = new Map(baseCol.cards.map(c => [c.id, c]));
+  const upserts = col.cards.filter(c => {
+    const b = baseCards.get(c.id);
+    return !b || JSON.stringify(b) !== JSON.stringify(c);
+  });
+  if (upserts.length * 2 >= col.cards.length) return { full: col };
+  const sameOrder = col.cards.length === baseCol.cards.length && col.cards.every((c, i) => c.id === baseCol.cards[i].id);
+  const { cards, ...props } = col;
+  return { patch: { ...props, ...(sameOrder ? {} : { cardOrder: cards.map(c => c.id) }), ...(upserts.length ? { upserts } : {}) } };
+}
+
+/** PATCH body parts for changed columns: { updatedColumns?, columnPatches? } (columns given as [base, current] pairs). */
+function columnsPatch(pairs) {
+  const out = {};
+  for (const [baseCol, col] of pairs) {
+    const p = columnPatchOf(baseCol, col);
+    if (p.full) (out.updatedColumns ||= []).push(p.full);
+    else (out.columnPatches ||= []).push(p.patch);
+  }
+  return out;
+}
+
 function buildPatch(base, current) {
   const baseIds = base.columns.map(c => c.id);
   const currIds = current.columns.map(c => c.id);
@@ -273,11 +305,11 @@ function buildPatch(base, current) {
   if (JSON.stringify(current.settings ?? {}) !== JSON.stringify(base.settings ?? {}))
     patch.settings = current.settings ?? {};
 
-  const updated = current.columns.filter(col => {
-    const baseCol = base.columns.find(c => c.id === col.id);
-    return !baseCol || JSON.stringify(baseCol) !== JSON.stringify(col);
-  });
-  if (updated.length) patch.updatedColumns = updated;
+  const baseById = new Map(base.columns.map(c => [c.id, c]));
+  const changed = current.columns
+    .map(col => [baseById.get(col.id), col])
+    .filter(([baseCol, col]) => !baseCol || JSON.stringify(baseCol) !== JSON.stringify(col));
+  Object.assign(patch, columnsPatch(changed));
 
   const removed = baseIds.filter(id => !currIds.includes(id));
   if (removed.length) patch.removedColumnIds = removed;
@@ -652,50 +684,68 @@ function findCardInState(s, cardId) {
 }
 
 // 3-way merge: remote wins for structure, local wins for card-field edits.
+// Cards are looked up through id maps (first occurrence wins, like findCardInState) — the linear
+// searches per card made this quadratic: ~70 ms on a 1400-card board.
+function _cardIndex(st) {
+  const idx = new Map();
+  for (const col of st.columns) for (const card of col.cards) if (!idx.has(card.id)) idx.set(card.id, card);
+  return idx;
+}
+
 function mergeStates(base, remote, local) {
   const merged = JSON.parse(JSON.stringify(remote));
+  const baseCols  = new Map(base.columns.map(c => [c.id, c]));
+  const localCols = new Set(local.columns.map(c => c.id));
 
   for (const lCol of local.columns) {
-    if (!base.columns.find(c => c.id === lCol.id) && !merged.columns.find(c => c.id === lCol.id))
+    if (!baseCols.has(lCol.id) && !merged.columns.find(c => c.id === lCol.id))
       merged.columns.push(JSON.parse(JSON.stringify(lCol)));
   }
 
   for (const bCol of base.columns) {
-    if (!local.columns.find(c => c.id === bCol.id))
+    if (!localCols.has(bCol.id))
       merged.columns = merged.columns.filter(c => c.id !== bCol.id);
   }
 
+  const mergedCols = new Map(merged.columns.map(c => [c.id, c]));
   for (const lCol of local.columns) {
-    const bCol = base.columns.find(c => c.id === lCol.id);
+    const bCol = baseCols.get(lCol.id);
     if (!bCol) continue;
-    const mCol = merged.columns.find(c => c.id === lCol.id);
+    const mCol = mergedCols.get(lCol.id);
     if (!mCol) continue;
     if (lCol.title !== bCol.title) mCol.title = lCol.title;
     if (lCol.color !== bCol.color) mCol.color = lCol.color;
   }
 
+  const baseIdx   = _cardIndex(base);
+  const localIdx  = _cardIndex(local);
+  const mergedIdx = _cardIndex(merged);
+
   for (const lCol of local.columns) {
     for (const lCard of lCol.cards) {
-      if (!findCardInState(base, lCard.id) && !findCardInState(merged, lCard.id)) {
-        const mCol = merged.columns.find(c => c.id === lCol.id);
-        if (mCol) mCol.cards.push(JSON.parse(JSON.stringify(lCard)));
+      if (!baseIdx.has(lCard.id) && !mergedIdx.has(lCard.id)) {
+        const mCol = mergedCols.get(lCol.id);
+        if (mCol) {
+          const copy = JSON.parse(JSON.stringify(lCard));
+          mCol.cards.push(copy);
+          mergedIdx.set(copy.id, copy);
+        }
       }
     }
   }
 
-  for (const bCol of base.columns) {
-    for (const bCard of bCol.cards) {
-      if (!findCardInState(local, bCard.id)) {
-        for (const mCol of merged.columns) mCol.cards = mCol.cards.filter(c => c.id !== bCard.id);
-      }
-    }
+  const deleted = new Set();
+  for (const id of baseIdx.keys()) if (!localIdx.has(id)) deleted.add(id);
+  if (deleted.size) {
+    for (const mCol of merged.columns) mCol.cards = mCol.cards.filter(c => !deleted.has(c.id));
+    for (const id of deleted) mergedIdx.delete(id);
   }
 
   for (const lCol of local.columns) {
     for (const lCard of lCol.cards) {
-      const bCard = findCardInState(base, lCard.id);
+      const bCard = baseIdx.get(lCard.id);
       if (!bCard) continue;
-      const mCard = findCardInState(merged, lCard.id);
+      const mCard = mergedIdx.get(lCard.id);
       if (!mCard) continue;
       for (const key of Object.keys(lCard)) {
         if (key === 'id') continue;

@@ -72,6 +72,19 @@ const _columnSchema = {
     cards:   { type: 'array', items: _cardSchema }
   }
 };
+// Card-level form of a changed column (PATCH columnPatches): the column's own fields as in
+// _columnSchema, the new card order (only when order / membership changed) and the new or changed cards
+const _columnPatchSchema = {
+  type: 'object', required: ['id', 'title'], additionalProperties: false,
+  properties: {
+    id:        { type: 'string', minLength: 1 },
+    title:     { type: 'string' },
+    color:     { type: 'string' },
+    actions:   { type: 'array', items: { type: 'string' } },
+    cardOrder: { type: 'array', items: { type: 'string', minLength: 1 } },
+    upserts:   { type: 'array', items: _cardSchema },
+  }
+};
 const _settingsSchema = {
   type: 'object', additionalProperties: false,
   properties: {
@@ -101,6 +114,7 @@ const validateBoardPatch = ajv.compile({
   properties: {
     columnOrder:      { type: 'array', items: { type: 'string' } },
     updatedColumns:   { type: 'array', items: _columnSchema },
+    columnPatches:    { type: 'array', items: _columnPatchSchema },
     removedColumnIds: { type: 'array', items: { type: 'string' } },
     settings:         _settingsSchema
   }
