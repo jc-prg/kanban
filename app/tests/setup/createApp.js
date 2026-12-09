@@ -28,7 +28,8 @@ function _withHandler(handler) {
   };
 }
 
-function createApp(dbMock) {
+// opts.before: functions (app) => void run before the routes are mounted (trust proxy, seclog middleware)
+function createApp(dbMock, opts = {}) {
   if (dbMock) {
     require.cache[DB_MODULE] = {
       id:       DB_MODULE,
@@ -81,6 +82,7 @@ function createApp(dbMock) {
 
   const app = express()
   app.use(express.json({ limit: '10mb' }))
+  for (const fn of opts.before || []) fn(app)
 
   const { authenticate, writeRateLimit } = require('../../backend/auth')
   const { withBoard, withExistingBoard }  = require('../../backend/db')
@@ -117,6 +119,8 @@ function clearAppCache() {
     path.resolve(__dirname, '../../backend/routes/boards.js'),
     path.resolve(__dirname, '../../backend/routes/board.js'),
     path.resolve(__dirname, '../../backend/routes/attachments.js'),
+    path.resolve(__dirname, '../../backend/seclog.js'),
+    path.resolve(__dirname, '../../backend/seclog-admin.js'),
     GLOBAL_DB_MODULE,
     DASHBOARD_ROUTE,
     CALENDAR_MODULE,

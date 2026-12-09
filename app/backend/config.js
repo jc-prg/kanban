@@ -40,7 +40,14 @@ const LOG_API_RESPONSES   = process.env.LOG_API_RESPONSES === 'true';
 const DB_SIZE_INTERVAL_MS = 15 * 60 * 1000;
 const TEST_INSTANCE       = process.env.TEST_INSTANCE === '1';   // shows a "Test" label in the app header
 
+// TRUST_PROXY: number of trusted reverse-proxy hops (1, 2, …); anything else (unset, 0, true, *) = off
+function trustProxyHops(v) {
+  const n = Number(String(v ?? '').trim());
+  return Number.isInteger(n) && n > 0 && n <= 10 ? n : 0;
+}
+
 module.exports = {
+  trustProxyHops,
   PORT, HOST, BASE_PATH,
   APP_PASSWORD, SESSION_SECRET, SESSION_MAX_AGE_MS, API_KEY,
   COUCHDB_HOST, COUCHDB_PORT, COUCHDB_USER, COUCHDB_PASSWORD,

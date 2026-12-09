@@ -8,6 +8,28 @@ const { validBoardName, getBoardDb }      = require('../db');
 const { ATTACHMENTS_DIR, NOTES_DOC_ID }   = require('../config');
 const { getDbSizeBytes }                  = require('../backup');
 const { _titleToSlug } = require('../../notes-webdav/backend/webdav-core');
+const { secEvent } = require('../seclog');
+
+// Rejected ids / file names (path traversal, injection attempts) — security log input.rejected,
+// only the field name goes into the event.
+function reject(req, res, field, error = 'Invalid request') {
+  secEvent('input.rejected', { req, severity: 'medium', status: 400, msg: `invalid ${field}`, data: { field } });
+  return res.status(400).json({ error });
+}
+function badField(board, id, isId, filename) {
+  if (!validBoardName(board)) return 'board';
+  if (id !== undefined && !isId(id)) return isId === safeCardId ? 'cardId' : 'pageId';
+  if (filename !== undefined && !safeFilename(filename)) return 'filename';
+  return null;
+}
+// Upload errors: a blocked file type is logged, size limits etc. are not
+function uploadError(req, res, err) {
+  if (err.blockedExt) {
+    secEvent('input.rejected', { req, severity: 'medium', status: 400, msg: 'blocked upload file type',
+      data: { field: 'file', ext: err.blockedExt } });
+  }
+  return res.status(400).json({ error: err.message });
+}
 
 function safePageId(id) {
   return typeof id === 'string' && /^n-(?:wd-)?[a-z0-9]{1,20}$/.test(id);
@@ -42,7 +64,7 @@ const BLOCKED_EXTS = new Set([
 function fileFilter(req, file, cb) {
   const ext = path.extname(file.originalname).slice(1).toLowerCase();
   if (BLOCKED_EXTS.has(ext))
-    return cb(Object.assign(new Error(`File type .${ext} is not allowed`), { status: 400 }));
+    return cb(Object.assign(new Error(`File type .${ext} is not allowed`), { status: 400, blockedExt: ext.slice(0, 16) }));
   cb(null, true);
 }
 
@@ -98,8 +120,8 @@ async function _getPageAttachmentPrefix(board, pageId) {
 
 router.get('/:board/notes/attachments/:pageId', async (req, res) => {
   const { board, pageId } = req.params;
-  if (!validBoardName(board)) return res.status(400).json({ error: 'Invalid board name' });
-  if (!safePageId(pageId))   return res.status(400).json({ error: 'Invalid page id' });
+  if (!validBoardName(board)) return reject(req, res, 'board', 'Invalid board name');
+  if (!safePageId(pageId))   return reject(req, res, 'pageId', 'Invalid page id');
   const prefix = await _getPageAttachmentPrefix(board, pageId);
   const dir    = path.join(ATTACHMENTS_DIR, board, prefix, '_attachments');
   if (!fs.existsSync(dir)) return res.json([]);
@@ -113,8 +135,8 @@ router.get('/:board/notes/attachments/:pageId', async (req, res) => {
 
 router.post('/:board/notes/attachments/:pageId', uploadRateLimit, async (req, res) => {
   const { board, pageId } = req.params;
-  if (!validBoardName(board)) return res.status(400).json({ error: 'Invalid board name' });
-  if (!safePageId(pageId))   return res.status(400).json({ error: 'Invalid page id' });
+  if (!validBoardName(board)) return reject(req, res, 'board', 'Invalid board name');
+  if (!safePageId(pageId))   return reject(req, res, 'pageId', 'Invalid page id');
 
   const prefix    = await _getPageAttachmentPrefix(board, pageId);
   const uploadDir = path.join(ATTACHMENTS_DIR, board, prefix, '_attachments');
@@ -128,7 +150,7 @@ router.post('/:board/notes/attachments/:pageId', uploadRateLimit, async (req, re
   });
 
   multer({ ...MULTER_OPTS, storage }).single('file')(req, res, async err => {
-    if (err)       return res.status(400).json({ error: err.message });
+    if (err)       return uploadError(req, res, err);
     if (!req.file) return res.status(400).json({ error: 'No file uploaded' });
     const originalName = req.file.filename.slice(pageId.length + 1);
     res.json({ name: originalName, size: req.file.size });
@@ -137,8 +159,8 @@ router.post('/:board/notes/attachments/:pageId', uploadRateLimit, async (req, re
 
 router.get('/:board/notes/attachments/:pageId/:filename', async (req, res) => {
   const { board, pageId, filename } = req.params;
-  if (!validBoardName(board) || !safePageId(pageId) || !safeFilename(filename))
-    return res.status(400).json({ error: 'Invalid request' });
+  const bad = badField(board, pageId, safePageId, filename);
+  if (bad) return reject(req, res, bad);
   const prefix = await _getPageAttachmentPrefix(board, pageId);
   const dir    = path.join(ATTACHMENTS_DIR, board, prefix, '_attachments');
   const stored = `${pageId}_${filename}`;
@@ -149,8 +171,8 @@ router.get('/:board/notes/attachments/:pageId/:filename', async (req, res) => {
 
 router.delete('/:board/notes/attachments/:pageId/:filename', writeRateLimit, async (req, res) => {
   const { board, pageId, filename } = req.params;
-  if (!validBoardName(board) || !safePageId(pageId) || !safeFilename(filename))
-    return res.status(400).json({ error: 'Invalid request' });
+  const bad = badField(board, pageId, safePageId, filename);
+  if (bad) return reject(req, res, bad);
   const prefix = await _getPageAttachmentPrefix(board, pageId);
   const dir    = path.join(ATTACHMENTS_DIR, board, prefix, '_attachments');
   try { fs.unlinkSync(path.join(dir, `${pageId}_${filename}`)); } catch {}
@@ -161,7 +183,7 @@ router.delete('/:board/notes/attachments/:pageId/:filename', writeRateLimit, asy
 
 router.get('/:board/cards/attachments', (req, res) => {
   const { board } = req.params;
-  if (!validBoardName(board)) return res.status(400).json({ error: 'Invalid board name' });
+  if (!validBoardName(board)) return reject(req, res, 'board', 'Invalid board name');
   const boardDir = path.join(ATTACHMENTS_DIR, board);
   if (!fs.existsSync(boardDir)) return res.json([]);
   try {
@@ -182,8 +204,8 @@ router.get('/:board/cards/attachments', (req, res) => {
 
 router.get('/:board/cards/attachments/:cardId', (req, res) => {
   const { board, cardId } = req.params;
-  if (!validBoardName(board)) return res.status(400).json({ error: 'Invalid board name' });
-  if (!safeCardId(cardId))   return res.status(400).json({ error: 'Invalid card id' });
+  if (!validBoardName(board)) return reject(req, res, 'board', 'Invalid board name');
+  if (!safeCardId(cardId))   return reject(req, res, 'cardId', 'Invalid card id');
   const dir = path.join(ATTACHMENTS_DIR, board, cardId);
   if (!fs.existsSync(dir)) return res.json([]);
   try {
@@ -196,10 +218,10 @@ router.get('/:board/cards/attachments/:cardId', (req, res) => {
 
 router.post('/:board/cards/attachments/:cardId', uploadRateLimit, (req, res) => {
   const { board, cardId } = req.params;
-  if (!validBoardName(board)) return res.status(400).json({ error: 'Invalid board name' });
-  if (!safeCardId(cardId))   return res.status(400).json({ error: 'Invalid card id' });
+  if (!validBoardName(board)) return reject(req, res, 'board', 'Invalid board name');
+  if (!safeCardId(cardId))   return reject(req, res, 'cardId', 'Invalid card id');
   uploadCard.single('file')(req, res, err => {
-    if (err)       return res.status(400).json({ error: err.message });
+    if (err)       return uploadError(req, res, err);
     if (!req.file) return res.status(400).json({ error: 'No file uploaded' });
     res.json({ name: req.file.filename, size: req.file.size });
   });
@@ -207,8 +229,8 @@ router.post('/:board/cards/attachments/:cardId', uploadRateLimit, (req, res) => 
 
 router.get('/:board/cards/attachments/:cardId/:filename', (req, res) => {
   const { board, cardId, filename } = req.params;
-  if (!validBoardName(board) || !safeCardId(cardId) || !safeFilename(filename))
-    return res.status(400).json({ error: 'Invalid request' });
+  const bad = badField(board, cardId, safeCardId, filename);
+  if (bad) return reject(req, res, bad);
   const root = path.join(ATTACHMENTS_DIR, board, cardId);
   if (!fs.existsSync(path.join(root, filename))) return res.status(404).json({ error: 'Not found' });
   res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
@@ -217,15 +239,15 @@ router.get('/:board/cards/attachments/:cardId/:filename', (req, res) => {
 
 router.delete('/:board/cards/attachments/:cardId/:filename', writeRateLimit, (req, res) => {
   const { board, cardId, filename } = req.params;
-  if (!validBoardName(board) || !safeCardId(cardId) || !safeFilename(filename))
-    return res.status(400).json({ error: 'Invalid request' });
+  const bad = badField(board, cardId, safeCardId, filename);
+  if (bad) return reject(req, res, bad);
   try { fs.unlinkSync(path.join(ATTACHMENTS_DIR, board, cardId, filename)); } catch {}
   res.json({ ok: true });
 });
 
 router.get('/:board/attachment-stats', (req, res) => {
   const { board } = req.params;
-  if (!validBoardName(board)) return res.status(400).json({ error: 'Invalid board name' });
+  if (!validBoardName(board)) return reject(req, res, 'board', 'Invalid board name');
   const boardDir = path.join(ATTACHMENTS_DIR, board);
   if (!fs.existsSync(boardDir)) return res.json({ count: 0, size: 0 });
   let count = 0, size = 0;

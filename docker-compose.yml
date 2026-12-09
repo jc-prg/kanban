@@ -32,6 +32,11 @@ services:
       - "3000:3000"
     volumes:
       - ./data:/app/data
+      # Security log (SECLOG_APP in .env): only the app's own directory — production
+      # SECLOG_DIR=/var/log/seclog/apps/kanban (root:seclog 2775), read by the dashboard's seclog collector
+      - ${SECLOG_DIR:-./data/seclog}:/var/log/seclog
+    group_add:
+      - "${SECLOG_GID:-1500}"   # group seclog — may write into SECLOG_DIR
 
 # Fixed subnet so INTRANET_CIDR in .env (2FA bypass) stays valid
 networks:

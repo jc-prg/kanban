@@ -2,8 +2,9 @@ const crypto  = require('crypto');
 const express = require('express');
 const router  = express.Router();
 const { safeEqual, parseCookies, loginState, issueSessionToken, verifySessionToken,
-        RATE_MAX, LOCKOUT_AFTER, LOCKOUT_MS, twoFaRateLimit, revokeAllSessions } = require('../auth');
+        RATE_MAX, RATE_WINDOW_MS, LOCKOUT_AFTER, LOCKOUT_MS, twoFaRateLimit, revokeAllSessions } = require('../auth');
 const { APP_PASSWORD, SESSION_MAX_AGE_MS } = require('../config');
+const { secEvent, secEventOnce } = require('../seclog');
 const {
   isTwoFactorEnabled, isIntranet, isDeviceTokenValid,
   generateChallenge, discardChallenge, verifyChallenge, isAutoSend, generateDeviceToken, sendCodeEmail,
@@ -13,10 +14,16 @@ router.post('/auth', (req, res) => {
   const ip = req.ip;
   const s  = loginState(ip);
 
-  if (Date.now() < s.lockedUntil)
+  if (Date.now() < s.lockedUntil) {
+    secEventOnce(`login-locked:${ip}`, s.lockedUntil - Date.now(), 'auth.locked',
+      { req, res, severity: 'medium', status: 429, msg: 'login attempt while locked out' });
     return res.status(429).json({ ok: false, error: 'Too many failed attempts. Try again later.' });
-  if (s.count >= RATE_MAX)
+  }
+  if (s.count >= RATE_MAX) {
+    secEventOnce(`login-rate:${ip}`, s.windowStart + RATE_WINDOW_MS - Date.now(), 'auth.locked',
+      { req, res, severity: 'medium', status: 429, msg: 'login rate limit reached' });
     return res.status(429).json({ ok: false, error: 'Too many requests. Try again later.' });
+  }
 
   s.count++;
   const { password } = req.body;
@@ -27,12 +34,17 @@ router.post('/auth', (req, res) => {
       httpOnly: true, sameSite: 'strict', secure, path: '/',
       maxAge: SESSION_MAX_AGE_MS,
     });
+    secEvent('auth.success', { req, user: 'app', msg: 'password login' });
     res.json({ ok: true });
   } else {
     s.consecutive++;
+    secEvent('auth.failed', { req, res, severity: 'low', user: 'app', status: 401, msg: 'invalid password',
+      data: { consecutive: s.consecutive } });
     if (s.consecutive >= LOCKOUT_AFTER) {
       s.lockedUntil = Date.now() + LOCKOUT_MS;
       console.warn(`Login locked for IP ${ip} after ${s.consecutive} consecutive failures`);
+      secEvent('auth.locked', { req, severity: 'medium', user: 'app', msg: `login locked after ${s.consecutive} consecutive failures`,
+        data: { lockout_min: Math.round(LOCKOUT_MS / 60000) } });
     } else {
       console.warn(`Failed login from IP ${ip} (${s.consecutive} consecutive)`);
     }
@@ -46,6 +58,7 @@ router.get('/auth/verify', (req, res) => {
 });
 
 router.post('/auth/logout', (req, res) => {
+  secEvent('auth.logout', { req });
   res.clearCookie('kanban-session', { path: '/', sameSite: 'strict' });
   res.clearCookie('kanban-2fa', { path: '/', sameSite: 'strict' });
   res.json({ ok: true });
@@ -55,6 +68,7 @@ router.post('/auth/logout', (req, res) => {
 // Useful after a suspected compromise — forces re-login on all devices.
 router.post('/auth/revoke-all', (req, res) => {
   revokeAllSessions();
+  secEvent('account.change', { req, severity: 'medium', msg: 'all sessions revoked', tags: ['sessions'] });
   res.clearCookie('kanban-session', { path: '/', sameSite: 'strict' });
   res.clearCookie('kanban-2fa', { path: '/', sameSite: 'strict' });
   res.json({ ok: true });
@@ -97,8 +111,10 @@ router.post('/auth/2fa/verify', twoFaRateLimit, (req, res) => {
   const { challengeId, code } = req.body || {};
   if (!challengeId || !code)
     return res.status(400).json({ error: 'Missing challengeId or code' });
-  if (!verifyChallenge(challengeId, String(code)))
+  if (!verifyChallenge(challengeId, String(code))) {
+    secEvent('auth.2fa_failed', { req, res, severity: 'low', user: 'app', status: 401, msg: 'invalid or expired 2fa code' });
     return res.status(401).json({ error: 'Invalid or expired code' });
+  }
   let token, days;
   try {
     ({ token, days } = generateDeviceToken());
@@ -114,6 +130,7 @@ router.post('/auth/2fa/verify', twoFaRateLimit, (req, res) => {
     path: '/',
     maxAge: days * 86400 * 1000,
   });
+  secEvent('auth.success', { req, user: 'app', msg: '2fa verified, device token issued', tags: ['2fa'] });
   res.json({ ok: true });
 });
 

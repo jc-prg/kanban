@@ -1,6 +1,7 @@
 const crypto = require('crypto');
 const fs     = require('fs');
 const { SESSION_SECRET, SESSION_MAX_AGE_MS, API_KEY, REVOCATION_FILE } = require('./config');
+const { secEvent, secEventOnce, secQuiet } = require('./seclog');
 
 function safeEqual(a, b) {
   const sa = String(a || ''), sb = String(b || '');
@@ -28,7 +29,7 @@ const TWO_FA_WINDOW_MS = 10 * 60 * 1000; // matches challenge TTL
 const TWO_FA_MAX       = 10;             // max verify attempts per window
 const twoFaMap         = new Map();       // ip -> { count, windowStart }
 
-function makeWriteLimiter(map, max) {
+function makeWriteLimiter(map, max, kind) {
   return function writeLimiter(req, res, next) {
     const ip  = req.ip;
     const now = Date.now();
@@ -38,14 +39,17 @@ function makeWriteLimiter(map, max) {
       map.set(ip, s);
     }
     s.count++;
-    if (s.count > max)
+    if (s.count > max) {
+      secEventOnce(`${kind}:${ip}`, s.windowStart + WRITE_WINDOW_MS - now, 'http.ratelimited',
+        { req, res, severity: 'low', status: 429, msg: `${kind} rate limit reached` });
       return res.status(429).json({ error: 'Too many requests. Try again later.' });
+    }
     next();
   };
 }
 
-const writeRateLimit  = makeWriteLimiter(writeMap,  WRITE_MAX);
-const uploadRateLimit = makeWriteLimiter(uploadMap, UPLOAD_MAX);
+const writeRateLimit  = makeWriteLimiter(writeMap,  WRITE_MAX,  'write');
+const uploadRateLimit = makeWriteLimiter(uploadMap, UPLOAD_MAX, 'upload');
 
 function twoFaRateLimit(req, res, next) {
   const ip  = req.ip;
@@ -56,8 +60,11 @@ function twoFaRateLimit(req, res, next) {
     twoFaMap.set(ip, s);
   }
   s.count++;
-  if (s.count > TWO_FA_MAX)
+  if (s.count > TWO_FA_MAX) {
+    secEventOnce(`2fa:${ip}`, s.windowStart + TWO_FA_WINDOW_MS - now, 'auth.locked',
+      { req, res, severity: 'medium', status: 429, msg: '2fa verification rate limit reached' });
     return res.status(429).json({ error: 'Too many verification attempts. Try again later.' });
+  }
   next();
 }
 
@@ -158,8 +165,18 @@ function authenticate(req, res, next) {
   }
 
   const failCount = recordAuthFailure(req.ip);
-  if (failCount > AUTH_FAIL_MAX)
+  if (failCount > AUTH_FAIL_MAX) {
+    const st = authFailMap.get(req.ip);
+    secEventOnce(`authfail:${req.ip}`, st.windowStart + AUTH_FAIL_WINDOW_MS - Date.now(), 'http.ratelimited',
+      { req, res, severity: 'low', status: 429, msg: 'unauthorized request limit reached' });
     return res.status(429).json({ error: 'Too many unauthorized requests. Try again later.' });
+  }
+  // A wrong API key is a failed login; a missing / expired session (the board's change poll after
+  // the session ran out) is not — the proxy still sees it as http.unauthorized.
+  if (bearer || apiKey)
+    secEvent('auth.failed', { req, res, severity: 'low', status: 401, msg: 'invalid api key', data: { via: apiKey ? 'x-api-key' : 'bearer' } });
+  else
+    secQuiet(res);
   res.status(401).json({ error: 'Unauthorized' });
 }
 
@@ -169,5 +186,5 @@ module.exports = {
   loginState, recordAuthFailure,
   writeRateLimit, uploadRateLimit, twoFaRateLimit,
   revokeAllSessions,
-  RATE_MAX, LOCKOUT_AFTER, LOCKOUT_MS,
+  RATE_MAX, RATE_WINDOW_MS, LOCKOUT_AFTER, LOCKOUT_MS,
 };

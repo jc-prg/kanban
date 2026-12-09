@@ -6,10 +6,13 @@ const crypto  = require('crypto');
 const path    = require('path');
 const fs      = require('fs');
 
+const { trustProxyHops } = require('./config');
 const { PORT, HOST, BASE_PATH, BACKUP_INTERVAL_MS, DB_SIZE_INTERVAL_MS, LOG_API_RESPONSES, ATTACHMENTS_DIR, TEST_INSTANCE } = require('./config');
 const { initDb, getCouch, withBoard, withExistingBoard } = require('./db');
 const { initGlobalDb }                    = require('./global-db');
 const { authenticate, parseCookies, writeRateLimit, uploadRateLimit } = require('./auth');
+const { secHttpLogger, secQuiet } = require('./seclog');
+const { secAdminLogger } = require('./seclog-admin');
 const { isTwoFactorEnabled, isIntranet, isDeviceTokenValid, isAutoSend } = require('./twoFactor');
 const { runBackup, runPromptsBackup, runStickiesBackup, checkDataDirectories, refreshDbSize, runOrphanAttachmentCleanup } = require('./backup');
 const { initRecurring } = require('./recurring');
@@ -32,14 +35,18 @@ async function resolveCards(boardName) {
 
 const app = express();
 
-// Trust exactly one upstream reverse proxy (nginx/caddy) so req.ip reflects
-// the real client IP from X-Forwarded-For rather than the proxy's IP.
-// Only enable this when the app is behind a trusted proxy — without it,
+// Trust exactly N upstream reverse proxies (nginx/caddy) so req.ip reflects
+// the real client IP from X-Forwarded-For rather than the proxy's IP (rate limits,
+// 2FA intranet bypass, security log src_ip). TRUST_PROXY = hop count (1 = proxy → app).
+// Only enable this when the app is behind trusted proxies — without it,
 // all clients share one rate-limit bucket; with it in a direct-exposure
 // setup, clients could spoof X-Forwarded-For to bypass rate limits.
-if (process.env.TRUST_PROXY === '1') {
-  app.set('trust proxy', 1);
-}
+// Never "true": every client could then choose its own IP.
+const TRUST_HOPS = trustProxyHops(process.env.TRUST_PROXY);
+if (TRUST_HOPS) app.set('trust proxy', TRUST_HOPS);
+
+// Security log (seclog.js): 401 / 403 / 429 responses not logged explicitly by a route
+app.use(secHttpLogger());
 
 // Security headers
 app.use(helmet({
@@ -181,8 +188,12 @@ site.use('/api', (req, res, next) => {
   if (isIntranet(req.ip)) return next();
   const cookies = parseCookies(req);
   if (isDeviceTokenValid(cookies['kanban-2fa'])) return next();
+  secQuiet(res);   // normal login flow (asks for the code), not an authorization failure
   return res.status(403).json({ error: '2FA_REQUIRED', autoSend: isAutoSend() });
 });
+
+// Security log: admin actions (board management, imports / exports, credentials) — seclog-admin.js
+site.use('/api', secAdminLogger());
 
 site.use('/api', require('./routes/auth'));
 site.use('/api', require('./routes/prompts'));
