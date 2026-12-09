@@ -5,6 +5,7 @@ const { safeEqual, parseCookies, loginState, issueSessionToken, verifySessionTok
         RATE_MAX, RATE_WINDOW_MS, LOCKOUT_AFTER, LOCKOUT_MS, twoFaRateLimit, revokeAllSessions } = require('../auth');
 const { APP_PASSWORD, SESSION_MAX_AGE_MS } = require('../config');
 const { secEvent, secEventOnce } = require('../seclog');
+const { classifyPassword } = require('../pw-class');
 const {
   isTwoFactorEnabled, isIntranet, isDeviceTokenValid,
   generateChallenge, discardChallenge, verifyChallenge, isAutoSend, generateDeviceToken, sendCodeEmail,
@@ -39,7 +40,7 @@ router.post('/auth', (req, res) => {
   } else {
     s.consecutive++;
     secEvent('auth.failed', { req, res, severity: 'low', user: 'app', status: 401, msg: 'invalid password',
-      data: { consecutive: s.consecutive } });
+      data: { consecutive: s.consecutive, ...classifyPassword(password, APP_PASSWORD) } });
     if (s.consecutive >= LOCKOUT_AFTER) {
       s.lockedUntil = Date.now() + LOCKOUT_MS;
       console.warn(`Login locked for IP ${ip} after ${s.consecutive} consecutive failures`);

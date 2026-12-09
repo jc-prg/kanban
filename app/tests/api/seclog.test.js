@@ -1,6 +1,6 @@
 'use strict'
 /**
- * Security log API tests — SL-API-1 … SL-API-9
+ * Security log API tests — SL-API-1 … SL-API-10
  * The app writes SecEvents (backend/seclog.js) for logins, lockouts, invalid API keys,
  * rate limits, admin actions (seclog-admin.js) and rejected attachment ids.
  */
@@ -67,7 +67,24 @@ describe('security log', () => {
     const ev = await events()
     expect(ev).toHaveLength(1)   // not a second time by the 401 fallback
     expect(ev[0]).toMatchObject({ event: 'auth.failed', severity: 'low', src_ip: ip, status: 401, path: '/api/auth', app: 'kanban' })
+    expect(ev[0].data).toMatchObject({ pw_class: 'other', pw_len: 13 })
+    expect(ev[0].data.pw_common).toBeUndefined()
     expect(fs.readFileSync(FILE, 'utf8')).not.toContain('hunter2-wrong')
+  })
+
+  it('SL-API-10: typo of the real password → near_miss without length; wordlist password → common', async () => {
+    const ip = nextIp()
+    await request(app).post('/api/auth').set('X-Forwarded-For', ip).send({ password: 'test-password-corect' })
+    await request(app).post('/api/auth').set('X-Forwarded-For', ip).send({ password: 'Admin123' })
+    const ev = await events()
+    expect(ev.map(e => e.data)).toEqual([
+      { consecutive: 1, pw_class: 'near_miss' },
+      { consecutive: 2, pw_class: 'common', pw_len: 8, pw_common: 'admin123' },
+    ])
+    const raw = fs.readFileSync(FILE, 'utf8')
+    expect(raw).not.toContain('test-password-corect')
+    expect(raw).not.toContain('test-password-correct')
+    expect(raw).not.toContain('Admin123')
   })
 
   it('SL-API-2: 5 failures → auth.locked; further attempts → one more auth.locked', async () => {

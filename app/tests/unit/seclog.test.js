@@ -1,6 +1,6 @@
 'use strict'
 /**
- * Security log writer (backend/seclog.js) — SL-1 … SL-6
+ * Security log writer (backend/seclog.js) — SL-1 … SL-6, password classification (pw-class.js) SL-7 / SL-8
  * SecEvent v1 format: dashboard/concepts/security-logging/02-event-schema.md
  */
 const fs   = require('fs')
@@ -8,6 +8,7 @@ const os   = require('os')
 const path = require('path')
 const seclog = require('../../backend/seclog')
 const { matchAdminAction } = require('../../backend/seclog-admin')
+const { classifyPassword, editDistance } = require('../../backend/pw-class')
 
 const dir  = fs.mkdtempSync(path.join(os.tmpdir(), 'seclog-unit-'))
 const FILE = path.join(dir, 'sub', 'kanban.jsonl')
@@ -104,5 +105,30 @@ describe('seclog', () => {
     expect(matchAdminAction('PUT', '/api/dashboard/config')?.msg).toBe('mail / calendar accounts changed')
     expect(matchAdminAction('GET', '/api/boards')).toBeNull()
     expect(matchAdminAction('PATCH', '/api/alpha/board')).toBeNull()
+  })
+
+  it('SL-7: classifyPassword — near_miss / common / other / empty, never the attempt itself', () => {
+    const real = 'Correct-Horse-42'
+    expect(classifyPassword('Correct-Horse-43', real)).toEqual({ pw_class: 'near_miss' })
+    expect(classifyPassword('correct-Horse-4', real)).toEqual({ pw_class: 'near_miss' })   // 2 edits
+    expect(classifyPassword('Password123', real)).toEqual({ pw_class: 'common', pw_len: 11, pw_common: 'password123' })
+    expect(classifyPassword('Xk9!mQ2#zT', real)).toEqual({ pw_class: 'other', pw_len: 10 })
+    expect(classifyPassword('', real)).toEqual({ pw_class: 'empty' })
+    expect(classifyPassword('   ', real)).toEqual({ pw_class: 'empty' })
+    expect(classifyPassword(undefined, real)).toEqual({ pw_class: 'empty' })
+    expect(classifyPassword({ a: 1 }, real)).toEqual({ pw_class: 'empty' })
+    expect(classifyPassword('x'.repeat(5000), real)).toEqual({ pw_class: 'other', pw_len: 5000 })
+    // near_miss wins over common (the real password may itself be a common word)
+    expect(classifyPassword('admin12', 'admin123')).toEqual({ pw_class: 'near_miss' })
+    for (const a of ['Correct-Horse-43', 'Xk9!mQ2#zT'])
+      expect(JSON.stringify(classifyPassword(a, real))).not.toContain(a)
+  })
+
+  it('SL-8: editDistance stops at max + 1', () => {
+    expect(editDistance('kitten', 'sitting')).toBe(3)
+    expect(editDistance('abc', 'abc')).toBe(0)
+    expect(editDistance('abcd', 'abdc')).toBe(2)
+    expect(editDistance('a', 'abcdef')).toBe(3)
+    expect(editDistance('kitten', 'sitting', 5)).toBe(3)
   })
 })
