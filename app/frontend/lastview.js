@@ -4,7 +4,8 @@
 // - browser: new tab / window (no `app-session` marker in sessionStorage yet), not reached by a link
 //   inside the app;
 // - Home-Screen app (standalone): every launch — a navigation that is no reload / back-forward and has
-//   no same-origin referrer. iOS may keep sessionStorage across app relaunches, so the marker can't tell.
+//   no same-origin referrer — whatever the launch URL is (iOS doesn't always open exactly /today).
+//   iOS may keep sessionStorage across app relaunches, so the marker can't tell.
 // Independent of the login: a lost session shows the login dialog on the restored page.
 // `window._lastViewDebug` holds the decision for the ?vpdebug=1 overlay (viewport.js).
 
@@ -18,10 +19,16 @@ function _lvRestorable(v) {
  * navType = PerformanceNavigationTiming.type ('navigate' | 'reload' | 'back_forward' | 'prerender'), null if unknown.
  */
 function _lvShouldRestore({ standalone, navType, fromApp, fresh, path, last }) {
-  if (path !== '/today')                       return { restore: false, reason: 'not the plain start page' };
-  if (!_lvRestorable(last) || last === '/today') return { restore: false, reason: 'no other last view' };
-  if (fromApp)                                 return { restore: false, reason: 'opened from inside the app' };
-  if (standalone && navType)                   return navType === 'navigate'
+  // Browser: only the plain start page (shared deep links win). Home-Screen app: the launch URL is the
+  // icon's fixed start URL (iOS may add a slash / query / hash, or keep the URL the icon was saved from),
+  // so any page counts — except the one-shot inbox form.
+  if (standalone) {
+    if (/[?&]inbox(?=[=&#]|$)/.test(path || '')) return { restore: false, reason: 'inbox form' };
+  } else if (!/^\/today\/?$/.test(path || ''))   return { restore: false, reason: 'not the plain start page' };
+  if (!_lvRestorable(last))                      return { restore: false, reason: 'no other last view' };
+  if (last === path || (!standalone && last === '/today')) return { restore: false, reason: 'already there' };
+  if (fromApp)                                   return { restore: false, reason: 'opened from inside the app' };
+  if (standalone && navType)                     return navType === 'navigate'
     ? { restore: true, reason: 'app launch' } : { restore: false, reason: `${navType}, not a launch` };
   return fresh ? { restore: true, reason: 'new session' } : { restore: false, reason: 'session already running' };
 }

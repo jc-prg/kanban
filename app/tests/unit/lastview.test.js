@@ -27,12 +27,24 @@ test('LV-2 Home-Screen app: every launch restores, even when sessionStorage surv
   expect(_lvShouldRestore({ ...app, navType: null, fresh: true }).restore).toBe(true)
 })
 
-test('LV-3 only from the plain /today, only to another restorable view', () => {
+test('LV-3 browser: only from the plain /today, only to another restorable view', () => {
+  expect(_lvShouldRestore({ ...base, path: '/today/' }).restore).toBe(true)
   expect(_lvShouldRestore({ ...base, path: '/today?cal=week' }).restore).toBe(false)
   expect(_lvShouldRestore({ ...base, path: '/board/cards' }).restore).toBe(false)
   expect(_lvShouldRestore({ ...base, last: '/today' }).restore).toBe(false)
   expect(_lvShouldRestore({ ...base, last: null }).restore).toBe(false)
   expect(_lvShouldRestore({ ...base, last: '/today?inbox' }).restore).toBe(false)
+})
+
+test('LV-5 Home-Screen app: any launch URL restores (except the inbox form / the same view); reloads do not', () => {
+  const app = { ...base, standalone: true, fresh: false }
+  for (const path of ['/today?x=1', '/today/', '/today#a', '/board/other'])
+    expect(_lvShouldRestore({ ...app, path })).toEqual({ restore: true, reason: 'app launch' })
+  expect(_lvShouldRestore({ ...app, path: '/today?board=x&inbox' }).restore).toBe(false)
+  expect(_lvShouldRestore({ ...app, path: base.last })).toEqual({ restore: false, reason: 'already there' })
+  expect(_lvShouldRestore({ ...app, path: '/today?x=1', navType: 'reload' }).restore).toBe(false)
+  // from the plain /today the last view /today?cal=… is another view
+  expect(_lvShouldRestore({ ...app, last: '/today?cal=week' }).restore).toBe(true)
 })
 
 test('LV-4 _lvRestorable: Today and board pages, never the inbox form or other paths', () => {
