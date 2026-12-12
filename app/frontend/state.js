@@ -208,6 +208,17 @@ const colDupFilter      = new Set(); // colIds with duplicate filter active
 const colPriorityFilter = {};        // colId → priority number (1–5)
 const selectedCards     = new Map(); // cardId → colId (multi-select state)
 
+// Column filters (colour / duplicates / priority) — shared by render and "Move filtered to".
+function columnFilterActive(colId) {
+  return !!(colColorFilter[colId] || colDupFilter.has(colId) || colPriorityFilter[colId]);
+}
+function cardMatchesColumnFilter(colId, card) {
+  const color = colColorFilter[colId], prio = colPriorityFilter[colId];
+  return (!color || card.color === color)
+    && (!colDupFilter.has(colId) || isDuplicateCard(card))
+    && (!prio || card.priority === prio);
+}
+
 // ---- State ----
 let state        = { columns: [] };
 let baseState    = null; // snapshot from last server load — the merge ancestor

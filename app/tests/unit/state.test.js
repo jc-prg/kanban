@@ -481,3 +481,23 @@ describe('cardGroupInfo() unread', () => {
     expect(Object.fromEntries(ctx.cardGroupInfo(cards, '2026-12-09').unread)).toEqual({ A: 2 })
   })
 })
+
+describe('column filter predicate', () => {
+  it('S-23: columnFilterActive / cardMatchesColumnFilter combine colour, priority and duplicate filters', () => {
+    const colId = 'c-filter-test'
+    const [colors, prios, dups] = vm.runInContext('[colColorFilter, colPriorityFilter, colDupFilter]', ctx)
+    expect(ctx.columnFilterActive(colId)).toBe(false)
+    expect(ctx.cardMatchesColumnFilter(colId, { text: 'x' })).toBe(true)
+    colors[colId] = '#f00'
+    prios[colId] = 2
+    expect(ctx.columnFilterActive(colId)).toBe(true)
+    expect(ctx.cardMatchesColumnFilter(colId, { text: 'a', color: '#f00', priority: 2 })).toBe(true)
+    expect(ctx.cardMatchesColumnFilter(colId, { text: 'b', color: '#f00', priority: 3 })).toBe(false)
+    expect(ctx.cardMatchesColumnFilter(colId, { text: 'c', color: '#0f0', priority: 2 })).toBe(false)
+    dups.add(colId)
+    expect(ctx.cardMatchesColumnFilter(colId, { text: 'a', color: '#f00', priority: 2 })).toBe(false)
+    expect(ctx.cardMatchesColumnFilter(colId, { text: 'a', color: '#f00', priority: 2, duplicate: true })).toBe(true)
+    delete colors[colId]; delete prios[colId]; dups.delete(colId)
+    expect(ctx.columnFilterActive(colId)).toBe(false)
+  })
+})

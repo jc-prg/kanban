@@ -304,10 +304,7 @@ function render() {
     const filterColor    = colColorFilter[col.id];
     const filterDup      = colDupFilter.has(col.id);
     const filterPriority = colPriorityFilter[col.id];
-    const filteredCards = col.cards
-      .filter(c => !filterColor    || c.color === filterColor)
-      .filter(c => !filterDup      || isDuplicateCard(c))
-      .filter(c => !filterPriority || c.priority === filterPriority);
+    const filteredCards = col.cards.filter(c => cardMatchesColumnFilter(col.id, c));
     let orderedCards = filteredCards;
     let firstRecurId = null;
     if (isScheduledCol && typeof sortScheduledCards === 'function') {

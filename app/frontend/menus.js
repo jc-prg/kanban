@@ -567,6 +567,8 @@ function showColContextMenu(x, y, colId) {
     dupFilterBtn.querySelector('[data-icon]').nextSibling.textContent = isActive ? '  ✓ Duplicates' : '  Duplicates';
   }
 
+  document.getElementById('colCtxMoveLabel').textContent =
+    columnFilterActive(colId) ? '  Move filtered to' : '  Move all to';
   const submenu = document.getElementById('colCtxMoveSubmenu');
   submenu.innerHTML = state.columns
     .filter(c => c.id !== colId)
@@ -619,13 +621,25 @@ function moveAllCards(fromColId, toColId) {
   const fromCol = state.columns.find(c => c.id === fromColId);
   const toCol   = state.columns.find(c => c.id === toColId);
   if (!fromCol || !toCol) return;
+  // With a column filter only the matching cards move — all of them, loaded or not
+  // (paging / collapsed groups only affect the view). Separators stay where they are.
+  const filtered = columnFilterActive(fromColId);
+  const moving = filtered
+    ? fromCol.cards.filter(c => !isSeparatorCard(c) && cardMatchesColumnFilter(fromColId, c))
+    : fromCol.cards;
+  if (!moving.length) return;
   const _now = new Date().toISOString();
-  fromCol.cards.forEach(c => {
+  moving.forEach(c => {
     recordMove(c, fromCol.title, toCol.title);
     c.lastModified = _now;
   });
-  toCol.cards.push(...fromCol.cards);
-  fromCol.cards = [];
+  toCol.cards.push(...moving);
+  if (filtered) {
+    const ids = new Set(moving.map(c => c.id));
+    fromCol.cards = fromCol.cards.filter(c => !ids.has(c.id));
+  } else {
+    fromCol.cards = [];
+  }
   render();
   schedulesSave();
 }
