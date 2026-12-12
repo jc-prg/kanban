@@ -125,7 +125,7 @@ Integration points (generic, so later widgets only add a folder):
 | `Dockerfile` (`app/` and root) | `COPY widgets/ ./widgets/` |
 | `vitest.config.js` | include `widgets/**/tests/*.test.js` in the matching projects |
 | `playwright.config.js` | `testMatch` also `widgets/**/tests/*.spec.js` |
-| `CLAUDE.md` | widget folder convention + KeePass rows in the tables |
+| `CLAUDE.md`, `docs/*.md` | widget folder convention (CLAUDE.md) + KeePass rows in the file / API tables (`docs/`) |
 
 ---
 
