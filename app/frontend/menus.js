@@ -637,6 +637,10 @@ function moveAllCards(fromColId, toColId) {
   if (filtered) {
     const ids = new Set(moving.map(c => c.id));
     fromCol.cards = fromCol.cards.filter(c => !ids.has(c.id));
+    // The filtered cards are gone — show the column unfiltered again.
+    delete colColorFilter[fromColId];
+    delete colPriorityFilter[fromColId];
+    colDupFilter.delete(fromColId);
   } else {
     fromCol.cards = [];
   }
