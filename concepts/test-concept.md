@@ -112,12 +112,12 @@ All tests use supertest against a running Express app wired to an in-memory or i
 
 | # | Test | Expected |
 |---|---|---|
-| I-1 | `POST /api/:board/import` — plain array | Cards land in Inbox, each with own color |
-| I-2 | `POST /api/:board/import` — `{ relevant, excluded }` | Relevant = green, excluded = red |
-| I-3 | Import job-application objects | `text` = "title \| company \| location", `description` = reason |
-| I-4 | Duplicate card (same `text` already in any column) | Skipped, counted in `skipped` |
-| I-5 | Import creates Inbox column if absent | Column created at position 0 |
-| I-6 | Import with `inboxWithDate: true` | Column title includes today's date |
+| ~~I-1~~ | removed — `POST /api/:board/import` dropped in v1.25.5 (use `/inbox`) | — |
+| ~~I-2~~ | removed — `POST /api/:board/import` dropped in v1.25.5 (use `/inbox`) | — |
+| ~~I-3~~ | removed — `POST /api/:board/import` dropped in v1.25.5 (use `/inbox`) | — |
+| ~~I-4~~ | removed — `POST /api/:board/import` dropped in v1.25.5 (use `/inbox`) | — |
+| ~~I-5~~ | removed — `POST /api/:board/import` dropped in v1.25.5 (use `/inbox`) | — |
+| ~~I-6~~ | removed — `POST /api/:board/import` dropped in v1.25.5 (use `/inbox`) | — |
 | I-7 | `POST /api/:board/move-to/:name` — match by title | 200, card in target column |
 | I-8 | `POST /api/:board/move-to/nonexistent-column` | 404 |
 | I-9 | `POST /api/:board/move-to` — card not found | 404 |
@@ -129,7 +129,8 @@ All tests use supertest against a running Express app wired to an in-memory or i
 | I-15 | `POST /api/:board/inbox` — invalid body (missing `text`) | 400 |
 | I-16 | `POST /api/:board/inbox?dryRun=1` — existing + new + repeated text | `dryRun: true`, same `added` / `duplicate_items` as a real import, board unchanged |
 | I-17 | `POST /api/:board/inbox?dry_run=true` / `?dryRun=0` | alias accepted (nothing saved); `0` imports normally |
-| I-18 | `POST /api/:board/import?dryRun=1` — classified body with duplicates | `dryRun: true`, same relevant / excluded / duplicate split as the real import, board unchanged |
+| I-19 | `POST /api/:board/inbox` with `moves` (card copied / moved from another board) | move history kept; invalid move entries → 400 |
+| ~~I-18~~ | removed — `POST /api/:board/import` dropped in v1.25.5 (use `/inbox`) | — |
 
 ### 1.5 Notes API (`notes.test.js`)
 
@@ -435,6 +436,8 @@ Run against a live server (local or CI Docker Compose). Each test file gets a fr
 | E-M-6 | ~~`[subpages]` in note → child page titles rendered~~ — **removed**: pages no longer have children in v2; only folders contain items |
 
 ### 3.10 Import flow (`import.spec.js`)
+
+> Planned against the removed `/import` endpoint (v1.25.5) — E-I-2 no longer applies; E-I-1 / E-I-3 would target `POST /api/:board/inbox`.
 
 | # | Scenario |
 |---|---|

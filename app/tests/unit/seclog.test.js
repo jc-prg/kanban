@@ -101,7 +101,7 @@ describe('seclog', () => {
     expect(matchAdminAction('DELETE', '/api/boards/alpha')?.msg).toBe('board deleted')
     expect(matchAdminAction('DELETE', '/folder/api/boards/alpha')?.msg).toBe('board deleted')
     expect(matchAdminAction('POST', '/api/boards/alpha/rename')?.msg).toBe('board renamed')
-    expect(matchAdminAction('POST', '/api/alpha/import')?.msg).toBe('cards imported')
+    expect(matchAdminAction('POST', '/api/alpha/inbox')?.msg).toBe('cards imported')
     expect(matchAdminAction('PUT', '/api/dashboard/config')?.msg).toBe('mail / calendar accounts changed')
     expect(matchAdminAction('GET', '/api/boards')).toBeNull()
     expect(matchAdminAction('PATCH', '/api/alpha/board')).toBeNull()

@@ -1579,12 +1579,12 @@ function _renderCardInfoContent(card, container, showTitle, isInline, { titleFie
               moves.push({ at: new Date().toISOString(), from: fromCol?.title || '', to: 'Inbox', board: BOARD_NAME, toBoard: b.name });
               cardData.moves = moves;
             }
-            const importRes = await fetch(`/api/${encodeURIComponent(b.name)}/import`, {
+            const importRes = await fetch(`/api/${encodeURIComponent(b.name)}/inbox`, {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
               body: JSON.stringify([cardData])
             }).then(r => r.json());
-            const newCardId = (importRes.relevant_items?.[0] ?? importRes.duplicate_items?.[0])?.id;
+            const newCardId = (importRes.added_items?.[0] ?? importRes.duplicate_items?.[0])?.id;
             if (newCardId) await _copyCardAttachments(BOARD_NAME, card.id, b.name, newCardId);
             if (mode === 'move' && fromCol) {
               fromCol.cards = fromCol.cards.filter(c => c.id !== card.id);

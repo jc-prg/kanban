@@ -3,7 +3,7 @@
  * E2E — 3.3 Column & card CRUD
  *
  * Each test resets the board to a known seed state before running.
- * Scenarios: E-B-1 … E-B-23, UR-E-1 … UR-E-5 (unread state)
+ * Scenarios: E-B-1 … E-B-24, UR-E-1 … UR-E-5 (unread state)
  */
 const { test, expect } = require('@playwright/test');
 const path = require('path');
@@ -584,7 +584,7 @@ test.describe('3.3 Column & card CRUD', () => {
   });
 
   test('UR-E-4: API-imported card shows as unread', async ({ page }) => {
-    await apiPost(`/api/${BOARD}/import`, [{ text: 'Imported via API' }]);
+    await apiPost(`/api/${BOARD}/inbox`, [{ text: 'Imported via API' }]);
     await page.reload();
     await expect(page.locator('.card--unread').filter({ hasText: 'Imported via API' })).toBeVisible({ timeout: 10_000 });
   });
@@ -608,20 +608,41 @@ test.describe('3.3 Column & card CRUD', () => {
     await expect(page.locator('.card--unread')).toHaveCount(0);
   });
 
-  test('E-B-23: board settings → API Import documents /inbox and /import with this board\'s URLs', async ({ page }) => {
+  test('E-B-23: board settings → API Import documents /inbox with this board\'s URL', async ({ page }) => {
     await page.click('#headerMenuBtn');
     await page.click('#menuSettings');
     await page.locator('#settingsNavList .settings-nav-item', { hasText: 'API Import' }).click();
     const sec = page.locator('#boardApiSection');
     await expect(sec).toBeVisible();
     await expect(sec.locator('[data-api-url="inbox"]')).toHaveText(new RegExp(`^POST https?://[^ ]+/api/${BOARD}/inbox$`));
-    await expect(sec.locator('[data-api-url="import"]')).toHaveText(new RegExp(`/api/${BOARD}/import$`));
+    await expect(sec.locator('[data-api-url="import"]')).toHaveCount(0);
     await expect(sec).toContainText('?dryRun=1');
     await sec.locator('details.api-doc-example').first().locator('summary').click();
     await expect(sec.locator('[data-api-example="inbox"]')).toContainText(`curl -X POST`);
     // global scope does not list it
     await page.locator('#settingsScope [data-scope="global"]').click();
     await expect(sec).toBeHidden();
+  });
+
+  test('E-B-24: card info → Move to board lands the card in the other board\'s Inbox (via /inbox) with its move history', async ({ page }) => {
+    const OTHER = 'e2e-board-mv';
+    await apiDelete(`/api/boards/${OTHER}`).catch(() => {});
+    await apiPost(`/api/boards/${OTHER}`);
+    try {
+      const inboxReq = page.waitForRequest(r => r.method() === 'POST' && new URL(r.url()).pathname.endsWith(`/api/${OTHER}/inbox`));
+      await page.evaluate(() => openCardInfo(state.columns[0].cards.find(c => c.text === 'First Card')));
+      await page.locator('#cardInfoContent [data-ci="move-board"]').click();
+      await page.locator('#_genericCtxMenu .ctx-item', { hasText: OTHER }).click();
+      await inboxReq;
+      await expect(page.locator('.card').filter({ hasText: 'First Card' })).toHaveCount(0);
+
+      const other = await (await fetch(`${BASE_URL}/api/${OTHER}/board`, { headers: authHeaders() })).json();
+      const moved = other.columns.find(c => c.title === 'Inbox')?.cards.find(c => c.text === 'First Card');
+      expect(moved).toBeTruthy();
+      expect(moved.moves.at(-1)).toMatchObject({ board: BOARD, toBoard: OTHER, to: 'Inbox' });
+    } finally {
+      await apiDelete(`/api/boards/${OTHER}`).catch(() => {});
+    }
   });
 
   test('E-B-11: one "Settings" menu item; on a board the dialog starts with the board settings and switches to global', async ({ page }) => {

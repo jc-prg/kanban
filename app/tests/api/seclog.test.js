@@ -145,10 +145,10 @@ describe('security log', () => {
     expect(ev).toHaveLength(0)
   })
 
-  it('SL-API-11: card import → admin.change "cards imported"; ?dryRun=1 → nothing', async () => {
-    await request(app).post('/api/alpha/import?dryRun=1').set(AUTH).set('X-Forwarded-For', nextIp()).send([{ text: 'A' }]).expect(200)
+  it('SL-API-11: /inbox card import → admin.change "cards imported"; ?dryRun=1 → nothing', async () => {
+    await request(app).post('/api/alpha/inbox?dryRun=1').set(AUTH).set('X-Forwarded-For', nextIp()).send([{ text: 'A' }]).expect(200)
     expect(await events()).toHaveLength(0)
-    await request(app).post('/api/alpha/import').set(AUTH).set('X-Forwarded-For', nextIp()).send([{ text: 'A' }]).expect(200)
+    await request(app).post('/api/alpha/inbox').set(AUTH).set('X-Forwarded-For', nextIp()).send([{ text: 'A' }]).expect(200)
     const ev = await events()
     expect(ev).toHaveLength(1)
     expect(ev[0]).toMatchObject({ event: 'admin.change', msg: 'cards imported', data: { board: 'alpha' } })

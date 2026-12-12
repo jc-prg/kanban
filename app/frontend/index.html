@@ -1085,29 +1085,9 @@
             </div>
 
             <div class="api-doc-endpoint">
-              <div class="settings-item-label">Import results — <code>/import</code></div>
-              <div class="prompt-url-row">
-                <code class="prompt-url" data-api-url="import"></code>
-                <button type="button" class="btn prompt-url-copy" data-api-copy="import" title="Copy URL" aria-label="Copy URL">Copy</button>
-              </div>
-              <p class="settings-hint">
-                Body: an array (cards keep their <code>color</code>) or <code>{ "relevant": [ … ], "excluded": [ … ] }</code> — relevant cards
-                turn green, excluded ones red. Items with <code>job-title</code>, <code>company</code>, <code>location</code> become
-                <code>job-title | company | location</code>, <code>reason</code> becomes the description. Items without text are skipped.
-              </p>
-              <details class="api-doc-example">
-                <summary>Example</summary>
-                <pre data-api-example="import"></pre>
-                <pre>{ "relevant": 1, "relevant_items": [ … ],
-  "excluded": 1, "excluded_items": [ … ],
-  "duplicates": 0, "duplicate_items": [] }</pre>
-              </details>
-            </div>
-
-            <div class="api-doc-endpoint">
               <div class="settings-item-label">Dry run</div>
               <p class="settings-hint">
-                Add <code>?dryRun=1</code> to either URL to simulate the import: the response is the same (plus <code>"dryRun": true</code>),
+                Add <code>?dryRun=1</code> to the URL to simulate the import: the response is the same (plus <code>"dryRun": true</code>),
                 so you can see which cards would be added and which are duplicates — nothing is saved. Card ids in a dry run are not the ones a real import assigns.
               </p>
             </div>

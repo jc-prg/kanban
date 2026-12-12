@@ -570,10 +570,9 @@ document.getElementById('twoFactorForm').addEventListener('submit', async () => 
     document.getElementById('settingsContent').scrollTop = 0;
   }
 
-  // Board → API Import: usage of POST /api/<board>/inbox and /import with this board's URLs (static text in index.html)
+  // Board → API Import: usage of POST /api/<board>/inbox with this board's URL (static text in index.html)
   const _BOARD_API_BODIES = {
     inbox:  '[{"text":"Call Anna","priority":2},{"text":"Write report","endDate":"2026-12-31"}]',
-    import: '{"relevant":[{"job-title":"Developer","company":"ACME","location":"Berlin","reason":"Good fit"}],"excluded":[{"text":"Not interesting"}]}',
   };
   function _boardApiUrl(kind) {
     return location.origin + appUrl(`/api/${encodeURIComponent(BOARD_NAME)}/${kind}`);

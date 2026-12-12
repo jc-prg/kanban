@@ -179,7 +179,9 @@ const _inboxCardSchema = {
     location:    { type: 'string', maxLength: 500 },
     done:        { type: 'boolean' },
     doneAt:      { type: 'string' },
-    lastModified: { type: 'string' }
+    lastModified: { type: 'string' },
+    // move history, kept when a card is moved / copied to another board (card info → Move / Copy to board)
+    moves:       { type: 'array', maxItems: 1000, items: _moveSchema }
   }
 };
 const validateInboxCards = ajv.compile({

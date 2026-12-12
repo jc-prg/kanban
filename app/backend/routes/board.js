@@ -258,7 +258,7 @@ router.post('/:board/move-to/:name', writeRateLimit, withBoard(async (req, res, 
   reply(card, targetCol.title, true);
 }));
 
-// `?dryRun=1|true|yes` (alias `dry_run`) on /import and /inbox: simulate, save nothing.
+// `?dryRun=1|true|yes` (alias `dry_run`) on /inbox: simulate, save nothing.
 // Marks `res.locals.dryRun`, so the security log does not report it as an admin change.
 function isDryRun(req, res) {
   const v = req.query.dryRun ?? req.query.dry_run;
@@ -266,78 +266,6 @@ function isDryRun(req, res) {
   if (dry) res.locals.dryRun = true;
   return dry;
 }
-
-router.post('/:board/import', writeRateLimit, withBoard(async (req, res, db) => {
-  const body = req.body;
-  let rawItems;
-  if (Array.isArray(body)) {
-    rawItems = body.map(i => ({ item: i, color: i.color, bucket: 'relevant' }));
-  } else if (body && (Array.isArray(body.relevant) || Array.isArray(body.excluded))) {
-    rawItems = [
-      ...(body.relevant || []).map(i => ({ item: i, color: '#10b981', bucket: 'relevant' })),
-      ...(body.excluded || []).map(i => ({ item: i, color: '#ef4444', bucket: 'excluded' })),
-    ];
-  } else {
-    return res.status(400).json({ error: 'Expected a JSON array or an object with "relevant"/"excluded" arrays' });
-  }
-
-  const data = await loadBoardData(db);
-  const now = new Date();
-  const inboxTitle = (data.settings?.inboxWithDate ?? false)
-    ? `Inbox ${String(now.getDate()).padStart(2,'0')}.${String(now.getMonth()+1).padStart(2,'0')}.`
-    : 'Inbox';
-  let inbox = data.columns.find(c => c.title.toLowerCase() === inboxTitle.toLowerCase());
-  if (!inbox) {
-    inbox = { id: 'id-' + crypto.randomBytes(6).toString('hex'), title: inboxTitle, cards: [], color: '#06b6d4' };
-    data.columns.unshift(inbox);
-  }
-
-  const existingTexts = new Set(data.columns.flatMap(c => c.cards.map(card => card.text)));
-  const relevant_items = [], excluded_items = [], duplicate_items = [];
-  const added = [];
-
-  for (const { item, color, bucket } of rawItems) {
-    const normalized = { ...item };
-    if (normalized['job-title'] || normalized.company || normalized.location) {
-      normalized.text = [normalized['job-title'], normalized.company, normalized.location].filter(Boolean).join(' | ');
-      if (normalized.reason) normalized.description = normalized.reason;
-    }
-    if (!normalized.text) continue;
-
-    const isDuplicate = existingTexts.has(normalized.text);
-    const card = {
-      id: 'id-' + crypto.randomBytes(6).toString('hex'),
-      text: normalized.text,
-      color: color || normalized.color || '#06b6d4',
-      created: new Date().toISOString().slice(0, 10),
-      unread: true,
-    };
-    if (normalized.priority)    card.priority    = normalized.priority;
-    if (normalized.description) card.description = normalized.description;
-    if (normalized.link)        card.link        = normalized.link;
-    if (normalized.startDate)   card.startDate   = normalized.startDate;
-    if (normalized.endDate)     card.endDate     = normalized.endDate;
-    if (normalized.done)        { card.done = true; if (normalized.doneAt) card.doneAt = normalized.doneAt; }
-    if (Array.isArray(normalized.moves) && normalized.moves.length) card.moves = normalized.moves;
-    if (isDuplicate) card.duplicate = true; else existingTexts.add(normalized.text);
-
-    added.push(card);
-    if (isDuplicate) duplicate_items.push(card);
-    else if (bucket === 'excluded') excluded_items.push(card); else relevant_items.push(card);
-  }
-  // New cards go on top (in import order) — never into a separator's group at the end
-  inbox.cards.unshift(...added);
-
-  // ?dryRun=1 (or ?dry_run=1): same result, nothing saved
-  const dryRun = isDryRun(req, res);
-  if (!dryRun) await saveBoardData(db, data);
-  res.json({
-    ...(dryRun ? { dryRun: true } : {}),
-    relevant:   relevant_items.length,  relevant_items,
-    excluded:   excluded_items.length,  excluded_items,
-    duplicates: duplicate_items.length, duplicate_items,
-  });
-}));
 
 router.post('/:board/inbox', writeRateLimit, withBoard(async (req, res, db) => {
   if (!validateInboxCards(req.body))
