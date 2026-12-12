@@ -256,7 +256,7 @@ document.getElementById('twoFactorForm').addEventListener('submit', async () => 
 
   // One "Settings" dialog with two scopes: on a board page a Board | Global switch in the header (starts with
   // Board); elsewhere only the global sections
-  const BOARD_SECTIONS  = ['boardRenameSection', 'importSection', 'webdavSection', 'webhookSection', 'recurringSection',
+  const BOARD_SECTIONS  = ['boardRenameSection', 'importSection', 'webdavSection', 'webhookSection', 'boardApiSection', 'recurringSection',
                            'boardExportSection', 'archiveSection', 'boardDeleteSection'];
   const GLOBAL_SECTIONS = ['dbSection', 'appearanceSection', 'todaySection', 'templatesSection', 'accountsSection',
                            'apiKeySection', 'colorPaletteSection', 'iconLibrarySection', 'promptsSection', 'aboutSection'];
@@ -556,6 +556,7 @@ document.getElementById('twoFactorForm').addEventListener('submit', async () => 
       btn.setAttribute('aria-selected', on);
     });
     if (_settingsScope === 'board') {
+      _renderBoardApiSection();
       loadWebdavSettings();
       loadWebhookSettings();
       if (typeof renderRecurringList === 'function') renderRecurringList();
@@ -568,6 +569,27 @@ document.getElementById('twoFactorForm').addEventListener('submit', async () => 
     buildSettingsNav();
     document.getElementById('settingsContent').scrollTop = 0;
   }
+
+  // Board → API Import: usage of POST /api/<board>/inbox and /import with this board's URLs (static text in index.html)
+  const _BOARD_API_BODIES = {
+    inbox:  '[{"text":"Call Anna","priority":2},{"text":"Write report","endDate":"2026-12-31"}]',
+    import: '{"relevant":[{"job-title":"Developer","company":"ACME","location":"Berlin","reason":"Good fit"}],"excluded":[{"text":"Not interesting"}]}',
+  };
+  function _boardApiUrl(kind) {
+    return location.origin + appUrl(`/api/${encodeURIComponent(BOARD_NAME)}/${kind}`);
+  }
+  function _renderBoardApiSection() {
+    const sec = document.getElementById('boardApiSection');
+    for (const kind of Object.keys(_BOARD_API_BODIES)) {
+      sec.querySelector(`[data-api-url="${kind}"]`).textContent = 'POST ' + _boardApiUrl(kind);
+      sec.querySelector(`[data-api-example="${kind}"]`).textContent =
+        `curl -X POST '${_boardApiUrl(kind)}' \\\n  -H 'x-api-key: <key>' -H 'Content-Type: application/json' \\\n  -d '${_BOARD_API_BODIES[kind]}'`;
+    }
+  }
+  document.getElementById('boardApiSection').addEventListener('click', async e => {
+    const btn = e.target.closest('[data-api-copy]');
+    if (btn && await _mvCopyText(_boardApiUrl(btn.dataset.apiCopy))) flashIndicator(`${ICONS.done} URL copied`);
+  });
 
   document.querySelectorAll('#settingsScope [data-scope]').forEach(btn => {
     btn.addEventListener('click', () => { if (btn.dataset.scope !== _settingsScope) applySettingsScope(btn.dataset.scope); });

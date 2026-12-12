@@ -42,7 +42,7 @@ function secAdminLogger() {
     const a = matchAdminAction(req.method, urlPath)
     if (a) {
       res.on('finish', () => {
-        if (res.statusCode >= 400) return
+        if (res.statusCode >= 400 || res.locals.dryRun) return   // dry runs (?dryRun=1) change nothing
         secEvent('admin.change', {
           req, severity: a.severity, msg: a.msg, tags: ['admin'],
           user: req.authedByApiKey ? 'api-key' : 'app',

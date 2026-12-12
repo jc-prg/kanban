@@ -127,6 +127,9 @@ All tests use supertest against a running Express app wired to an in-memory or i
 | I-13 | `POST /api/:board/inbox` — card with text already in any column | `duplicates: 1`, card still inserted but flagged `duplicate: true` |
 | I-14 | `POST /api/:board/inbox` — `inboxWithDate: true` | Inbox column title includes today's date |
 | I-15 | `POST /api/:board/inbox` — invalid body (missing `text`) | 400 |
+| I-16 | `POST /api/:board/inbox?dryRun=1` — existing + new + repeated text | `dryRun: true`, same `added` / `duplicate_items` as a real import, board unchanged |
+| I-17 | `POST /api/:board/inbox?dry_run=true` / `?dryRun=0` | alias accepted (nothing saved); `0` imports normally |
+| I-18 | `POST /api/:board/import?dryRun=1` — classified body with duplicates | `dryRun: true`, same relevant / excluded / duplicate split as the real import, board unchanged |
 
 ### 1.5 Notes API (`notes.test.js`)
 

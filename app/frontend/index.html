@@ -1052,6 +1052,68 @@
           </div>
         </div>
 
+        <div class="settings-section" id="boardApiSection" data-settings-label="API Import" data-settings-keywords="api import inbox rest curl n8n automation external cards duplicates dry run dryrun simulate json post endpoint" style="display:none">
+          <div class="settings-section-title">
+            <span>API Import</span>
+            <button class="settings-section-toggle" aria-label="Toggle section">▾</button>
+          </div>
+          <div class="settings-section-body api-doc">
+            <p class="settings-item-desc">
+              External tools (n8n, scripts) can add cards to this board's Inbox column. Requests need the API key
+              (Global → API Access) as <code>x-api-key: &lt;key&gt;</code> or <code>Authorization: Bearer &lt;key&gt;</code>.
+              New cards go on top of the Inbox (created when missing; with "Inbox with date" its title carries today's date) and are marked unread.
+              A card whose text already exists on the board — or earlier in the same request — is still added, flagged as duplicate.
+            </p>
+
+            <div class="api-doc-endpoint">
+              <div class="settings-item-label">Add cards — <code>/inbox</code></div>
+              <div class="prompt-url-row">
+                <code class="prompt-url" data-api-url="inbox"></code>
+                <button type="button" class="btn prompt-url-copy" data-api-copy="inbox" title="Copy URL" aria-label="Copy URL">Copy</button>
+              </div>
+              <p class="settings-hint">
+                Body: one card or an array. <code>text</code> is required; optional <code>description</code> (Markdown), <code>link</code>,
+                <code>priority</code> (1–5), <code>color</code>, <code>startDate</code> / <code>endDate</code> (<code>YYYY-MM-DD</code>),
+                <code>location</code>, <code>done</code>. Other fields → 400.
+              </p>
+              <details class="api-doc-example">
+                <summary>Example</summary>
+                <pre data-api-example="inbox"></pre>
+                <pre>{ "added": 1, "added_items": [ … ],
+  "duplicates": 1, "duplicate_items": [ { "text": "Call Anna", "duplicate": true, … } ] }</pre>
+              </details>
+            </div>
+
+            <div class="api-doc-endpoint">
+              <div class="settings-item-label">Import results — <code>/import</code></div>
+              <div class="prompt-url-row">
+                <code class="prompt-url" data-api-url="import"></code>
+                <button type="button" class="btn prompt-url-copy" data-api-copy="import" title="Copy URL" aria-label="Copy URL">Copy</button>
+              </div>
+              <p class="settings-hint">
+                Body: an array (cards keep their <code>color</code>) or <code>{ "relevant": [ … ], "excluded": [ … ] }</code> — relevant cards
+                turn green, excluded ones red. Items with <code>job-title</code>, <code>company</code>, <code>location</code> become
+                <code>job-title | company | location</code>, <code>reason</code> becomes the description. Items without text are skipped.
+              </p>
+              <details class="api-doc-example">
+                <summary>Example</summary>
+                <pre data-api-example="import"></pre>
+                <pre>{ "relevant": 1, "relevant_items": [ … ],
+  "excluded": 1, "excluded_items": [ … ],
+  "duplicates": 0, "duplicate_items": [] }</pre>
+              </details>
+            </div>
+
+            <div class="api-doc-endpoint">
+              <div class="settings-item-label">Dry run</div>
+              <p class="settings-hint">
+                Add <code>?dryRun=1</code> to either URL to simulate the import: the response is the same (plus <code>"dryRun": true</code>),
+                so you can see which cards would be added and which are duplicates — nothing is saved. Card ids in a dry run are not the ones a real import assigns.
+              </p>
+            </div>
+          </div>
+        </div>
+
         <div class="settings-section" id="appearanceSection" data-settings-label="Appearance" data-settings-keywords="skin theme look style design glass colors appearance widgets" style="display:none">
           <div class="settings-section-title">
             <span>Appearance</span>

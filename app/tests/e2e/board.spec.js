@@ -3,7 +3,7 @@
  * E2E — 3.3 Column & card CRUD
  *
  * Each test resets the board to a known seed state before running.
- * Scenarios: E-B-1 … E-B-22, UR-E-1 … UR-E-5 (unread state)
+ * Scenarios: E-B-1 … E-B-23, UR-E-1 … UR-E-5 (unread state)
  */
 const { test, expect } = require('@playwright/test');
 const path = require('path');
@@ -606,6 +606,22 @@ test.describe('3.3 Column & card CRUD', () => {
     await page.reload();
     await expect(page.locator('.card').filter({ hasText: 'First Card' })).toBeVisible();
     await expect(page.locator('.card--unread')).toHaveCount(0);
+  });
+
+  test('E-B-23: board settings → API Import documents /inbox and /import with this board\'s URLs', async ({ page }) => {
+    await page.click('#headerMenuBtn');
+    await page.click('#menuSettings');
+    await page.locator('#settingsNavList .settings-nav-item', { hasText: 'API Import' }).click();
+    const sec = page.locator('#boardApiSection');
+    await expect(sec).toBeVisible();
+    await expect(sec.locator('[data-api-url="inbox"]')).toHaveText(new RegExp(`^POST https?://[^ ]+/api/${BOARD}/inbox$`));
+    await expect(sec.locator('[data-api-url="import"]')).toHaveText(new RegExp(`/api/${BOARD}/import$`));
+    await expect(sec).toContainText('?dryRun=1');
+    await sec.locator('details.api-doc-example').first().locator('summary').click();
+    await expect(sec.locator('[data-api-example="inbox"]')).toContainText(`curl -X POST`);
+    // global scope does not list it
+    await page.locator('#settingsScope [data-scope="global"]').click();
+    await expect(sec).toBeHidden();
   });
 
   test('E-B-11: one "Settings" menu item; on a board the dialog starts with the board settings and switches to global', async ({ page }) => {

@@ -404,6 +404,66 @@ describe('POST /:board/inbox — invalid body', () => {
   })
 })
 
+describe('POST /:board/import — dry run', () => {
+  const columns = [{ id: 'col-1', title: 'Backlog', cards: [{ id: 'c1', text: 'Existing task' }] }]
+  beforeEach(() => {
+    mockDbCtx.db = makeMockDb({ columns: structuredClone(columns) })
+  })
+
+  it('I-18: ?dryRun=1 → same relevant / excluded / duplicate result, nothing saved', async () => {
+    const body = { relevant: [{ text: 'Existing task' }, { text: 'Good job' }], excluded: [{ text: 'Bad job' }, { text: 'Good job' }] }
+    const dry = await request(app).post(`/api/${BOARD}/import?dryRun=1`).set(AUTH).send(body)
+
+    expect(dry.status).toBe(200)
+    expect(dry.body.dryRun).toBe(true)
+    expect(dry.body.relevant_items.map(c => c.text)).toEqual(['Good job'])
+    expect(dry.body.excluded_items.map(c => c.text)).toEqual(['Bad job'])
+    expect(dry.body.duplicate_items.map(c => c.text)).toEqual(['Existing task', 'Good job'])
+    expect(mockDbCtx.db.getLastSaved().columns).toEqual(columns)
+
+    // the real import returns the same counts
+    const real = await request(app).post(`/api/${BOARD}/import`).set(AUTH).send(body)
+    expect(real.body.dryRun).toBeUndefined()
+    for (const k of ['relevant', 'excluded', 'duplicates']) expect(real.body[k]).toBe(dry.body[k])
+    expect(mockDbCtx.db.getLastSaved().columns.find(c => c.title === 'Inbox').cards).toHaveLength(4)
+  })
+})
+
+describe('POST /:board/inbox — dry run', () => {
+  const columns = [{ id: 'col-1', title: 'Backlog', cards: [{ id: 'c1', text: 'Existing task' }] }]
+  beforeEach(() => {
+    mockDbCtx.db = makeMockDb({ columns: structuredClone(columns) })
+  })
+
+  it('I-16: ?dryRun=1 → same added / duplicate result, nothing saved', async () => {
+    const res = await request(app)
+      .post(`/api/${BOARD}/inbox?dryRun=1`)
+      .set(AUTH)
+      .send([{ text: 'Existing task' }, { text: 'New task' }, { text: 'New task' }])
+
+    expect(res.status).toBe(200)
+    expect(res.body.dryRun).toBe(true)
+    expect(res.body.added).toBe(1)
+    expect(res.body.added_items[0].text).toBe('New task')
+    expect(res.body.duplicates).toBe(2)
+    expect(res.body.duplicate_items.map(c => c.text)).toEqual(['Existing task', 'New task'])
+    expect(res.body.duplicate_items.every(c => c.duplicate === true)).toBe(true)
+    expect(mockDbCtx.db.getLastSaved().columns).toEqual(columns)
+  })
+
+  it('I-17: ?dry_run=true is accepted too; ?dryRun=0 imports normally', async () => {
+    const dry = await request(app).post(`/api/${BOARD}/inbox?dry_run=true`).set(AUTH).send({ text: 'X' })
+    expect(dry.body.dryRun).toBe(true)
+    expect(mockDbCtx.db.getLastSaved().columns).toEqual(columns)
+
+    const real = await request(app).post(`/api/${BOARD}/inbox?dryRun=0`).set(AUTH).send({ text: 'X' })
+    expect(real.body.dryRun).toBeUndefined()
+    expect(real.body.added).toBe(1)
+    const inbox = mockDbCtx.db.getLastSaved().columns.find(c => c.title === 'Inbox')
+    expect(inbox.cards.some(c => c.text === 'X')).toBe(true)
+  })
+})
+
 // ---------------------------------------------------------------------------
 // Unread flag on API-created cards (UR-2 … UR-4)
 // ---------------------------------------------------------------------------

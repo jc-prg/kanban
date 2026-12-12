@@ -937,6 +937,17 @@ select.settings-select-input { width: auto; min-width: 70px; cursor: pointer; }
   overflow-wrap: anywhere;
 }
 .prompt-url-copy { flex: none; }
+/* Board → API Import (usage of /inbox and /import) */
+.api-doc code { font-family: monospace; font-size: 0.9em; }
+.api-doc-endpoint { margin-top: 14px; }
+.api-doc-endpoint > .settings-item-label { margin-bottom: 4px; }
+.api-doc-example { margin-top: 6px; font-size: 0.75rem; }
+.api-doc-example summary { cursor: pointer; color: var(--text-muted); }
+.api-doc-example pre {
+  margin: 6px 0 0; padding: 8px 10px; border-radius: 6px;
+  background: var(--bg-inset, rgba(0,0,0,0.15)); font-size: 0.72rem;
+  white-space: pre-wrap; overflow-wrap: anywhere;
+}
 .prompt-panel-actions { display: flex; justify-content: flex-end; margin-top: 8px; }
 .prompts-save-msg-error { color: var(--danger); }
 

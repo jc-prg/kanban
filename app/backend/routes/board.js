@@ -258,6 +258,15 @@ router.post('/:board/move-to/:name', writeRateLimit, withBoard(async (req, res, 
   reply(card, targetCol.title, true);
 }));
 
+// `?dryRun=1|true|yes` (alias `dry_run`) on /import and /inbox: simulate, save nothing.
+// Marks `res.locals.dryRun`, so the security log does not report it as an admin change.
+function isDryRun(req, res) {
+  const v = req.query.dryRun ?? req.query.dry_run;
+  const dry = typeof v === 'string' && /^(1|true|yes)$/i.test(v);
+  if (dry) res.locals.dryRun = true;
+  return dry;
+}
+
 router.post('/:board/import', writeRateLimit, withBoard(async (req, res, db) => {
   const body = req.body;
   let rawItems;
@@ -319,8 +328,11 @@ router.post('/:board/import', writeRateLimit, withBoard(async (req, res, db) => 
   // New cards go on top (in import order) — never into a separator's group at the end
   inbox.cards.unshift(...added);
 
-  await saveBoardData(db, data);
+  // ?dryRun=1 (or ?dry_run=1): same result, nothing saved
+  const dryRun = isDryRun(req, res);
+  if (!dryRun) await saveBoardData(db, data);
   res.json({
+    ...(dryRun ? { dryRun: true } : {}),
     relevant:   relevant_items.length,  relevant_items,
     excluded:   excluded_items.length,  excluded_items,
     duplicates: duplicate_items.length, duplicate_items,
@@ -359,8 +371,11 @@ router.post('/:board/inbox', writeRateLimit, withBoard(async (req, res, db) => {
     if (isDuplicate) duplicate_items.push(card); else added_items.push(card);
   }
 
-  await saveBoardData(db, data);
+  // ?dryRun=1 (or ?dry_run=1): same result, nothing saved
+  const dryRun = isDryRun(req, res);
+  if (!dryRun) await saveBoardData(db, data);
   res.json({
+    ...(dryRun ? { dryRun: true } : {}),
     added: added_items.length, added_items,
     duplicates: duplicate_items.length, duplicate_items,
   });
