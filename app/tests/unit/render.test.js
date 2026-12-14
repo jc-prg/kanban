@@ -153,3 +153,20 @@ describe('cardLocationMetaHtml', () => {
     expect(globalThis.cardLocationMetaHtml('  ')).toBe('')
   })
 })
+
+// ---------------------------------------------------------------------------
+// countCheckboxes
+// ---------------------------------------------------------------------------
+describe('countCheckboxes', () => {
+  beforeAll(() => {
+    if (!globalThis.marked) (0, eval)(fs.readFileSync(path.join(FRONTEND, 'vendor-libs/marked.min.js'), 'utf8'))
+  })
+
+  it('R-10: counts the task items marked renders — not NBSP lines or code blocks; nested, * and ordered count', () => {
+    const desc = '- A\n  - [x] nbsp\n  - [ ] nbsp\n  - [x] nested done\n```\n- [ ] in code\n```\n* [ ] star\n1. [X] ordered\n> - [ ] quoted\n'
+    expect(globalThis.countCheckboxes(desc)).toEqual({ done: 2, total: 4 })
+    expect(globalThis.countCheckboxes('no tasks here')).toBeNull()
+    expect(globalThis.countCheckboxes('```\n- [ ] only in code\n```')).toBeNull()
+    expect(globalThis.countCheckboxes('')).toBeNull()
+  })
+})

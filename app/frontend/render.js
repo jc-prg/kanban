@@ -18,12 +18,37 @@ function cardLocationMetaHtml(location) {
   return `<span class="card-location" title="${escHtml(loc)}" aria-label="Location: ${escHtml(loc)}">${pin}</span>`;
 }
 
+// Task progress of a description: the task items marked renders as checkboxes (same source as the preview's
+// click mapping in editor.js `_taskCheckPositions`), so task-like lines marked doesn't render — no-break space
+// after "-", inside code blocks — aren't counted, and "*" / "+" / ordered task items are. Runs for every card on
+// every render: descriptions without "[ ]" / "[x]" skip the lexer, results are cached per description text.
+const _cbxCache = new Map();
+const _CBX_CACHE_MAX = 500;
+
 function countCheckboxes(desc) {
-  if (!desc) return null;
-  const total = (desc.match(/^\s*- \[[ xX]\]/mg) || []).length;
-  if (!total) return null;
-  const done = (desc.match(/^\s*- \[[xX]\]/mg) || []).length;
-  return { done, total };
+  if (!desc || !/\[[ xX]\]/.test(desc)) return null;
+  if (_cbxCache.has(desc)) return _cbxCache.get(desc);
+  let done = 0, total = 0;
+  if (window.marked) {
+    const walk = tokens => {
+      for (const t of tokens || []) {
+        if (t.type === 'list') {
+          for (const item of t.items) {
+            if (item.task) { total++; if (item.checked) done++; }
+            walk(item.tokens);
+          }
+        } else if (t.tokens) walk(t.tokens);   // blockquotes
+      }
+    };
+    walk(marked.lexer(desc));
+  } else {
+    total = (desc.match(/^[ \t]*[-*+][ \t]+\[[ xX]\]/mg) || []).length;
+    done  = (desc.match(/^[ \t]*[-*+][ \t]+\[[xX]\]/mg) || []).length;
+  }
+  const res = total ? { done, total } : null;
+  if (_cbxCache.size >= _CBX_CACHE_MAX) _cbxCache.delete(_cbxCache.keys().next().value);
+  _cbxCache.set(desc, res);
+  return res;
 }
 
 function safeLink(url) {
