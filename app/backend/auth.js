@@ -22,8 +22,14 @@ const authFailMap         = new Map();      // ip -> { count, windowStart }
 const WRITE_WINDOW_MS  = 15 * 60 * 1000;  // 15-minute window for write rate limiting
 const WRITE_MAX        = 200;              // max write requests per window
 const UPLOAD_MAX       = 30;              // max upload requests per window
+// Mail drafts are auto-saved (3 s after typing pauses, at least every 30 s) — they get their own,
+// larger budget so a long message neither stops being saved nor blocks sending (own budget as well)
+const MAIL_DRAFT_MAX   = 400;             // max draft saves per window (≈ one per 2.25 s)
+const MAIL_SEND_MAX    = 30;              // max sends per window
 const writeMap         = new Map();        // ip -> { count, windowStart }
 const uploadMap        = new Map();        // ip -> { count, windowStart }
+const mailDraftMap     = new Map();        // ip -> { count, windowStart }
+const mailSendMap      = new Map();        // ip -> { count, windowStart }
 
 const TWO_FA_WINDOW_MS = 10 * 60 * 1000; // matches challenge TTL
 const TWO_FA_MAX       = 10;             // max verify attempts per window
@@ -50,6 +56,8 @@ function makeWriteLimiter(map, max, kind) {
 
 const writeRateLimit  = makeWriteLimiter(writeMap,  WRITE_MAX,  'write');
 const uploadRateLimit = makeWriteLimiter(uploadMap, UPLOAD_MAX, 'upload');
+const mailDraftRateLimit = makeWriteLimiter(mailDraftMap, MAIL_DRAFT_MAX, 'mail-draft');
+const mailSendRateLimit  = makeWriteLimiter(mailSendMap,  MAIL_SEND_MAX,  'mail-send');
 
 function twoFaRateLimit(req, res, next) {
   const ip  = req.ip;
@@ -184,7 +192,8 @@ module.exports = {
   safeEqual, parseCookies, authenticate,
   issueSessionToken, verifySessionToken,
   loginState, recordAuthFailure,
-  writeRateLimit, uploadRateLimit, twoFaRateLimit,
+  writeRateLimit, uploadRateLimit, mailDraftRateLimit, mailSendRateLimit, twoFaRateLimit,
+  MAIL_DRAFT_MAX, MAIL_SEND_MAX,
   revokeAllSessions,
   RATE_MAX, RATE_WINDOW_MS, LOCKOUT_AFTER, LOCKOUT_MS,
 };

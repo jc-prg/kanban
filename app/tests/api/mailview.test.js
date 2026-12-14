@@ -1267,3 +1267,15 @@ test('MVA-54 GET mailbox-size — storage quota when the server reports one, els
   expect(calls('lock')).toEqual([])   // no folder pass with a quota
   expect((await request(app).get('/api/dashboard/mail/ma-x/mailbox-size').set(AUTH)).status).toBe(404)
 })
+
+test('MVA-55 draft auto-saves have their own rate limit — many saves neither fail nor block sending', async () => {
+  const { MAIL_DRAFT_MAX } = await import('../../backend/auth.js')
+  expect(MAIL_DRAFT_MAX).toBeGreaterThanOrEqual(300)   // autosave: one save per 3 s pause over 15 min
+  _storedConfig.mailAccounts[0].smtp = { host: 'smtp.ex.com' }
+  imap.folders = [{ path: 'Drafts', specialUse: '\\Drafts', flags: new Set() }]
+  imap.appendUid = 60
+  for (let i = 0; i < 35; i++) {   // more than the 30 uploads the shared limit used to allow
+    expect((await _draft({ to: 'bob@ex.com', subject: 'Long', text: `v${i}` })).status).toBe(200)
+  }
+  expect((await _send({ to: 'bob@ex.com', subject: 'Long', text: 'final' })).status).toBe(200)
+})

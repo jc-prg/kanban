@@ -2,7 +2,7 @@
 const express = require('express');
 const multer  = require('multer');
 const router  = express.Router();
-const { writeRateLimit, uploadRateLimit }         = require('../auth');
+const { writeRateLimit, mailDraftRateLimit, mailSendRateLimit } = require('../auth');
 const { getDashboardConfig, saveDashboardConfig, getMailAccount, getCalAccount, getRecentFolders, addRecentFolder,
         getMailCardLinks, addMailCardLink, getTrustedSenders, setTrustedSender,
         getHiddenFolders, setHiddenFolders } = require('../global-db');
@@ -687,7 +687,7 @@ async function _mailUpload(req, res, validate) {
 
 // POST /api/dashboard/mail/:accountId/send — multipart: `payload` (JSON) + `files`; a continued draft
 // (`draftUid`) is deleted once the message is sent
-router.post('/dashboard/mail/:accountId/send', uploadRateLimit, withHandler(async (req, res) => {
+router.post('/dashboard/mail/:accountId/send', mailSendRateLimit, withHandler(async (req, res) => {
   const up = await _mailUpload(req, res, validateMailSend);
   if (!up) return;
   const { account, payload, attachments } = up;
@@ -708,7 +708,7 @@ router.post('/dashboard/mail/:accountId/send', uploadRateLimit, withHandler(asyn
 // POST /api/dashboard/mail/:accountId/draft — the message being written as a draft (multipart like /send;
 // recipients optional). `draftUid` = the previous version: its attachments listed in `draftParts` are taken
 // over, then it is replaced. Returns { ok, uid, folder, messageId, attachments } (the new draft's attachments).
-router.post('/dashboard/mail/:accountId/draft', uploadRateLimit, withHandler(async (req, res) => {
+router.post('/dashboard/mail/:accountId/draft', mailDraftRateLimit, withHandler(async (req, res) => {
   const up = await _mailUpload(req, res, validateMailDraft);
   if (!up) return;
   const { account, payload, attachments } = up;
