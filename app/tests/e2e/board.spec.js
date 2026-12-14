@@ -245,23 +245,28 @@ test.describe('3.3 Column & card CRUD', () => {
   });
 
   // E-B-25 -----------------------------------------------------------------
-  test('E-B-25: preview checkbox toggles its own line even when earlier task-like lines are not rendered as tasks', async ({ page }) => {
-    // "- [x]" (no-break space) and a task inside a code block are no tasks for marked — they must not shift the clicks
-    const desc = '- A\n  - [x] nbsp one\n  - [ ] nbsp two\n```\n- [ ] in code\n```\n- [ ] real one\n- [ ] real two\n';
+  test('E-B-25: preview checkboxes — Unicode spaces in task prefixes render as tasks, code blocks don\'t; each click toggles its own line', async ({ page }) => {
+    // "-\u00a0[x]" / "[\u00a0]" (no-break spaces, e.g. pasted from mails) are tasks; "- [ ]" in a code block is not
+    const desc = '- A\n  -\u00a0[x] nbsp one\n  - [\u00a0] nbsp two\n```\n- [ ] in code\n```\n- [ ] real one\n- [ ] real two\n';
     const seed = structuredClone(SEED_STATE);
     seed.columns[0].cards[0].description = desc;
     await apiPut(`/api/${BOARD}/board`, seed);
     await page.reload();
+    await expect(page.locator('.card').filter({ hasText: 'First Card' }).first().locator('.task-count')).toHaveText('1/4');
     await page.locator('.card').filter({ hasText: 'First Card' }).first().click();
     const boxes = page.locator('#cardDesc-mount .cm-preview input[type="checkbox"]');
-    await expect(boxes).toHaveCount(2);
+    await expect(boxes).toHaveCount(4);
+    await expect(boxes.nth(0)).toBeChecked();
     await boxes.nth(1).click();
     await expect(boxes.nth(1)).toBeChecked();
-    await expect(boxes.nth(0)).not.toBeChecked();
+    await boxes.nth(3).click();
+    await expect(boxes.nth(3)).toBeChecked();
+    await expect(boxes.nth(2)).not.toBeChecked();
     const text = await page.evaluate(() => getEditorValue('cardDesc'));
+    expect(text).toContain('- [x] nbsp two');
     expect(text).toContain('- [x] real two');
     expect(text).toContain('- [ ] real one');
-    expect(text).toContain('- [x] nbsp one');
+    expect(text).toContain('-\u00a0[x] nbsp one');
     expect(text).toContain('- [ ] in code');
   });
 

@@ -20,6 +20,21 @@ function enhanceMarkdownPreview(container) {
 // Disable setext headings (text followed by --- or ===) so --- is always <hr>
 marked.use({ tokenizer: { lheading() { return undefined; } } });
 
+// Task lines with Unicode spaces (no-break space etc., e.g. pasted from mails / web pages) in the list prefix
+// ("- [x]", "- [ ]", indentation): marked only takes ASCII spaces, so they would render as plain text.
+// Each such space becomes ' ' — same length, so source offsets stay valid. Applied to every marked.parse (hook);
+// callers of marked.lexer (editor.js _taskCheckPositions, render.js countCheckboxes) call it themselves.
+const _MD_USP = '\\u00a0\\u1680\\u2000-\\u200a\\u202f\\u205f\\u3000';
+const _MD_TASK_PREFIX_RE = new RegExp(
+  `^[ \\t${_MD_USP}]*(?:[-*+]|\\d{1,9}[.)])[ \\t${_MD_USP}]+\\[[ xX${_MD_USP}]\\](?=[ \\t${_MD_USP}]|$)`, 'gm');
+const _MD_USP_ANY = new RegExp(`[${_MD_USP}]`);
+const _MD_USP_ALL = new RegExp(`[${_MD_USP}]`, 'g');
+function mdNormalizeTaskSpaces(md) {
+  if (!md || !_MD_USP_ANY.test(md)) return md;
+  return md.replace(_MD_TASK_PREFIX_RE, m => m.replace(_MD_USP_ALL, ' '));
+}
+marked.use({ hooks: { preprocess: mdNormalizeTaskSpaces } });
+
 // ==text== → <mark>text</mark>
 marked.use({
   extensions: [{

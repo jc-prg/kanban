@@ -169,4 +169,15 @@ describe('countCheckboxes', () => {
     expect(globalThis.countCheckboxes('```\n- [ ] only in code\n```')).toBeNull()
     expect(globalThis.countCheckboxes('')).toBeNull()
   })
+
+  it('R-11: Unicode spaces in a task prefix count as spaces (mdNormalizeTaskSpaces, cards.js) — same length, only task prefixes', () => {
+    const src = fs.readFileSync(path.join(FRONTEND, 'cards.js'), 'utf8')
+    const a = src.indexOf('const _MD_USP ='), b = src.indexOf('marked.use({ hooks: { preprocess: mdNormalizeTaskSpaces')
+    ;(0, eval)(src.slice(a, b).replace(/^const /gm, 'var '))
+    const desc = '- A\n  -\u00a0[x] one\n  - [\u00a0] two\n\u00a0\u00a0- [ ] three\ntext\u00a0with nbsp\n'
+    const norm = globalThis.mdNormalizeTaskSpaces(desc)
+    expect(norm.length).toBe(desc.length)
+    expect(norm).toBe('- A\n  - [x] one\n  - [ ] two\n  - [ ] three\ntext\u00a0with nbsp\n')
+    expect(globalThis.countCheckboxes(desc)).toEqual({ done: 1, total: 3 })
+  })
 })

@@ -177,10 +177,13 @@ function _annotateBlocks(el, text) {
 
 // Source offsets of the ' ' / 'x' inside every task checkbox marked renders, in document order (-1 when not found).
 // Taken from marked's own tokens, not a regex over the text: lines a regex counts but marked doesn't render as a
-// task (no-break space after "-", task syntax inside code blocks …) would shift every later click onto an earlier box.
+// task (task syntax inside code blocks …) would shift every later click onto an earlier box. Unicode spaces in task
+// prefixes count as spaces (mdNormalizeTaskSpaces, cards.js), as in marked.parse.
 function _taskCheckPositions(text) {
   const out = [];
   if (!window.marked) return out;
+  // Same text marked.parse sees (preprocess hook in cards.js) — length-preserving, so offsets match the source
+  if (window.mdNormalizeTaskSpaces) text = window.mdNormalizeTaskSpaces(text);
   let cursor = 0;
   const walk = tokens => {
     for (const t of tokens || []) {
@@ -211,8 +214,8 @@ function _enhanceCheckboxes(entry) {
       const pos = _taskCheckPositions(text)[i];
       if (pos == null || pos < 0) return;
       const ch = text[pos];
-      if (ch !== ' ' && ch !== 'x' && ch !== 'X') return;
-      entry.view.dispatch({ changes: { from: pos, to: pos + 1, insert: ch === ' ' ? 'x' : ' ' } });
+      if (ch == null || ch === '\n' || ch === ']') return;
+      entry.view.dispatch({ changes: { from: pos, to: pos + 1, insert: ch === 'x' || ch === 'X' ? ' ' : 'x' } });
       _renderPreview(entry, entry.view.state.doc.toString());
     });
   });

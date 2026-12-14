@@ -19,8 +19,8 @@ function cardLocationMetaHtml(location) {
 }
 
 // Task progress of a description: the task items marked renders as checkboxes (same source as the preview's
-// click mapping in editor.js `_taskCheckPositions`), so task-like lines marked doesn't render — no-break space
-// after "-", inside code blocks — aren't counted, and "*" / "+" / ordered task items are. Runs for every card on
+// click mapping in editor.js `_taskCheckPositions`), so task-like lines marked doesn't render (inside code blocks)
+// aren't counted, and "*" / "+" / ordered task items are. Runs for every card on
 // every render: descriptions without "[ ]" / "[x]" skip the lexer, results are cached per description text.
 const _cbxCache = new Map();
 const _CBX_CACHE_MAX = 500;
@@ -40,7 +40,8 @@ function countCheckboxes(desc) {
         } else if (t.tokens) walk(t.tokens);   // blockquotes
       }
     };
-    walk(marked.lexer(desc));
+    // Same text marked.parse sees (Unicode spaces in task prefixes → ' ', hook in cards.js)
+    walk(marked.lexer(typeof mdNormalizeTaskSpaces === 'function' ? mdNormalizeTaskSpaces(desc) : desc));
   } else {
     total = (desc.match(/^[ \t]*[-*+][ \t]+\[[ xX]\]/mg) || []).length;
     done  = (desc.match(/^[ \t]*[-*+][ \t]+\[[xX]\]/mg) || []).length;
