@@ -244,6 +244,27 @@ test.describe('3.3 Column & card CRUD', () => {
     await expect(page.locator('#cardDesc-mount .cm-editor')).toBeHidden();
   });
 
+  // E-B-25 -----------------------------------------------------------------
+  test('E-B-25: preview checkbox toggles its own line even when earlier task-like lines are not rendered as tasks', async ({ page }) => {
+    // "- [x]" (no-break space) and a task inside a code block are no tasks for marked — they must not shift the clicks
+    const desc = '- A\n  - [x] nbsp one\n  - [ ] nbsp two\n```\n- [ ] in code\n```\n- [ ] real one\n- [ ] real two\n';
+    const seed = structuredClone(SEED_STATE);
+    seed.columns[0].cards[0].description = desc;
+    await apiPut(`/api/${BOARD}/board`, seed);
+    await page.reload();
+    await page.locator('.card').filter({ hasText: 'First Card' }).first().click();
+    const boxes = page.locator('#cardDesc-mount .cm-preview input[type="checkbox"]');
+    await expect(boxes).toHaveCount(2);
+    await boxes.nth(1).click();
+    await expect(boxes.nth(1)).toBeChecked();
+    await expect(boxes.nth(0)).not.toBeChecked();
+    const text = await page.evaluate(() => getEditorValue('cardDesc'));
+    expect(text).toContain('- [x] real two');
+    expect(text).toContain('- [ ] real one');
+    expect(text).toContain('- [x] nbsp one');
+    expect(text).toContain('- [ ] in code');
+  });
+
   // E-B-7 ------------------------------------------------------------------
   test('E-B-7: card with # prefix renders as label with no edit button', async ({ page }) => {
     const label = page.locator('.card--label');

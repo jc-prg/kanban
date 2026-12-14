@@ -175,17 +175,44 @@ function _annotateBlocks(el, text) {
   }
 }
 
+// Source offsets of the ' ' / 'x' inside every task checkbox marked renders, in document order (-1 when not found).
+// Taken from marked's own tokens, not a regex over the text: lines a regex counts but marked doesn't render as a
+// task (no-break space after "-", task syntax inside code blocks …) would shift every later click onto an earlier box.
+function _taskCheckPositions(text) {
+  const out = [];
+  if (!window.marked) return out;
+  let cursor = 0;
+  const walk = tokens => {
+    for (const t of tokens || []) {
+      if (t.type === 'list') {
+        for (const item of t.items) {
+          if (item.task) {
+            const first = item.raw.split('\n')[0];   // marker line, verbatim in the source (nested: minus indentation)
+            const at = text.indexOf(first, cursor);
+            const br = first.indexOf('[');
+            if (at >= 0 && br >= 0) { out.push(at + br + 1); cursor = at + first.length; }
+            else out.push(-1);
+          }
+          walk(item.tokens);
+        }
+      } else if (t.tokens) walk(t.tokens);   // blockquotes
+    }
+  };
+  walk(marked.lexer(text));
+  return out;
+}
+
 function _enhanceCheckboxes(entry) {
   entry.preview.querySelectorAll('input[type="checkbox"]').forEach((cb, i) => {
     cb.removeAttribute('disabled');
     cb.addEventListener('click', e => {
       e.stopPropagation();
       const text = entry.view.state.doc.toString();
-      const matches = [...text.matchAll(/^(\s*[-*+]\s+)\[([ x])\]/gim)];
-      if (i >= matches.length) return;
-      const match = matches[i];
-      const pos = match.index + match[1].length + 1; // position of ' ' or 'x'
-      entry.view.dispatch({ changes: { from: pos, to: pos + 1, insert: match[2] === 'x' ? ' ' : 'x' } });
+      const pos = _taskCheckPositions(text)[i];
+      if (pos == null || pos < 0) return;
+      const ch = text[pos];
+      if (ch !== ' ' && ch !== 'x' && ch !== 'X') return;
+      entry.view.dispatch({ changes: { from: pos, to: pos + 1, insert: ch === ' ' ? 'x' : ' ' } });
       _renderPreview(entry, entry.view.state.doc.toString());
     });
   });
