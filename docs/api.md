@@ -200,29 +200,18 @@ Two ways to reach the same tools (definitions in `app/backend/mcp-tools.js` — 
 
 **Over the network — `POST /api/mcp`** (`routes/mcp.js`, Streamable HTTP, stateless: a new `McpServer` + `StreamableHTTPServerTransport` per request, JSON responses; GET / DELETE → 405). Auth only by API key (`Authorization: Bearer <key>` or `x-api-key`): the `.env` key gets all tools, an access key the tools its rights allow (`permsOf`); a browser session alone → 401 (no tool calls through a logged-in browser). Requests with an `Origin` header must come from the app's own origin or `MCP_ALLOWED_ORIGINS` (DNS rebinding, MCP spec) → else 403. The tools call the REST API over loopback (`http://127.0.0.1:<port the request came in on><BASE_PATH>`) with the caller's key, so the access key allowlist stays the only enforcement (`/mcp` is a global entry in `ROUTES`/`classify`); their writes share the write rate limit of 127.0.0.1. Clients: Claude Code `claude mcp add --transport http kanban <app>/api/mcp --header "Authorization: Bearer <key>"`; Claude Desktop via `npx mcp-remote <url> --header "Authorization:${KANBAN_AUTH}"` (`--allow-http` for plain http). claude.ai connectors (public HTTPS + OAuth) are not supported. API AK-16 … AK-19, E2E E-B-26.
 
-**Locally — stdio** (`mcp/server.js`, tests `mcp/server.test.js` — `cd mcp && npx vitest run`): started by the MCP client on its own machine; loads the shared tools from `../app/backend/mcp-tools.js` (repository checkout needed). Env: `KANBAN_URL` (incl. `BASE_PATH`), `API_KEY` / `KANBAN_API_KEY` (sent as `x-api-key`). Tools → endpoints:
+**Locally — stdio** (`mcp/server.js`, tests `mcp/server.test.js` — `cd mcp && npx vitest run`): started by the MCP client on its own machine; loads the shared tools from `../app/backend/mcp-tools.js` (repository checkout needed). Env: `KANBAN_URL` (incl. `BASE_PATH`), `API_KEY` / `KANBAN_API_KEY` (sent as `x-api-key`). Tools → endpoints (answers are kept small to save tokens: compact JSON, empty fields left out — `prune`; overviews carry ids and titles, details come from single-item tools):
 
-| Tool | Endpoint |
-|---|---|
-| `list_boards` | `GET /api/boards` |
-| `get_board` | `GET /api/:board/board` |
-| `add_card` | `POST /api/:board/inbox` |
-| `move_card` | `card_id` → `POST /api/:board/card/:id/move`; else `card_text` → `POST /api/:board/move-to/:name` |
-| `update_card` | `PATCH /api/:board/card/:id` (only the given fields; `""` / priority `0` → `null` = clear) |
-| `delete_card` | `DELETE /api/:board/card/:id` |
-| `get_notes` | `GET /api/:board/notes?wait=1` → `{ source, stale, warning?, outdatedPages?, notes }` |
+| Tool | Endpoint | Answer |
+|---|---|---|
+| `list_boards` | `GET /api/boards` | `[{ name, description, cards, archived? }]` — archived only with `include_archived` |
+| `get_board` | `GET /api/:board/board` | `{ board, columns: [{ id, title, count, cards: [{ id, text, p, done, due }] }], next_offset?, total? }` — done cards only with `include_done`; `column` filter; `fields` adds `description` (≤ 150 chars), `link`, dates, `location`, `color`, `created`, `lastModified`; `limit` (default 100) / `offset` page over all cards (`cardBrief`) |
+| `get_card` | `GET /api/:board/board` | `{ column, …all card fields }` without `unread` / `duplicate` / `collapsed` |
+| `search_cards` | `GET /api/boards` + `GET /api/:board/board` per board | `{ hits: [{ board, column, id, text, p, done, due, snippet? }], more? }` — title / description / link, case-insensitive; `board`, `column`, `priority`, `include_done`, `limit` (default 30); only the key's non-archived boards |
+| `add_card` | `POST /api/:board/inbox` | `{ ok, card_id, duplicate? }` |
+| `move_card` | `card_id` → `POST /api/:board/card/:id/move`; else `card_text` → `POST /api/:board/move-to/:name` | `{ ok, card_id, from?, to }` |
+| `update_card` | `PATCH /api/:board/card/:id` (only the given fields; `""` / priority `0` → `null` = clear) | `{ ok, card_id, column }` |
+| `delete_card` | `DELETE /api/:board/card/:id` | `{ ok }` |
+| `get_notes` | `GET /api/:board/notes?wait=1` | `{ source, stale, warning?, outdatedPages?, items }` — tree only: `{ folder, id, items }` / `{ page, id, link? }` (`noteTree`; texts via `get_note`) |
 
-Tool registration follows the key's rights: at start `fetchPermissions` reads `GET /api/auth/key-info`; `TOOL_RIGHTS` / `toolAllowed` drop tools of data kinds the key lacks and every write tool of a read-only key (key-info unreachable → all tools, the API still answers 403).
-
-Note tools (the notes router picks DB or WebDAV per board, `byMode`):
-
-| Tool | Endpoint |
-|---|---|
-| `get_note` | `GET /api/:board/notes`; WebDAV boards → `GET …/notes/pages/:id/content` (`stale: true` + warning when the server was too slow) |
-| `add_note` | `POST /api/:board/notes/pages` `{ page: { id: "n-<12 hex>", title, description, link }, parentId }` → `{ ok, page_id, title }` |
-| `update_note` | `PATCH /api/:board/notes/pages/:id` `{ title?, description?, link? }` (WebDAV: no ETag → unconditional write) |
-| `move_note` | `POST /api/:board/notes/pages/:id/move` `{ folderId }` (`""` = top level) |
-| `delete_note` | `DELETE /api/:board/notes/pages/:id` |
-| `add_folder` / `delete_folder` | `POST /api/:board/notes/folders` `{ folder: { id: "f-<12 hex>", title }, parentId }` / `DELETE …/notes/folders/:id` |
-
-Card tools never write back whole columns — the server changes the single card (see single-card writes above). `get_notes`: database boards → `source: "database"`; WebDAV boards → the server is checked first (`source: "webdav"`); if it is unreachable or the check does not finish in time (`error` / `revalidating` in the response) the result is the copy from CouchDB, `source: "database-copy"`, `stale: true` and a `warning` that it may be outdated. `outdatedPages` = page titles whose text was not re-read since the file changed on the server (`be` ≠ `etag`).
+Filtering and searching happen in the tool after the REST call (internal traffic — only the result reaches the model), so the access key checks stay in one place. Card tools never write back whole columns — the server changes the single card (see single-card writes above). `get_notes`: database boards → `source: "database"`; WebDAV boards → the server is checked first (`source: "webdav"`); if it is unreachable or the check does not finish in time (`error` / `revalidating` in the response) the result is the copy from CouchDB, `source: "database-copy"`, `stale: true` and a `warning` that it may be outdated. `outdatedPages` = page titles whose text was not re-read since the file changed on the server (`be` ≠ `etag`).

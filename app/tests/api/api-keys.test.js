@@ -255,9 +255,9 @@ describe('MCP over HTTP (/api/mcp)', () => {
   }
   const names = async c => (await c.listTools()).tools.map(t => t.name).sort()
 
-  it('AK-16: .env key → all tools; a tool call reaches the board data', async () => {
+  it('AK-16: .env key → all 16 tools; a tool call reaches the board data', async () => {
     const c = await connect(process.env.API_KEY)
-    expect(await names(c)).toHaveLength(14)
+    expect(await names(c)).toHaveLength(16)
     const r = await c.callTool({ name: 'get_board', arguments: { board: 'alpha' } })
     expect(r.isError).toBeFalsy()
     expect(JSON.parse(r.content[0].text).columns[0].cards[0].text).toBe('One')
@@ -267,7 +267,7 @@ describe('MCP over HTTP (/api/mcp)', () => {
   it('AK-17: access key → only the tools its rights allow; other boards refused inside the tool call', async () => {
     const k = await createKey({ label: 'K', boards: ['alpha'], access: 'read', scopes: ['cards'] })
     const c = await connect(k.key)
-    expect(await names(c)).toEqual(['get_board', 'list_boards'])
+    expect(await names(c)).toEqual(['get_board', 'get_card', 'list_boards', 'search_cards'])
     const boards = JSON.parse((await c.callTool({ name: 'list_boards', arguments: {} })).content[0].text)
     expect(boards.map(b => b.name)).toEqual(['alpha'])
     const denied = await c.callTool({ name: 'get_board', arguments: { board: 'beta' } })

@@ -37,7 +37,10 @@ afterEach(() => vi.unstubAllGlobals());
 
 // ---- Fixtures ----
 
-const BOARDS = [{ name: "work", cardCount: 3 }, { name: "personal", cardCount: 1 }];
+const BOARDS = [
+  { name: "work", description: "Job", totalCards: 3, archived: false, columnBadges: [{ type: "inbox", count: 2 }], attachCount: 4, attachSize: 9000 },
+  { name: "old", description: "", totalCards: 1, archived: true, columnBadges: [], attachCount: 0, attachSize: 0 },
+];
 
 const BOARD = {
   columns: [
@@ -61,24 +64,72 @@ const NOTES = {
 // ---- Tests ----
 
 describe("list_boards", () => {
-  it("returns board list", async () => {
-    mockFetch({ body: BOARDS });
+  it("returns name / description / card count only; archived boards only on request", async () => {
+    mockFetch({ body: BOARDS }, { body: BOARDS });
     const client = await createClient();
     const result = parse(await client.callTool({ name: "list_boards", arguments: {} }));
-    expect(result).toEqual(BOARDS);
+    expect(result).toEqual([{ name: "work", description: "Job", cards: 3 }]);
+    const all = parse(await client.callTool({ name: "list_boards", arguments: { include_archived: true } }));
+    expect(all.map(b => b.name)).toEqual(["work", "old"]);
+    expect(all[1]).toEqual({ name: "old", cards: 1, archived: true });
     const [url, opts] = fetchMock().mock.calls[0];
     expect(url).toBe(`${BASE}/api/boards`);
     expect(opts.headers["x-api-key"]).toBe(KEY);
   });
 });
 
+const BIG = {
+  columns: [
+    { id: "c1", title: "Inbox", color: "#06b6d4", cards: [
+      { id: "k1", text: "Fix bug", priority: 2, color: "#ef4444", description: "x".repeat(400), link: "https://a.b",
+        created: "2026-01-01", moves: [{ at: "t", from: "A", to: "B" }], unread: false, endDate: "2026-12-24" },
+      { id: "k2", text: "Done thing", done: true, doneAt: "t" },
+      { id: "k3", text: "Write docs", description: "short" },
+    ] },
+    { id: "c2", title: "Later", cards: [{ id: "k4", text: "Plan trip", priority: 4 }] },
+  ],
+};
+
 describe("get_board", () => {
-  it("returns full board state", async () => {
-    mockFetch({ body: BOARD });
+  it("overview: per card only id / text / p / done / due; done cards left out; compact JSON", async () => {
+    mockFetch({ body: BIG });
     const client = await createClient();
-    const result = parse(await client.callTool({ name: "get_board", arguments: { board: "work" } }));
-    expect(result.columns).toHaveLength(2);
+    const raw = await client.callTool({ name: "get_board", arguments: { board: "work" } });
+    expect(raw.content[0].text).not.toMatch(/\n/);   // compact, no indentation
+    const result = parse(raw);
     expect(fetchMock().mock.calls[0][0]).toBe(`${BASE}/api/work/board`);
+    expect(result).toEqual({ board: "work", columns: [
+      { id: "c1", title: "Inbox", count: 2, cards: [{ id: "k1", text: "Fix bug", p: 2, due: "2026-12-24" }, { id: "k3", text: "Write docs" }] },
+      { id: "c2", title: "Later", count: 1, cards: [{ id: "k4", text: "Plan trip", p: 4 }] },
+    ] });
+  });
+
+  it("include_done, column filter, extra fields (description shortened)", async () => {
+    mockFetch({ body: BIG }, { body: BIG });
+    const client = await createClient();
+    const r = parse(await client.callTool({ name: "get_board", arguments: { board: "work", column: "inbox", include_done: true, fields: ["description", "link"] } }));
+    expect(r.columns).toHaveLength(1);
+    expect(r.columns[0].cards.map(c => c.id)).toEqual(["k1", "k2", "k3"]);
+    expect(r.columns[0].cards[1].done).toBe(true);
+    expect(r.columns[0].cards[0].description).toHaveLength(151);
+    expect(r.columns[0].cards[0].description.endsWith("…")).toBe(true);
+    expect(r.columns[0].cards[0].link).toBe("https://a.b");
+    const bad = await client.callTool({ name: "get_board", arguments: { board: "work", column: "Nope" } });
+    expect(bad.isError).toBe(true);
+    expect(bad.content[0].text).toContain("Inbox, Later");
+  });
+
+  it("paging: limit / offset over all cards; next_offset + total while more remain", async () => {
+    mockFetch({ body: BIG }, { body: BIG });
+    const client = await createClient();
+    const p1 = parse(await client.callTool({ name: "get_board", arguments: { board: "work", limit: 2 } }));
+    expect(p1.columns.flatMap(c => (c.cards || []).map(x => x.id))).toEqual(["k1", "k3"]);
+    expect(p1).toMatchObject({ next_offset: 2, total: 3 });
+    const p2 = parse(await client.callTool({ name: "get_board", arguments: { board: "work", limit: 2, offset: 2 } }));
+    expect(p2.columns.flatMap(c => (c.cards || []).map(x => x.id))).toEqual(["k4"]);
+    expect(p2.columns[0].cards).toBeUndefined();   // no cards of this column on this page — empty list left out
+    expect(p2.next_offset).toBeUndefined();
+    expect(p2.columns[0].count).toBe(2);   // counts stay complete
   });
 
   it("URL-encodes board name", async () => {
@@ -89,7 +140,52 @@ describe("get_board", () => {
   });
 });
 
+describe("get_card", () => {
+  it("all fields of one card + its column, without internal flags; unknown → error", async () => {
+    mockFetch({ body: BIG }, { body: BIG });
+    const client = await createClient();
+    const r = parse(await client.callTool({ name: "get_card", arguments: { board: "work", card_id: "k1" } }));
+    expect(r).toMatchObject({ column: "Inbox", id: "k1", description: "x".repeat(400), link: "https://a.b", moves: [{ from: "A" }] });
+    expect(r.unread).toBeUndefined();
+    expect((await client.callTool({ name: "get_card", arguments: { board: "work", card_id: "nope" } })).isError).toBe(true);
+  });
+});
+
+describe("search_cards", () => {
+  it("searches the non-archived boards in title / description / link; hits brief with snippet", async () => {
+    const other = { columns: [{ id: "x", title: "Todo", cards: [{ id: "o1", text: "Bug in docs", priority: 1 }] }] };
+    mockFetch({ body: BOARDS }, { body: BIG });
+    const client = await createClient();
+    const r = parse(await client.callTool({ name: "search_cards", arguments: { query: "SHORT" } }));
+    expect(fetchMock().mock.calls.map(c => c[0])).toEqual([`${BASE}/api/boards`, `${BASE}/api/work/board`]);
+    expect(r.hits).toEqual([{ board: "work", column: "Inbox", id: "k3", text: "Write docs", snippet: "short…" }]);
+
+    mockFetch({ body: BIG });
+    const done = parse(await client.callTool({ name: "search_cards", arguments: { query: "thing", board: "work", include_done: true } }));
+    expect(done.hits.map(h => h.id)).toEqual(["k2"]);
+
+    mockFetch({ body: other });
+    const lim = parse(await client.callTool({ name: "search_cards", arguments: { query: "bug", board: "other", priority: 1, limit: 1 } }));
+    expect(lim.hits.map(h => h.id)).toEqual(["o1"]);
+  });
+
+  it("limit reached → more: true", async () => {
+    mockFetch({ body: BIG });
+    const client = await createClient();
+    const r = parse(await client.callTool({ name: "search_cards", arguments: { query: "i", board: "work", limit: 1 } }));
+    expect(r.hits).toHaveLength(1);
+    expect(r.more).toBe(true);
+  });
+});
+
 describe("add_card", () => {
+  it("answers only the new card id (and duplicate flag)", async () => {
+    mockFetch({ body: { added: 1, added_items: [{ id: "id-new", text: "T", description: "long…", unread: true }], duplicates: 0, duplicate_items: [] } });
+    const client = await createClient();
+    const r = parse(await client.callTool({ name: "add_card", arguments: { board: "work", text: "T" } }));
+    expect(r).toEqual({ ok: true, card_id: "id-new" });
+  });
+
   it("posts card to the inbox endpoint", async () => {
     mockFetch({ body: { added: 1, duplicates: 0 } });
     const client = await createClient();
@@ -114,13 +210,13 @@ describe("add_card", () => {
 
 describe("move_card", () => {
   it("moves by card_id via the single-card endpoint", async () => {
-    mockFetch({ body: { success: true, toColumn: "Done" } });
+    mockFetch({ body: { success: true, card: { id: "id-abc123", text: "Fix", moves: [] }, fromColumn: "Inbox", toColumn: "Done" } });
     const client = await createClient();
     const result = parse(await client.callTool({
       name: "move_card",
       arguments: { board: "work", card_id: "id-abc123", to_column: "Done", position: "bottom" },
     }));
-    expect(result.success).toBe(true);
+    expect(result).toEqual({ ok: true, card_id: "id-abc123", from: "Inbox", to: "Done" });
     const [url, opts] = fetchMock().mock.calls[0];
     expect(url).toBe(`${BASE}/api/work/card/id-abc123/move`);
     expect(opts.method).toBe("POST");
@@ -128,13 +224,13 @@ describe("move_card", () => {
   });
 
   it("moves by card_text via move-to", async () => {
-    mockFetch({ body: { success: true, toColumn: "Done" } });
+    mockFetch({ body: { success: true, moved: { id: "id-abc123", text: "Fix bug" }, toColumn: "Done" } });
     const client = await createClient();
     const result = parse(await client.callTool({
       name: "move_card",
       arguments: { board: "work", card_text: "Fix bug", to_column: "Done" },
     }));
-    expect(result.success).toBe(true);
+    expect(result).toEqual({ ok: true, card_id: "id-abc123", to: "Done" });
     const [url, opts] = fetchMock().mock.calls[0];
     expect(url).toBe(`${BASE}/api/work/move-to/Done`);
     expect(JSON.parse(opts.body)).toEqual({ "job-title": "Fix bug" });
@@ -161,13 +257,13 @@ describe("move_card", () => {
 
 describe("update_card", () => {
   it("sends only the changed fields in one PATCH (no board read, no column write-back)", async () => {
-    mockFetch({ body: { success: true, card: { id: "id-abc123", text: "Fixed bug", priority: 1 } } });
+    mockFetch({ body: { success: true, card: { id: "id-abc123", text: "Fixed bug", priority: 1, description: "long" }, column: "Inbox" } });
     const client = await createClient();
     const result = parse(await client.callTool({
       name: "update_card",
       arguments: { board: "work", card_id: "id-abc123", text: "Fixed bug", priority: 1 },
     }));
-    expect(result.card.text).toBe("Fixed bug");
+    expect(result).toEqual({ ok: true, card_id: "id-abc123", column: "Inbox" });
     expect(fetchMock()).toHaveBeenCalledTimes(1);
     const [url, opts] = fetchMock().mock.calls[0];
     expect(url).toBe(`${BASE}/api/work/card/id-abc123`);
@@ -213,7 +309,7 @@ describe("delete_card", () => {
       name: "delete_card",
       arguments: { board: "work", card_id: "id-abc123" },
     }));
-    expect(result.success).toBe(true);
+    expect(result).toEqual({ ok: true });
     expect(fetchMock()).toHaveBeenCalledTimes(1);
     const [url, opts] = fetchMock().mock.calls[0];
     expect(url).toBe(`${BASE}/api/work/card/id-abc123`);
@@ -238,9 +334,7 @@ describe("get_notes", () => {
     mockFetch({ body: NOTES });
     const client = await createClient();
     const result = parse(await client.callTool({ name: "get_notes", arguments: { board: "work" } }));
-    expect(result.source).toBe("database");
-    expect(result.stale).toBe(false);
-    expect(result.notes.items[0].title).toBe("Ideas");
+    expect(result).toEqual({ source: "database", stale: false, items: [{ page: "Ideas", id: "n-aaa" }] });   // tree only, no text
     expect(fetchMock().mock.calls[0][0]).toBe(`${BASE}/api/work/notes?wait=1`);
   });
 
@@ -248,10 +342,7 @@ describe("get_notes", () => {
     mockFetch({ body: { schemaVersion: 2, source: "webdav", items: [WD_PAGE], revalidating: false, error: null } });
     const client = await createClient();
     const result = parse(await client.callTool({ name: "get_notes", arguments: { board: "work" } }));
-    expect(result.source).toBe("webdav");
-    expect(result.stale).toBe(false);
-    expect(result.warning).toBeUndefined();
-    expect(result.notes.items[0].title).toBe("Plan");
+    expect(result).toEqual({ source: "webdav", stale: false, items: [{ page: "Plan", id: "n-1" }] });   // no etag / be / text
   });
 
   it("WebDAV board unreachable: database copy, marked stale with a warning", async () => {
@@ -262,7 +353,7 @@ describe("get_notes", () => {
     expect(result.stale).toBe(true);
     expect(result.warning).toMatch(/MAY BE OUTDATED/);
     expect(result.warning).toContain("ECONNREFUSED");
-    expect(result.notes.items).toHaveLength(1);
+    expect(result.items).toEqual([{ page: "Plan", id: "n-1" }]);
   });
 
   it("WebDAV board still checking after the wait: marked stale", async () => {
@@ -432,8 +523,8 @@ describe("tools per key permissions", () => {
     expect(await names(null)).toEqual(Object.keys(TOOL_RIGHTS).sort());
   });
 
-  it("read-only cards key → list_boards and get_board only", async () => {
-    expect(await names({ type: "scoped", access: "read", scopes: ["cards"] })).toEqual(["get_board", "list_boards"]);
+  it("read-only cards key → list_boards and the card read tools only", async () => {
+    expect(await names({ type: "scoped", access: "read", scopes: ["cards"] })).toEqual(["get_board", "get_card", "list_boards", "search_cards"]);
   });
 
   it("read-write notes key → list_boards and all note tools, no card tools", async () => {

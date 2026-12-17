@@ -271,12 +271,12 @@ the correct WebDAV primitive is called.
 | AK-13 | Board rename / delete | Keys' board lists follow |
 | AK-14 | `notes/sync` with a read-only notes key | Allowed (counts as read) |
 | AK-15 | `GET /api/settings` with `MCP_SERVER_PATH` set | `mcpServerPath` = the trimmed path |
-| AK-16 | MCP over HTTP (`POST /api/mcp`, SDK client) with the `.env` key | 14 tools; `get_board` returns the board |
+| AK-16 | MCP over HTTP (`POST /api/mcp`, SDK client) with the `.env` key | 16 tools; `get_board` returns the board overview |
 | AK-17 | MCP over HTTP with a read-only cards key for one board | Only `list_boards` / `get_board`; `list_boards` filtered; other board → tool error |
 | AK-18 | MCP over HTTP with a read-write notes key | Note tools, no card tools |
 | AK-19 | `/api/mcp` without key, with session cookie only, invalid key, foreign `Origin`, own `Origin`, GET | 401 / 401 / 401 / 403 / 200 / 405 |
 
-MCP server (`mcp/server.test.js`, run `cd mcp && npx vitest run`): every tool's URL / method / body, `get_notes` / `get_note` in DB and WebDAV mode (stale copy marked), tools offered per `key-info` (read-only / per data kind). E2E E-B-26 (board.spec.js): create a key in Settings → MCP & API, shown once, limited to board / data / read; edit to read & write; delete → 401.
+MCP server (`mcp/server.test.js`, run `cd mcp && npx vitest run`): every tool's URL / method / body, small answers (compact JSON, `get_board` overview / filters / paging, `get_card`, `search_cards`, `list_boards`, short write answers, notes tree without texts), `get_notes` / `get_note` in DB and WebDAV mode (stale copy marked), tools offered per `key-info` (read-only / per data kind). E2E E-B-26 (board.spec.js): create a key in Settings → MCP & API, shown once, limited to board / data / read; edit to read & write; delete → 401.
 
 ---
 

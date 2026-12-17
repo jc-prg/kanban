@@ -11,6 +11,8 @@ const { randomBytes } = require('crypto');
 const TOOL_RIGHTS = {
   list_boards:   [null,    false],
   get_board:     ["cards", false],
+  get_card:      ["cards", false],
+  search_cards:  ["cards", false],
   add_card:      ["cards", true],
   move_card:     ["cards", true],
   update_card:   ["cards", true],
@@ -44,8 +46,57 @@ function findItem(items, id) {
   return null;
 }
 
+// ---- Token economy: answers carry only what the model needs ----
+// Compact JSON (no indentation); null / undefined / "" / [] / {} are left out.
+
+/** Without empty values (recursively). */
+function prune(v) {
+  if (Array.isArray(v)) return v.map(prune);
+  if (v && typeof v === "object") {
+    const out = {};
+    for (const [k, x] of Object.entries(v)) {
+      const p = prune(x);
+      if (p === null || p === undefined || p === "") continue;
+      if (Array.isArray(p) && !p.length) continue;
+      if (p && typeof p === "object" && !Array.isArray(p) && !Object.keys(p).length) continue;
+      out[k] = p;
+    }
+    return out;
+  }
+  return v;
+}
+
 function ok(data) {
-  return { content: [{ type: "text", text: JSON.stringify(data, null, 2) }] };
+  return { content: [{ type: "text", text: JSON.stringify(prune(data)) }] };
+}
+
+const SNIPPET = 150;   // description length in overviews / search hits
+const snippet = s => (s && s.length > SNIPPET ? s.slice(0, SNIPPET).trimEnd() + "…" : s);
+
+// Extra card fields get_board can include on request (`fields`)
+const CARD_EXTRA = ["description", "link", "startDate", "endDate", "location", "color", "created", "lastModified"];
+
+/** Card in overviews: id, text, priority, done, due date + requested extras (description shortened). */
+function cardBrief(c, fields = []) {
+  const out = { id: c.id, text: c.text, p: c.priority, done: c.done || undefined, due: c.endDate };
+  for (const f of fields) {
+    if (f === "endDate") continue;   // already "due"
+    out[f] = f === "description" ? snippet(c[f]) : c[f];
+  }
+  return out;
+}
+
+/** Full card for get_card — without internal flags. */
+function cardFull(c) {
+  const { unread, duplicate, collapsed, ...rest } = c;
+  return rest;
+}
+
+/** Notes tree for the model: folders and pages with id and title (texts via get_note). */
+function noteTree(items) {
+  return (items || []).map(it => it.type === "folder"
+    ? { folder: it.title, id: it.id, items: noteTree(it.children) }
+    : { page: it.title, id: it.id, link: it.link || undefined });
 }
 
 /**
@@ -57,33 +108,122 @@ function registerTools(server, { z, api, perms = null }) {
   const reg = (name, ...rest) => { if (toolAllowed(name, perms)) server.tool(name, ...rest); };
   const b = board => encodeURIComponent(board);
 
-  // list_boards
   reg(
     "list_boards",
-    "List all kanban boards with card counts and metadata",
-    {},
-    async () => ok(await api("GET", "/api/boards"))
+    "List boards: name, description, number of cards. Archived boards only with include_archived.",
+    { include_archived: z.boolean().optional().describe("Also list archived boards") },
+    async ({ include_archived }) => {
+      const boards = await api("GET", "/api/boards");
+      return ok(boards.filter(x => include_archived || !x.archived).map(x => ({
+        name: x.name, description: x.description, cards: x.totalCards, archived: x.archived || undefined,
+      })));
+    }
   );
 
-  // get_board
   reg(
     "get_board",
-    "Get the full state of a board — all columns and their cards with all fields",
-    { board: z.string().describe("Board name") },
-    async ({ board }) => ok(await api("GET", `/api/${encodeURIComponent(board)}/board`))
+    "Board overview: columns with their cards as {id, text, p (priority), done, due}. Done cards are left out " +
+    "unless include_done. Paged: limit (default 100) / offset over all returned cards; next_offset when more. " +
+    "Details of one card: get_card. Finding cards: search_cards.",
+    {
+      board:        z.string().describe("Board name"),
+      column:       z.string().optional().describe("Only this column (title, case-insensitive)"),
+      include_done: z.boolean().optional().describe("Include done cards"),
+      fields:       z.array(z.enum(CARD_EXTRA)).optional().describe("Extra card fields (description is shortened)"),
+      limit:        z.number().int().min(1).max(500).optional().describe("Max cards (default 100)"),
+      offset:       z.number().int().min(0).optional().describe("Skip this many cards"),
+    },
+    async ({ board, column, include_done, fields = [], limit = 100, offset = 0 }) => {
+      const data = await api("GET", `/api/${b(board)}/board`);
+      let cols = data.columns || [];
+      if (column) {
+        cols = cols.filter(c => c.title.toLowerCase() === column.toLowerCase());
+        if (!cols.length) throw new Error(`Column "${column}" not found. Columns: ${(data.columns || []).map(c => c.title).join(", ")}`);
+      }
+      let seen = 0, total = 0;
+      const columns = cols.map(col => {
+        const cards = col.cards.filter(c => include_done || !c.done);
+        total += cards.length;
+        const out = [];
+        for (const c of cards) {
+          if (seen >= offset && seen < offset + limit) out.push(cardBrief(c, fields));
+          seen++;
+        }
+        return { id: col.id, title: col.title, count: cards.length, cards: out };
+      });
+      const result = { board, columns };
+      if (offset + limit < total) { result.next_offset = offset + limit; result.total = total; }
+      return ok(result);
+    }
   );
 
-  // add_card
+  reg(
+    "get_card",
+    "All fields of one card (description, link, dates, move history) and its column.",
+    {
+      board:   z.string().describe("Board name"),
+      card_id: z.string().describe("Card id"),
+    },
+    async ({ board, card_id }) => {
+      const data = await api("GET", `/api/${b(board)}/board`);
+      for (const col of data.columns || []) {
+        const c = col.cards.find(x => x.id === card_id);
+        if (c) return ok({ column: col.title, ...cardFull(c) });
+      }
+      throw new Error(`Card "${card_id}" not found`);
+    }
+  );
+
+  reg(
+    "search_cards",
+    "Find cards by text (title, description, link; case-insensitive) across the key's boards or one board. " +
+    "Hits as {board, column, id, text, p, done, due, snippet}.",
+    {
+      query:        z.string().min(1).describe("Search text"),
+      board:        z.string().optional().describe("Only this board"),
+      column:       z.string().optional().describe("Only this column (title, case-insensitive)"),
+      priority:     z.number().int().min(1).max(5).optional().describe("Only this priority"),
+      include_done: z.boolean().optional().describe("Include done cards"),
+      limit:        z.number().int().min(1).max(200).optional().describe("Max hits (default 30)"),
+    },
+    async ({ query, board, column, priority, include_done, limit = 30 }) => {
+      const q = query.toLowerCase();
+      const names = board ? [board] : (await api("GET", "/api/boards")).filter(x => !x.archived).map(x => x.name);
+      const hits = [];
+      let more = false;
+      for (const name of names) {
+        const data = await api("GET", `/api/${b(name)}/board`);
+        for (const col of data.columns || []) {
+          if (column && col.title.toLowerCase() !== column.toLowerCase()) continue;
+          for (const c of col.cards) {
+            if ((!include_done && c.done) || (priority && c.priority !== priority)) continue;
+            const inText = (c.text || "").toLowerCase().includes(q);
+            const d = (c.description || "").toLowerCase();
+            const at = d.indexOf(q);
+            if (!inText && at === -1 && !(c.link || "").toLowerCase().includes(q)) continue;
+            if (hits.length >= limit) { more = true; break; }
+            const hit = { board: name, column: col.title, ...cardBrief(c) };
+            if (!inText && at !== -1) hit.snippet = (at > 40 ? "…" : "") + c.description.slice(Math.max(0, at - 40), at + q.length + 80) + "…";
+            hits.push(hit);
+          }
+          if (more) break;
+        }
+        if (more) break;
+      }
+      return ok({ hits, more: more || undefined });
+    }
+  );
+
   reg(
     "add_card",
-    "Add a card to a board. Lands at the top of the Inbox column.",
+    "Add a card at the top of the board's Inbox column. Returns its id.",
     {
       board:       z.string().describe("Board name"),
       text:        z.string().min(1).describe("Card title"),
       description: z.string().optional().describe("Markdown description"),
-      priority:    z.number().int().min(1).max(5).optional().describe("Priority: 1 (highest) – 5 (lowest)"),
+      priority:    z.number().int().min(1).max(5).optional().describe("1 (highest) – 5 (lowest)"),
       color:       z.string().optional().describe("Hex color, e.g. #10b981"),
-      link:        z.string().url().optional().describe("URL to attach to the card"),
+      link:        z.string().url().optional().describe("URL"),
     },
     async ({ board, text: cardText, description, priority, color, link }) => {
       const card = { text: cardText };
@@ -91,48 +231,48 @@ function registerTools(server, { z, api, perms = null }) {
       if (priority    !== undefined) card.priority    = priority;
       if (color       !== undefined) card.color       = color;
       if (link        !== undefined) card.link        = link;
-      return ok(await api("POST", `/api/${encodeURIComponent(board)}/inbox`, [card]));
+      const r = await api("POST", `/api/${b(board)}/inbox`, [card]);
+      const added = [...(r.added_items || []), ...(r.duplicate_items || [])][0];
+      return ok({ ok: true, card_id: added?.id, duplicate: added?.duplicate || undefined });
     }
   );
 
-  // move_card — by id (exact, server-side in one step) or by exact text (legacy)
   reg(
     "move_card",
-    "Move a card to another column. Prefer card_id (from get_board); card_text matches the exact card title.",
+    "Move a card to another column (by card_id; card_text = exact title as fallback).",
     {
       board:     z.string().describe("Board name"),
-      card_id:   z.string().optional().describe("Card id, e.g. id-abc123 (preferred)"),
-      card_text: z.string().optional().describe("Exact text of the card (used when card_id is not given)"),
-      to_column: z.string().describe("Target column name (case-insensitive)"),
-      position:  z.enum(["top", "bottom"]).optional().describe("Where in the target column (default top)"),
+      card_id:   z.string().optional().describe("Card id (preferred)"),
+      card_text: z.string().optional().describe("Exact card title (when no card_id)"),
+      to_column: z.string().describe("Target column (case-insensitive)"),
+      position:  z.enum(["top", "bottom"]).optional().describe("Default top"),
     },
     async ({ board, card_id, card_text, to_column, position }) => {
-      const b = encodeURIComponent(board);
       if (card_id) {
         const body = { column: to_column };
         if (position) body.position = position;
-        return ok(await api("POST", `/api/${b}/card/${encodeURIComponent(card_id)}/move`, body));
+        const r = await api("POST", `/api/${b(board)}/card/${encodeURIComponent(card_id)}/move`, body);
+        return ok({ ok: true, card_id, from: r.fromColumn, to: r.toColumn });
       }
       if (!card_text) throw new Error("card_id or card_text is required");
-      const result = await api("POST", `/api/${b}/move-to/${encodeURIComponent(to_column)}`, { "job-title": card_text });
-      if (!result.success) throw new Error(`Card not found or column "${to_column}" does not exist`);
-      return ok(result);
+      const r = await api("POST", `/api/${b(board)}/move-to/${encodeURIComponent(to_column)}`, { "job-title": card_text });
+      if (!r.success) throw new Error(`Card not found or column "${to_column}" does not exist`);
+      return ok({ ok: true, card_id: r.moved?.id, to: r.toColumn });
     }
   );
 
-  // update_card — the server changes only this card (no column write-back)
   reg(
     "update_card",
-    "Update fields on a card identified by its id (visible in get_board output). Only the given fields change.",
+    "Change fields of a card; only the given fields change (\"\" clears, priority 0 clears).",
     {
       board:       z.string().describe("Board name"),
-      card_id:     z.string().describe("Card id, e.g. id-abc123"),
-      text:        z.string().min(1).optional().describe("New card title"),
-      description: z.string().optional().describe("New Markdown description (empty string to clear)"),
-      priority:    z.number().int().min(0).max(5).optional().describe("Priority 1–5, or 0 to clear"),
-      color:       z.string().optional().describe("Hex color, or empty string to clear"),
-      link:        z.string().optional().describe("URL, or empty string to clear"),
-      done:        z.boolean().optional().describe("Mark as done (true) or undone (false)"),
+      card_id:     z.string().describe("Card id"),
+      text:        z.string().min(1).optional().describe("Title"),
+      description: z.string().optional().describe("Markdown description"),
+      priority:    z.number().int().min(0).max(5).optional().describe("1–5, 0 clears"),
+      color:       z.string().optional().describe("Hex color"),
+      link:        z.string().optional().describe("URL"),
+      done:        z.boolean().optional().describe("Done / not done"),
     },
     async ({ board, card_id, ...fields }) => {
       const body = {};
@@ -142,41 +282,42 @@ function registerTools(server, { z, api, perms = null }) {
       if (fields.priority !== undefined) body.priority = fields.priority === 0 ? null : fields.priority;
       if (fields.done     !== undefined) body.done     = fields.done;
       if (!Object.keys(body).length) throw new Error("No fields to update");
-      return ok(await api("PATCH", `/api/${encodeURIComponent(board)}/card/${encodeURIComponent(card_id)}`, body));
+      const r = await api("PATCH", `/api/${b(board)}/card/${encodeURIComponent(card_id)}`, body);
+      return ok({ ok: true, card_id, column: r.column });
     }
   );
 
-  // delete_card
   reg(
     "delete_card",
-    "Delete a card from a board by its id",
+    "Delete a card.",
     {
       board:   z.string().describe("Board name"),
-      card_id: z.string().describe("Card id, e.g. id-abc123"),
+      card_id: z.string().describe("Card id"),
     },
-    async ({ board, card_id }) =>
-      ok(await api("DELETE", `/api/${encodeURIComponent(board)}/card/${encodeURIComponent(card_id)}`))
+    async ({ board, card_id }) => {
+      await api("DELETE", `/api/${b(board)}/card/${encodeURIComponent(card_id)}`);
+      return ok({ ok: true });
+    }
   );
 
-  // get_notes — WebDAV boards: checked against the server first; the CouchDB copy only when it is unreachable
+  // WebDAV boards: checked against the server first; the CouchDB copy only when it is unreachable
   reg(
     "get_notes",
-    "Get the notes of a board (all pages and folders). On WebDAV boards the server is checked first; " +
-    "if it is unreachable the result is the last copy from the app database and is marked stale.",
+    "Notes tree of a board: folders and pages with id and title (texts: get_note). On WebDAV boards the " +
+    "server is checked first; if unreachable the app's last copy is returned marked stale.",
     { board: z.string().describe("Board name") },
     async ({ board }) => {
-      const notes = await api("GET", `/api/${encodeURIComponent(board)}/notes?wait=1`);
-      if (notes.source !== "webdav") return ok({ source: "database", stale: false, notes });
+      const notes = await api("GET", `/api/${b(board)}/notes?wait=1`);
+      if (notes.source !== "webdav") return ok({ source: "database", stale: false, items: noteTree(notes.items) });
 
-      const { revalidating, error, ...doc } = notes;
-      if (error || revalidating) {
+      if (notes.error || notes.revalidating) {
         return ok({
           source: "database-copy",
           stale: true,
-          warning: "WARNING: The WebDAV server could not be reached" + (error ? ` (${error})` : " in time") +
+          warning: "WARNING: The WebDAV server could not be reached" + (notes.error ? ` (${notes.error})` : " in time") +
             ". These notes are the last copy stored in the app database and MAY BE OUTDATED. " +
             "Do not treat them as the current state of the files.",
-          notes: doc,
+          items: noteTree(notes.items),
         });
       }
       // Pages whose text was not re-read since the file changed on the server
@@ -187,8 +328,8 @@ function registerTools(server, { z, api, perms = null }) {
           else if (it.description !== undefined && it.be && it.etag && it.be !== it.etag) outdated.push(it.title);
         }
       };
-      walk(doc.items);
-      const out = { source: "webdav", stale: false, notes: doc };
+      walk(notes.items);
+      const out = { source: "webdav", stale: false, items: noteTree(notes.items) };
       if (outdated.length) {
         out.outdatedPages = outdated;
         out.warning = "The text of the pages listed in outdatedPages may be outdated (changed on the server, not re-read yet).";
@@ -319,4 +460,4 @@ function registerTools(server, { z, api, perms = null }) {
 
 }
 
-module.exports = { TOOL_RIGHTS, toolAllowed, registerTools };
+module.exports = { TOOL_RIGHTS, toolAllowed, registerTools, prune, cardBrief, noteTree };
