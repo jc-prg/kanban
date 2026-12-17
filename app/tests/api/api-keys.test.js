@@ -9,6 +9,7 @@
 process.env.APP_PASSWORD   = 'test-password'
 process.env.API_KEY        = 'test-api-key-that-is-32chars-long!'
 process.env.SESSION_SECRET = 'test-session-secret-32-chars-ok!'
+process.env.MCP_SERVER_PATH = ' /home/me/kanban/mcp/server.js '
 
 vi.spyOn(console, 'log').mockImplementation(() => {})
 vi.spyOn(console, 'warn').mockImplementation(() => {})
@@ -62,6 +63,8 @@ const dbMock = {
 
 const app = createApp(dbMock)
 app.use('/api', require('../../backend/routes/api-keys'))
+app.use('/api', require('../../backend/routes/prompts'))
+app.use('/api', require('../../backend/routes/mcp'))
 const ENV = { 'x-api-key': process.env.API_KEY }
 
 async function createKey(body) {
@@ -221,4 +224,82 @@ describe('scoped key permissions', () => {
     expect(authorize(key, { method: 'POST', path: '/alpha/notes/sync' })).toBeNull()
     expect(authorize(key, { method: 'POST', path: '/alpha/notes/pages' })).toMatchObject({ reason: 'read-only key' })
   })
+
+  it('AK-15: GET /api/settings returns MCP_SERVER_PATH from .env (trimmed) for the client config example', async () => {
+    const res = await request(app).get('/api/settings').set(ENV)
+    expect(res.status).toBe(200)
+    expect(res.body.mcpServerPath).toBe('/home/me/kanban/mcp/server.js')
+    expect(res.body.apiKeyConfigured).toBe(true)
+  })
 })
+
+// ---------------------------------------------------------------------------
+// MCP over HTTP: POST /api/mcp (AK-16 … AK-19) — real MCP client against a listening server, since the
+// tools call the REST API over loopback
+// ---------------------------------------------------------------------------
+describe('MCP over HTTP (/api/mcp)', () => {
+  const { Client } = require('@modelcontextprotocol/sdk/client/index.js')
+  const { StreamableHTTPClientTransport } = require('@modelcontextprotocol/sdk/client/streamableHttp.js')
+  let srv, url
+  beforeAll(async () => {
+    srv = app.listen(0, '127.0.0.1')
+    await new Promise(r => srv.once('listening', r))
+    url = `http://127.0.0.1:${srv.address().port}/api/mcp`
+  })
+  afterAll(() => new Promise(r => srv.close(r)))
+
+  async function connect(key) {
+    const client = new Client({ name: 'test', version: '1.0' })
+    await client.connect(new StreamableHTTPClientTransport(new URL(url), { requestInit: { headers: { Authorization: `Bearer ${key}` } } }))
+    return client
+  }
+  const names = async c => (await c.listTools()).tools.map(t => t.name).sort()
+
+  it('AK-16: .env key → all tools; a tool call reaches the board data', async () => {
+    const c = await connect(process.env.API_KEY)
+    expect(await names(c)).toHaveLength(14)
+    const r = await c.callTool({ name: 'get_board', arguments: { board: 'alpha' } })
+    expect(r.isError).toBeFalsy()
+    expect(JSON.parse(r.content[0].text).columns[0].cards[0].text).toBe('One')
+    await c.close()
+  })
+
+  it('AK-17: access key → only the tools its rights allow; other boards refused inside the tool call', async () => {
+    const k = await createKey({ label: 'K', boards: ['alpha'], access: 'read', scopes: ['cards'] })
+    const c = await connect(k.key)
+    expect(await names(c)).toEqual(['get_board', 'list_boards'])
+    const boards = JSON.parse((await c.callTool({ name: 'list_boards', arguments: {} })).content[0].text)
+    expect(boards.map(b => b.name)).toEqual(['alpha'])
+    const denied = await c.callTool({ name: 'get_board', arguments: { board: 'beta' } })
+    expect(denied.isError).toBe(true)
+    expect(denied.content[0].text).toMatch(/board "beta"/)
+    await c.close()
+  })
+
+  it('AK-18: read-write notes key → note tools, no card tools; writes go through the REST API', async () => {
+    const k = await createKey({ label: 'N', boards: '*', access: 'readwrite', scopes: ['notes'] })
+    const c = await connect(k.key)
+    const n = await names(c)
+    expect(n).toContain('add_note')
+    expect(n).not.toContain('add_card')
+    await c.close()
+  })
+
+  it('AK-19: no key / browser session only → 401; foreign Origin → 403; GET → 405; invalid key → 401', async () => {
+    const init = { jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-03-26', capabilities: {}, clientInfo: { name: 't', version: '1' } } }
+    const H = { 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream' }
+    const post = (headers) => fetch(url, { method: 'POST', headers: { ...H, ...headers }, body: JSON.stringify(init) })
+    expect((await post({})).status).toBe(401)
+    const { issueSessionToken } = require('../../backend/auth')
+    const { SESSION_COOKIE } = require('../../backend/config')
+    const s = await post({ Cookie: `${SESSION_COOKIE}=${encodeURIComponent(issueSessionToken())}` })
+    expect(s.status).toBe(401)
+    expect((await s.json()).error.message).toMatch(/API key/)
+    expect((await post({ Authorization: 'Bearer jck_nope' })).status).toBe(401)
+    expect((await post({ Authorization: `Bearer ${process.env.API_KEY}`, Origin: 'https://evil.example' })).status).toBe(403)
+    const own = new URL(url).origin
+    expect((await post({ Authorization: `Bearer ${process.env.API_KEY}`, Origin: own })).status).toBe(200)
+    expect((await fetch(url, { headers: { Authorization: `Bearer ${process.env.API_KEY}` } })).status).toBe(405)
+  })
+})
+

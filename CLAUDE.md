@@ -2,7 +2,7 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
-> **Single-user application.** There is no per-user access control: the session and the `.env` `API_KEY` grant full access to all boards. Only **access keys** (Settings → MCP & API, `app/backend/api-keys.js`) are limited — to boards, data kinds (`API_KEY_SCOPES`) and read / read-write, by an allowlist of routes (`ROUTES`). A new board-data route must be added there, otherwise access keys get 403. Do not add multi-user features without first implementing per-user authorization.
+> **Single-user application.** There is no per-user access control: the session and the `.env` `API_KEY` grant full access to all boards. Only **access keys** (Settings → MCP & API, `app/backend/api-keys.js`) are limited — to boards, data kinds (`API_KEY_SCOPES`) and read / read-write, by an allowlist of routes (`ROUTES`). A new board-data route must be added there, otherwise access keys get 403. MCP tools live in `app/backend/mcp-tools.js`, shared by `POST /api/mcp` (`routes/mcp.js`) and the stdio server `mcp/server.js`; they only call the REST API with the caller's key. Do not add multi-user features without first implementing per-user authorization.
 
 ## Reference docs — read the relevant one before changing an area
 

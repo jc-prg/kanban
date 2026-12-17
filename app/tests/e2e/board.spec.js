@@ -718,13 +718,35 @@ test.describe('3.3 Column & card CRUD', () => {
 
   test('E-B-26: Settings → MCP & API: create an access key (shown once), it is limited to its board / data / read, edit, delete', async ({ page }) => {
     const label = `e2e-key-${Date.now()}`;
+    // MCP_SERVER_PATH from .env (the E2E server has none set — added to the real answer)
+    await page.route(/\/api\/settings$/, async route => {
+      const res = await route.fetch();
+      route.fulfill({ response: res, json: { ...(await res.json()), mcpServerPath: '/srv/kanban/mcp/server.js' } });
+    });
+    await page.evaluate(() => localStorage.removeItem('mcp-server-path'));
     await page.click('#headerMenuBtn');
     await page.click('#menuSettings');
     await page.locator('#settingsScope [data-scope="global"]').click();
     await page.locator('#settingsNavList .settings-nav-item', { hasText: 'MCP & API' }).click();
     const sec = page.locator('#apiKeySection');
     await expect(sec.getByTestId('mcp-config')).toContainText('"KANBAN_URL"');
-    await expect(sec.getByTestId('mcp-config')).toContainText('mcp/server.js');
+    // MCP over the network: endpoint URL, Claude Code command, mcp-remote config (plain http → --allow-http)
+    const mcpUrl = await sec.getByTestId('mcp-http-url').textContent();
+    expect(mcpUrl).toMatch(/^http:\/\/[^ ]+\/api\/mcp$/);
+    await expect(sec.getByTestId('mcp-http-cli')).toContainText(`claude mcp add --transport http kanban ${mcpUrl}`);
+    await expect(sec.getByTestId('mcp-http-cli')).toContainText('--header "Authorization: Bearer <access key>"');
+    const desktop = JSON.parse(await sec.getByTestId('mcp-http-desktop').textContent());
+    expect(desktop.mcpServers.kanban.args).toEqual(['-y', 'mcp-remote', mcpUrl, '--header', 'Authorization:${KANBAN_AUTH}', '--allow-http']);
+    // .env path: shown as the field's placeholder and used in the snippet while the field is empty
+    await expect(sec.getByTestId('mcp-path')).toHaveAttribute('placeholder', '/srv/kanban/mcp/server.js');
+    await expect(sec.getByTestId('mcp-config')).toContainText('"/srv/kanban/mcp/server.js"');
+    // A path typed in wins over .env, replaces it in the snippet and is kept per browser
+    await sec.getByTestId('mcp-path').fill('/home/me/kanban/mcp/server.js');
+    await expect(sec.getByTestId('mcp-config')).toContainText('"/home/me/kanban/mcp/server.js"');
+    await expect(sec.getByTestId('mcp-config')).not.toContainText('/path/to/kanban');
+    expect(await page.evaluate(() => localStorage.getItem('mcp-server-path'))).toBe('/home/me/kanban/mcp/server.js');
+    await sec.getByTestId('mcp-path').fill('');
+    await expect(sec.getByTestId('mcp-config')).toContainText('"/srv/kanban/mcp/server.js"');
 
     await sec.getByTestId('apikey-add').click();
     const form = sec.getByTestId('apikey-form');

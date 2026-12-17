@@ -81,6 +81,7 @@ function classify(req) {
   const write = req.method !== 'GET' && req.method !== 'HEAD';
   if (p === '/boards' && !write)       return { global: 'boards' };
   if (p === '/auth/key-info' && !write) return { global: 'key-info' };
+  if (p === '/mcp') return { global: 'mcp' };   // tools re-call the REST API with the same key — checked there
   for (const [re, scope, w] of ROUTES) {
     const m = re.exec(p);
     if (m && validBoardName(m[1])) return { board: m[1], scope, write: w === undefined ? write : w };

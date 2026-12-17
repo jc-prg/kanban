@@ -1,0 +1,88 @@
+'use strict';
+/**
+ * MCP over the network: Streamable HTTP endpoint POST /api/mcp (stateless — a new McpServer + transport per
+ * request, JSON responses). Same tools as the stdio server (mcp-tools.js).
+ *
+ * - Auth: only API keys (`Authorization: Bearer <key>` or `x-api-key`) — the `.env` key (all tools) or an
+ *   access key (tools per its rights). A browser session alone is refused (401), so a web page cannot use
+ *   the logged-in browser to call tools.
+ * - Origin: requests with an `Origin` header (browsers) must come from the app's own origin or one listed in
+ *   MCP_ALLOWED_ORIGINS (MCP spec: protects against DNS rebinding); MCP clients send none.
+ * - The tools call the REST API over loopback with the caller's key, so the access key allowlist
+ *   (api-keys.js — boards, data kind, read / write) is the only enforcement.
+ */
+const express = require('express');
+const { z } = require('zod');
+const { McpServer } = require('@modelcontextprotocol/sdk/server/mcp.js');
+const { StreamableHTTPServerTransport } = require('@modelcontextprotocol/sdk/server/streamableHttp.js');
+const { registerTools } = require('../mcp-tools');
+const { SCOPES } = require('../api-keys');
+const { BASE_PATH, MCP_ALLOWED_ORIGINS } = require('../config');
+const { secEvent } = require('../seclog');
+const { version } = require('../../package.json');
+
+const router = express.Router();
+
+/** Permissions of the caller as the tools see them (`.env` key → everything). */
+function permsOf(req) {
+  if (req.apiKey) return { access: req.apiKey.access, scopes: req.apiKey.scopes };
+  return { access: 'readwrite', scopes: SCOPES };
+}
+
+/** The key the caller presented — the tools' REST calls carry the same one. */
+function presentedKey(req) {
+  return req.headers['x-api-key'] || (req.headers['authorization'] || '').replace(/^Bearer\s+/i, '');
+}
+
+function originAllowed(req) {
+  const origin = req.headers.origin;
+  if (!origin) return true;
+  const own = `${req.protocol}://${req.get('host')}`;
+  return origin === own || (MCP_ALLOWED_ORIGINS || []).includes(origin);
+}
+
+/** REST calls of the tools: loopback to this server (the port the request came in on), same key. */
+function makeApi(req) {
+  const base = `http://127.0.0.1:${req.socket.localPort}${BASE_PATH || ''}`;
+  const key = presentedKey(req);
+  return async (method, path, body) => {
+    const opts = { method, headers: { 'x-api-key': key, 'Content-Type': 'application/json' } };
+    if (body !== undefined) opts.body = JSON.stringify(body);
+    const r = await fetch(base + path, opts);
+    const data = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(data.error || `HTTP ${r.status}`);
+    return data;
+  };
+}
+
+function jsonRpcError(res, status, message) {
+  res.status(status).json({ jsonrpc: '2.0', error: { code: -32000, message }, id: null });
+}
+
+router.post('/mcp', async (req, res) => {
+  if (!originAllowed(req)) {
+    secEvent('authz.denied', { req, res, severity: 'medium', status: 403, msg: 'mcp: origin not allowed' });
+    return jsonRpcError(res, 403, 'Origin not allowed');
+  }
+  if (!req.authedByApiKey) return jsonRpcError(res, 401, 'MCP needs an API key (Authorization: Bearer <key>)');
+
+  const server = new McpServer({ name: 'kanban', version });
+  registerTools(server, { z, api: makeApi(req), perms: permsOf(req) });
+  const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
+  res.on('close', () => { transport.close().catch(() => {}); server.close().catch(() => {}); });
+  try {
+    await server.connect(transport);
+    await transport.handleRequest(req, res, req.body);
+  } catch (err) {
+    console.error('mcp:', err.message);
+    if (!res.headersSent) jsonRpcError(res, 500, 'Internal server error');
+  }
+});
+
+// Stateless server: no event stream (GET) and no sessions to end (DELETE)
+router.all('/mcp', (req, res) => {
+  res.set('Allow', 'POST');
+  jsonRpcError(res, 405, 'Method not allowed');
+});
+
+module.exports = router;

@@ -218,6 +218,7 @@ site.use('/api', createAccountsRouter({ adapter: notesAdapter, writeRateLimit })
 site.use('/api', require('./routes/recurring'));
 site.use('/api', require('./routes/templates'));
 site.use('/api', require('./routes/api-keys'));
+site.use('/api', require('./routes/mcp'));   // MCP over HTTP (Streamable HTTP, POST /api/mcp)
 
 site.get('/today',              sendSpa);
 site.get(['/focus', '/dashboard'], toToday());

@@ -2,7 +2,7 @@ const express      = require('express');
 const router  = express.Router();
 const { writeRateLimit } = require('../auth');
 const { getPromptsDb, upsertDoc } = require('../db');
-const { API_KEY }        = require('../config');
+const { API_KEY, MCP_SERVER_PATH } = require('../config');
 const { version, repository } = require('../../package.json');
 
 const { detectBranch } = require('../build-info');
@@ -75,7 +75,7 @@ async function savePrompts(fields) {
 }
 
 router.get('/settings', (req, res) => {
-  res.json({ apiKeyConfigured: !!API_KEY, version, branch: _branch, repository: repository || '' });
+  res.json({ apiKeyConfigured: !!API_KEY, version, branch: _branch, repository: repository || '', mcpServerPath: MCP_SERVER_PATH || '' });
 });
 
 // Flat { key: value } (format read by external tools); ?fields=1 → { fields: [{ key, label, value }] }

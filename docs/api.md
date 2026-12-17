@@ -18,7 +18,7 @@ All `/api/*` routes require authentication via one of:
 | `PUT` | `/api/api-keys/:id` | Change label / boards / access / scopes / enabled (takes effect at once) |
 | `POST` | `/api/api-keys/:id/regenerate` | New plain key (returned once); the old one stops working |
 | `DELETE` | `/api/api-keys/:id` | Delete an access key |
-| `GET` | `/api/settings` | Returns `{ apiKey }` (null if not configured) |
+| `GET` | `/api/settings` | `{ apiKeyConfigured, version, branch, repository, mcpServerPath }` (`mcpServerPath` = `MCP_SERVER_PATH` from `.env`, `""` if unset) |
 | `GET` | `/api/prompts` | All prompts as `{ key: text }` (format read by external tools); `?fields=1` → `{ fields: [{ key, label, value }] }` (order kept) |
 | `GET` | `/api/prompts/:key` | One prompt `{ key, label, value }` (key case-sensitive); `?format=text` → the text as `text/plain`; unknown key 404 |
 | `GET` | `/api/appearance` | `{ skin, skins }` — active skin (`default` when nothing / an unknown one is stored) |
@@ -194,9 +194,13 @@ Returns `{ added, added_items, duplicates, duplicate_items }`.
 
 **Dry run:** `?dryRun=1` (alias `dry_run`, also `true` / `yes`) simulates the import — same response plus `dryRun: true`, nothing saved, no `admin.change` in the security log (`isDryRun` in routes/board.js sets `res.locals.dryRun`). Real imports log `admin.change` "cards imported" (`seclog-admin.js`). API I-11..I-17, I-19, SL-API-11. Documented for users in board Settings → API Import — keep that text in sync when the endpoint changes.
 
-## MCP server (`mcp/`)
+## MCP server
 
-Stdio MCP server (`mcp/server.js`, tests `mcp/server.test.js` — `cd mcp && npx vitest run`). Env: `KANBAN_URL` (incl. `BASE_PATH`), `API_KEY` / `KANBAN_API_KEY` (sent as `x-api-key`). Tools → endpoints:
+Two ways to reach the same tools (definitions in `app/backend/mcp-tools.js` — `TOOL_RIGHTS`, `toolAllowed`, `registerTools(server, { z, api, perms })`, dependency-free, shared by both):
+
+**Over the network — `POST /api/mcp`** (`routes/mcp.js`, Streamable HTTP, stateless: a new `McpServer` + `StreamableHTTPServerTransport` per request, JSON responses; GET / DELETE → 405). Auth only by API key (`Authorization: Bearer <key>` or `x-api-key`): the `.env` key gets all tools, an access key the tools its rights allow (`permsOf`); a browser session alone → 401 (no tool calls through a logged-in browser). Requests with an `Origin` header must come from the app's own origin or `MCP_ALLOWED_ORIGINS` (DNS rebinding, MCP spec) → else 403. The tools call the REST API over loopback (`http://127.0.0.1:<port the request came in on><BASE_PATH>`) with the caller's key, so the access key allowlist stays the only enforcement (`/mcp` is a global entry in `ROUTES`/`classify`); their writes share the write rate limit of 127.0.0.1. Clients: Claude Code `claude mcp add --transport http kanban <app>/api/mcp --header "Authorization: Bearer <key>"`; Claude Desktop via `npx mcp-remote <url> --header "Authorization:${KANBAN_AUTH}"` (`--allow-http` for plain http). claude.ai connectors (public HTTPS + OAuth) are not supported. API AK-16 … AK-19, E2E E-B-26.
+
+**Locally — stdio** (`mcp/server.js`, tests `mcp/server.test.js` — `cd mcp && npx vitest run`): started by the MCP client on its own machine; loads the shared tools from `../app/backend/mcp-tools.js` (repository checkout needed). Env: `KANBAN_URL` (incl. `BASE_PATH`), `API_KEY` / `KANBAN_API_KEY` (sent as `x-api-key`). Tools → endpoints:
 
 | Tool | Endpoint |
 |---|---|

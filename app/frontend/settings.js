@@ -498,7 +498,9 @@ document.getElementById('twoFactorForm').addEventListener('submit', async () => 
     const input = document.getElementById('apiKeyDisplay');
     try {
       const r = await fetch('/api/settings');
-      const { apiKeyConfigured, version, branch, repository } = await r.json();
+      const { apiKeyConfigured, version, branch, repository, mcpServerPath } = await r.json();
+      _mcpEnvPath = mcpServerPath || '';
+      _mcpPathInput.placeholder = _mcpEnvPath || MCP_PATH_DEFAULT;
       input.value = '';
       input.placeholder = apiKeyConfigured ? 'configured — full access (see .env)' : 'not configured — set API_KEY in .env';
       if (version) document.getElementById('appVersion').textContent = version;
@@ -520,14 +522,48 @@ document.getElementById('twoFactorForm').addEventListener('submit', async () => 
   const AK_SCOPE_LABELS = { cards: 'Cards', notes: 'Notes' };
   let _akKeys = [], _akScopes = ['cards', 'notes'], _akBoardNames = [];
 
+  // Path of mcp/server.js on the machine running the MCP client — the app cannot know it: typed in here
+  // (kept per browser) or MCP_SERVER_PATH in .env (GET /api/settings → mcpServerPath); the browser value wins
+  const MCP_PATH_KEY = 'mcp-server-path';
+  const MCP_PATH_DEFAULT = '/path/to/kanban/mcp/server.js';
+  let _mcpEnvPath = '';
+  const _mcpPathInput = document.getElementById('mcpServerPath');
+  try { _mcpPathInput.value = localStorage.getItem(MCP_PATH_KEY) || ''; } catch { /* storage blocked */ }
+  _mcpPathInput.addEventListener('input', () => {
+    try { localStorage.setItem(MCP_PATH_KEY, _mcpPathInput.value.trim()); } catch { /* storage blocked */ }
+    _renderMcpConfig();
+  });
+
   function _mcpConfigText() {
     const url = location.origin + (typeof BASE_PATH === 'string' ? BASE_PATH : '');
     return JSON.stringify({ mcpServers: { kanban: {
-      command: 'node', args: ['/path/to/kanban/mcp/server.js'],
+      command: 'node', args: [_mcpPathInput.value.trim() || _mcpEnvPath || MCP_PATH_DEFAULT],
       env: { KANBAN_URL: url, API_KEY: '<access key>' },
     } } }, null, 2);
   }
-  function _renderMcpConfig() { document.getElementById('mcpConfigExample').textContent = _mcpConfigText(); }
+  function _renderMcpConfig() {
+    document.getElementById('mcpConfigExample').textContent = _mcpConfigText();
+    document.getElementById('mcpHttpUrl').textContent = _mcpHttpUrl();
+    document.getElementById('mcpHttpCli').textContent = _mcpHttpCli();
+    document.getElementById('mcpHttpDesktop').textContent = _mcpHttpDesktop();
+  }
+
+  // MCP over the network: POST <app>/api/mcp (routes/mcp.js)
+  function _mcpHttpUrl() { return location.origin + (typeof BASE_PATH === 'string' ? BASE_PATH : '') + '/api/mcp'; }
+  function _mcpHttpCli() {
+    return `claude mcp add --transport http kanban ${_mcpHttpUrl()} \\\n  --header "Authorization: Bearer <access key>"`;
+  }
+  function _mcpHttpDesktop() {
+    const args = ['-y', 'mcp-remote', _mcpHttpUrl(), '--header', 'Authorization:${KANBAN_AUTH}'];
+    if (location.protocol === 'http:') args.push('--allow-http');
+    return JSON.stringify({ mcpServers: { kanban: {
+      command: 'npx', args, env: { KANBAN_AUTH: 'Bearer <access key>' },
+    } } }, null, 2);
+  }
+  for (const [btn, text] of [['mcpHttpUrlCopy', _mcpHttpUrl], ['mcpHttpCliCopy', _mcpHttpCli], ['mcpHttpDesktopCopy', _mcpHttpDesktop]])
+    document.getElementById(btn).addEventListener('click', async () => {
+      if (await _mvCopyText(text())) flashIndicator(`${ICONS.done} copied`);
+    });
   document.getElementById('mcpConfigCopy').addEventListener('click', async () => {
     if (await _mvCopyText(_mcpConfigText())) flashIndicator(`${ICONS.done} copied`);
   });

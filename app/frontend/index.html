@@ -1786,16 +1786,44 @@
             </div>
 
             <div class="api-doc-endpoint">
-              <div class="settings-item-label">Use with an MCP client</div>
+              <div class="settings-item-label">MCP server over the network (recommended)</div>
+              <p class="settings-hint">
+                The app itself is an MCP server (Streamable HTTP) — nothing to install on the client machine. Clients send the
+                access key as <code>Authorization: Bearer &lt;key&gt;</code>; a browser login alone is not accepted. Outside your
+                own network use HTTPS (reverse proxy). claude.ai web / mobile connectors are not supported yet (they need a
+                public HTTPS address and OAuth).
+              </p>
+              <div class="prompt-url-row">
+                <code class="prompt-url" id="mcpHttpUrl" data-testid="mcp-http-url"></code>
+                <button type="button" class="btn prompt-url-copy" id="mcpHttpUrlCopy">Copy</button>
+              </div>
+              <div class="settings-item-label" style="margin-top:8px">Claude Code</div>
+              <pre id="mcpHttpCli" data-testid="mcp-http-cli"></pre>
+              <button type="button" class="btn" id="mcpHttpCliCopy">Copy</button>
+              <div class="settings-item-label" style="margin-top:8px">Claude Desktop and other clients without HTTP support</div>
+              <p class="settings-hint">
+                Through the <code>mcp-remote</code> bridge (needs Node.js; <code>--allow-http</code> only for a plain-http address in your own network):
+              </p>
+              <pre id="mcpHttpDesktop" data-testid="mcp-http-desktop"></pre>
+              <button type="button" class="btn" id="mcpHttpDesktopCopy">Copy</button>
+            </div>
+
+            <div class="api-doc-endpoint">
+              <div class="settings-item-label">Alternative: local MCP server (stdio)</div>
               <p class="settings-hint">
                 Install once: <code>cd mcp &amp;&amp; npm install</code>. Then add the server to the client's MCP configuration
                 (Claude Desktop: <code>claude_desktop_config.json</code>; Claude Code: <code>claude mcp add</code> or <code>.mcp.json</code>)
-                — with the path to <code>mcp/server.js</code> on the machine running the client and your access key:
+                — with the path to <code>mcp/server.js</code> on the machine running the client and your access key.
+                <code>mcp/</code> is a folder of this repository (not part of the Docker image): check it out on that machine.
               </p>
+              <div class="settings-field-row">
+                <label class="settings-field-label" for="mcpServerPath">Path to <code>mcp/server.js</code></label>
+                <input id="mcpServerPath" class="new-board-input" type="text" placeholder="/path/to/kanban/mcp/server.js" autocomplete="off" spellcheck="false" data-testid="mcp-path">
+              </div>
               <pre id="mcpConfigExample" data-testid="mcp-config"></pre>
               <button type="button" class="btn" id="mcpConfigCopy">Copy</button>
               <p class="settings-hint">
-                The server asks the app which rights the key has and offers only the tools it may use:
+                Both variants offer only the tools the key's rights allow:
                 cards — <code>list_boards</code>, <code>get_board</code>, <code>add_card</code>, <code>update_card</code>, <code>move_card</code>, <code>delete_card</code>;
                 notes — <code>get_notes</code>, <code>get_note</code>, <code>add_note</code>, <code>update_note</code>, <code>move_note</code>,
                 <code>delete_note</code>, <code>add_folder</code>, <code>delete_folder</code>.

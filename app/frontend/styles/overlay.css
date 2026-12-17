@@ -1431,7 +1431,7 @@ select.settings-select-input { width: auto; min-width: 70px; cursor: pointer; }
 }
 .ak-newkey .settings-apikey-input { color: var(--text); }
 .ak-row--off { opacity: 0.6; }
-#mcpConfigExample { white-space: pre; overflow-x: auto; max-width: 100%; }
+#mcpConfigExample, #mcpHttpCli, #mcpHttpDesktop { white-space: pre; overflow-x: auto; max-width: 100%; }
 
 .settings-danger-section { padding-top: 4px; }
 
