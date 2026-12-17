@@ -3112,6 +3112,35 @@ test.describe('Today page', () => {
     await expect(rows.first()).toContainText('Other');
   });
 
+  test('E-T-87 mail view reader: the mail body iframe grows / shrinks with expanded content (<details>)', async ({ page }) => {
+    await mockApis(page, { layouts: LAYOUTS });
+    const m = { id: '1', subject: 'Mail 1', messageId: '<1@ex.com>', from: 'Jane <jane@ex.com>', to: 'me@ex.com',
+      date: '2026-11-15T10:00:00.000Z', size: 500, unread: false };
+    const bodyHtml = '<p>Intro</p><details id="d"><summary id="s">More</summary>' + '<p>Hidden line</p>'.repeat(30) + '</details>';
+    await page.route('**/api/dashboard/config', r => r.fulfill({ json: { calendarAccounts: [], mailAccounts: [{ id: 'ma-f', label: 'Mail', color: '#0a0' }] } }));
+    await page.route('**/api/dashboard/mail/ma-f/**', r => {
+      const p = new URL(r.request().url()).pathname.replace('/api/dashboard/mail/ma-f', '');
+      if (p === '/folders') return r.fulfill({ json: { folders: [{ path: 'INBOX', name: 'INBOX', delimiter: '/', parent: '', specialUse: '\\Inbox', messages: 1, unseen: 0 }] } });
+      if (p === '/messages') return r.fulfill({ json: { messages: [m], total: 1, page: 0, pageSize: 50 } });
+      if (p === '/folder-size') return r.fulfill({ json: { size: 0, messages: 1 } });
+      if (p === '/message/1') return r.fulfill({ json: { ...m, body: 'Intro', bodyHtml, attachments: [] } });
+      return r.fulfill({ status: 404, json: { error: 'nf' } });
+    });
+    await page.goto('/today?mail=ma-f&folder=INBOX');
+    await page.locator('#mailView .mv-msg[data-mv-msg="1"]').click();
+    const iframe = page.locator('#mailViewReader .dashboard-mail-iframe');
+    const frame = page.frameLocator('#mailViewReader .dashboard-mail-iframe');
+    await expect(frame.locator('#s')).toHaveText('More');
+    const height = async () => (await iframe.boundingBox()).height;
+    const collapsed = await height();
+    await frame.locator('#s').click();
+    await expect.poll(height).toBeGreaterThan(collapsed + 300);
+    // Fits the content: no scrolling inside the frame
+    expect(await frame.locator('body').evaluate(b => b.ownerDocument.documentElement.scrollHeight <= b.ownerDocument.defaultView.innerHeight + 1)).toBe(true);
+    await frame.locator('#s').click();
+    await expect.poll(height).toBeLessThan(collapsed + 20);
+  });
+
   test('E-T-68 dark mode: mail view reader shows mails on the app header colour with white text; sun / moon button switches to white (kept); light mode unchanged', async ({ page }) => {
     await mockApis(page, { layouts: LAYOUTS });
     const msg = (id, extra) => ({ id, subject: `Mail ${id}`, messageId: `<${id}@ex.com>`, from: 'Jane <jane@ex.com>', to: 'me@ex.com',

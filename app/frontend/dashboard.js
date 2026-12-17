@@ -887,10 +887,37 @@ function _renderMailHtml(wrap, msg) {
   const darkStyleTag = dark ? `<style id="jc-dark">${_mailDarkStyle(_mailDarkBg())}</style>` : '';
   const bodyAttr = res.bodyClass ? ` class="${res.bodyClass.replace(/"/g, '&quot;')}"` : '';
   iframe.srcdoc = `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${_mailCsp(load)}"><meta name="referrer" content="no-referrer"><base target="_blank"><style>${baseStyle}</style>${emailStyleTag}${darkStyleTag}</head><body${bodyAttr}>${res.html}</body></html>`;
-  const resize = () => { iframe.style.height = (iframe.contentDocument.body.scrollHeight + 16) + 'px'; };
   if (dark) iframe.addEventListener('load', () => _mailKeepColoredBg(iframe.contentDocument));
-  iframe.addEventListener('load', resize);
+  _mailFitFrame(iframe);
   _mailtoWireFrame(iframe);
+}
+
+/**
+ * Keeps a mail-body iframe as tall as its content (a CSS max-height still caps it): fits on load and again
+ * whenever the content changes size — expanded <details> / quoted text, images that load late. ResizeObserver
+ * on the frame's body, plus toggle / click / image-load listeners as a fallback (no scripts run in the frame).
+ */
+function _mailFitFrame(iframe) {
+  let raf = 0;
+  const fit = () => {
+    const body = iframe.contentDocument?.body;
+    if (body) iframe.style.height = (body.scrollHeight + 16) + 'px';
+  };
+  const later = () => {
+    cancelAnimationFrame(raf);
+    raf = requestAnimationFrame(fit);
+  };
+  iframe.addEventListener('load', () => {
+    fit();
+    const doc = iframe.contentDocument;
+    if (!doc) return;
+    try {
+      if (typeof ResizeObserver === 'function') new ResizeObserver(later).observe(doc.body);
+    } catch { /* observer not usable across documents */ }
+    doc.addEventListener('toggle', later, true);
+    doc.addEventListener('load', later, true);      // images (load doesn't bubble — capture)
+    doc.addEventListener('click', () => { later(); setTimeout(later, 350); }, true);   // CSS-only expanders / transitions
+  });
 }
 
 /** Background of dark mail bodies = the app header's colour (its solid layer, --bg); black as a fallback. */
