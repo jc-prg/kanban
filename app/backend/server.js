@@ -7,7 +7,7 @@ const path    = require('path');
 const fs      = require('fs');
 
 const { trustProxyHops } = require('./config');
-const { PORT, HOST, BASE_PATH, BACKUP_INTERVAL_MS, DB_SIZE_INTERVAL_MS, LOG_API_RESPONSES, ATTACHMENTS_DIR, TEST_INSTANCE } = require('./config');
+const { PORT, HOST, BASE_PATH, BACKUP_INTERVAL_MS, DB_SIZE_INTERVAL_MS, LOG_API_RESPONSES, ATTACHMENTS_DIR, TEST_INSTANCE, TWOFA_COOKIE } = require('./config');
 const { initDb, getCouch, withBoard, withExistingBoard } = require('./db');
 const { initGlobalDb }                    = require('./global-db');
 const { authenticate, parseCookies, writeRateLimit, uploadRateLimit } = require('./auth');
@@ -170,7 +170,9 @@ if (LOG_API_RESPONSES) {
     res.json = (body) => {
       console.log(`[API] ${req.method} ${req.originalUrl}`);
       if (req.body && Object.keys(req.body).length) console.log('  req :', JSON.stringify(redact(req.body, REDACT_REQ_KEYS)));
-      console.log('  res :', JSON.stringify(redact(body, REDACT_RES_KEYS)));
+      // Access key create / regenerate return the plain key as `key` — never log it
+      const resKeys = req.path.startsWith('/api-keys') ? new Set([...REDACT_RES_KEYS, 'key']) : REDACT_RES_KEYS;
+      console.log('  res :', JSON.stringify(redact(body, resKeys)));
       return originalJson(body);
     };
     next();
@@ -187,7 +189,7 @@ site.use('/api', (req, res, next) => {
   if (req.authedByApiKey) return next();
   if (isIntranet(req.ip)) return next();
   const cookies = parseCookies(req);
-  if (isDeviceTokenValid(cookies['kanban-2fa'])) return next();
+  if (isDeviceTokenValid(cookies[TWOFA_COOKIE])) return next();
   secQuiet(res);   // normal login flow (asks for the code), not an authorization failure
   return res.status(403).json({ error: '2FA_REQUIRED', autoSend: isAutoSend() });
 });
@@ -215,6 +217,7 @@ site.use('/api', require('./routes/stickies'));
 site.use('/api', createAccountsRouter({ adapter: notesAdapter, writeRateLimit }));
 site.use('/api', require('./routes/recurring'));
 site.use('/api', require('./routes/templates'));
+site.use('/api', require('./routes/api-keys'));
 
 site.get('/today',              sendSpa);
 site.get(['/focus', '/dashboard'], toToday());
@@ -227,6 +230,7 @@ app.use(site);
 
 initDb()
   .then(() => initGlobalDb())
+  .then(() => require('./api-keys').reloadApiKeys())
   .then(() => {
     checkDataDirectories();
     app.listen(PORT, () => console.log(`Kanban server running at http://${HOST}:${PORT}${BASE_PATH}/`));

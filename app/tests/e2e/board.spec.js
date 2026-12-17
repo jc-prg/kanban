@@ -691,8 +691,8 @@ test.describe('3.3 Column & card CRUD', () => {
     await expect(scope.locator('[data-scope="global"]')).toHaveClass(/active/);
     labels = await navLabels();
     expect(labels).toEqual(expect.arrayContaining(['Appearance', 'Dashboard', 'Templates', 'Sources', 'About']));
-    // Database (local access only) and API Access sit below the Icon Library
-    expect(labels.filter(l => ['Icon Library', 'Database', 'API Access', 'Prompts'].includes(l))).toEqual(['Icon Library', 'Database', 'API Access', 'Prompts']);
+    // Database (local access only) and MCP & API sit below the Icon Library
+    expect(labels.filter(l => ['Icon Library', 'Database', 'MCP & API', 'Prompts'].includes(l))).toEqual(['Icon Library', 'Database', 'MCP & API', 'Prompts']);
     expect(labels[0]).toBe('Appearance');
     expect(labels.indexOf('Sources')).toBe(labels.indexOf('Templates') - 1);
     expect(labels).not.toContain('Danger zone');
@@ -714,6 +714,56 @@ test.describe('3.3 Column & card CRUD', () => {
     await expect(page.locator('#settingsTitle')).toHaveText('Settings');
     await expect(scope).toBeHidden();
     expect(await navLabels()).not.toContain('Danger zone');
+  });
+
+  test('E-B-26: Settings → MCP & API: create an access key (shown once), it is limited to its board / data / read, edit, delete', async ({ page }) => {
+    const label = `e2e-key-${Date.now()}`;
+    await page.click('#headerMenuBtn');
+    await page.click('#menuSettings');
+    await page.locator('#settingsScope [data-scope="global"]').click();
+    await page.locator('#settingsNavList .settings-nav-item', { hasText: 'MCP & API' }).click();
+    const sec = page.locator('#apiKeySection');
+    await expect(sec.getByTestId('mcp-config')).toContainText('"KANBAN_URL"');
+    await expect(sec.getByTestId('mcp-config')).toContainText('mcp/server.js');
+
+    await sec.getByTestId('apikey-add').click();
+    const form = sec.getByTestId('apikey-form');
+    await form.locator('#akLabel').fill(label);
+    await form.locator(`#akBoards input[value="${BOARD}"]`).check();
+    await form.locator('#akScopes input[value="cards"]').check();
+    await form.locator('#akScopes input[value="notes"]').uncheck();
+    await form.locator('input[name="akAccess"][value="read"]').check();
+    await sec.getByTestId('apikey-save').click();
+
+    await expect(sec.getByTestId('apikey-new-value')).toHaveValue(/^jck_/);
+    const plain = await sec.getByTestId('apikey-new-value').inputValue();
+    const row = sec.getByTestId('apikey-row').filter({ hasText: label });
+    await expect(row).toContainText(BOARD);
+    await expect(row).toContainText('read only');
+    await expect(row).not.toContainText(plain);
+
+    const call = (path, init = {}) => fetch(`${BASE_URL}${path}`, { ...init, headers: { 'x-api-key': plain, 'Content-Type': 'application/json' } });
+    try {
+      expect((await call(`/api/${BOARD}/board`)).status).toBe(200);
+      expect((await call(`/api/${BOARD}/notes`)).status).toBe(403);
+      expect((await call(`/api/${BOARD}/inbox`, { method: 'POST', body: '[{"text":"x"}]' })).status).toBe(403);
+      expect((await call('/api/dashboard/config')).status).toBe(403);
+      expect((await (await call('/api/boards')).json()).map(b => b.name)).toEqual([BOARD]);
+
+      // Edit: read & write → the key may add cards
+      await row.locator('[data-ak-edit]').click();
+      await form.locator('input[name="akAccess"][value="readwrite"]').check();
+      await sec.getByTestId('apikey-save').click();
+      await expect(row).toContainText('read & write');
+      await expect(sec.getByTestId('apikey-new')).toBeHidden();
+      expect((await call(`/api/${BOARD}/inbox?dryRun=1`, { method: 'POST', body: '[{"text":"x"}]' })).status).toBe(200);
+    } finally {
+      // Delete (confirm dialog) → the key stops working
+      await row.locator('[data-ak-del]').click();
+      await page.click('#dialogOkBtn');
+      await expect(row).toHaveCount(0);
+    }
+    expect((await call(`/api/${BOARD}/board`)).status).toBe(401);
   });
 
   // E-B-15 -----------------------------------------------------------------

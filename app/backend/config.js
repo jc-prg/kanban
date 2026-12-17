@@ -40,6 +40,15 @@ const LOG_API_RESPONSES   = process.env.LOG_API_RESPONSES === 'true';
 const DB_SIZE_INTERVAL_MS = 15 * 60 * 1000;
 const TEST_INSTANCE       = process.env.TEST_INSTANCE === '1';   // shows a "Test" label in the app header
 
+// INSTANCE_NAME: several instances on one host (e.g. ports 88 / 89) — cookies are not separated by port, so each
+// instance needs its own cookie names, else a login on one logs the other out. Unset = the plain names.
+const INSTANCE_NAME = (process.env.INSTANCE_NAME || '').trim();
+if (!/^[A-Za-z0-9_-]*$/.test(INSTANCE_NAME))
+  throw new Error(`Invalid INSTANCE_NAME "${process.env.INSTANCE_NAME}" — only letters, digits, _ and - are allowed`);
+const cookieName = base => INSTANCE_NAME ? `${base}-${INSTANCE_NAME}` : base;
+const SESSION_COOKIE = cookieName('kanban-session');
+const TWOFA_COOKIE   = cookieName('kanban-2fa');
+
 // TRUST_PROXY: number of trusted reverse-proxy hops (1, 2, …); anything else (unset, 0, true, *) = off
 function trustProxyHops(v) {
   const n = Number(String(v ?? '').trim());
@@ -54,4 +63,5 @@ module.exports = {
   DB_PREFIX, DOC_ID, NOTES_DOC_ID, PROMPTS_DB_NAME,
   BACKUP_DIR, BACKUP_INTERVAL_MS, REVOCATION_FILE, ATTACHMENTS_DIR, JSON_BACKUP_DIR, COUCHDB_DATA_DIR, TODAY_ICONS_DIR, LINK_ICONS_DIR,
   LOG_API_RESPONSES, DB_SIZE_INTERVAL_MS, TEST_INSTANCE,
+  INSTANCE_NAME, SESSION_COOKIE, TWOFA_COOKIE,
 };

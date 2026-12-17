@@ -184,6 +184,47 @@ const _inboxCardSchema = {
     moves:       { type: 'array', maxItems: 1000, items: _moveSchema }
   }
 };
+// PATCH /api/:board/card/:id — fields to change on one card; null removes an optional field
+const _nullable = s => ({ anyOf: [s, { type: 'null' }] });
+const validateCardUpdate = ajv.compile({
+  type: 'object', additionalProperties: false, minProperties: 1,
+  properties: {
+    text:        { type: 'string', minLength: 1 },
+    description: _nullable({ type: 'string' }),
+    color:       _nullable({ type: 'string' }),
+    link:        _nullable({ type: 'string' }),
+    priority:    _nullable({ type: 'integer', minimum: 1, maximum: 5 }),
+    startDate:   _nullable({ type: 'string' }),
+    endDate:     _nullable({ type: 'string' }),
+    location:    _nullable({ type: 'string', maxLength: 500 }),
+    done:        { type: 'boolean' },
+  }
+});
+// Data kinds an access key can be granted (api-keys.js SCOPES) — extend here and in api-keys.js ROUTES
+const API_KEY_SCOPES = ['cards', 'notes'];
+// POST / PUT /api/api-keys — scoped access keys (api-keys.js); create additionally needs label, boards, scopes
+const validateApiKey = ajv.compile({
+  type: 'object', additionalProperties: false,
+  properties: {
+    label:   { type: 'string', maxLength: 100 },
+    boards:  { anyOf: [
+      { const: '*' },
+      { type: 'array', maxItems: 500, items: { type: 'string', pattern: '^[a-z0-9][a-z0-9-]{0,63}$' } },
+    ] },
+    access:  { type: 'string', enum: ['read', 'readwrite'] },
+    scopes:  { type: 'array', items: { type: 'string', enum: API_KEY_SCOPES } },
+    enabled: { type: 'boolean' },
+  }
+});
+// POST /api/:board/card/:id/move
+const validateCardMove = ajv.compile({
+  type: 'object', required: ['column'], additionalProperties: false,
+  properties: {
+    column:   { type: 'string', minLength: 1 },
+    position: { type: 'string', enum: ['top', 'bottom'] },
+  }
+});
+
 const validateInboxCards = ajv.compile({
   oneOf: [
     _inboxCardSchema,
@@ -479,4 +520,4 @@ function schemaError(validate) {
   return validate.errors.map(e => `${e.instancePath || '(root)'} ${e.message}`).join('; ');
 }
 
-module.exports = { validateBoard, validateBoardPatch, validateNotes, validateNotesPatch, validateInboxCards, validateCalendarEvent, validateCalendarCardLink, validateMailCardLink, validateRecurringTasks, validateTemplates, validateMailSend, validateMailDraft, validMailFolderPath, validateTodayConfig, QA_ICON_FILE, validateStickyCreate, validateStickyUpdate, STICKY_CATEGORIES, STICKY_CATEGORY_ID, STICKY_RHYTHMS, STICKY_ID, schemaError };
+module.exports = { validateBoard, validateBoardPatch, validateCardUpdate, validateCardMove, validateApiKey, API_KEY_SCOPES, validateNotes, validateNotesPatch, validateInboxCards, validateCalendarEvent, validateCalendarCardLink, validateMailCardLink, validateRecurringTasks, validateTemplates, validateMailSend, validateMailDraft, validMailFolderPath, validateTodayConfig, QA_ICON_FILE, validateStickyCreate, validateStickyUpdate, STICKY_CATEGORIES, STICKY_CATEGORY_ID, STICKY_RHYTHMS, STICKY_ID, schemaError };

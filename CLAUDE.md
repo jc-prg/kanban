@@ -2,7 +2,7 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
-> **Single-user application.** There is no per-board or per-user access control. One valid session token or API key grants full access to all boards. Do not add multi-user features without first implementing per-board authorization.
+> **Single-user application.** There is no per-user access control: the session and the `.env` `API_KEY` grant full access to all boards. Only **access keys** (Settings → MCP & API, `app/backend/api-keys.js`) are limited — to boards, data kinds (`API_KEY_SCOPES`) and read / read-write, by an allowlist of routes (`ROUTES`). A new board-data route must be added there, otherwise access keys get 403. Do not add multi-user features without first implementing per-user authorization.
 
 ## Reference docs — read the relevant one before changing an area
 
@@ -58,6 +58,7 @@ No build step, no linter. Perf setup: Vitest project `perf` (in-memory CouchDB `
 - Dialog heights never use a percentage of the backdrop (WebKit) — see `overlay.css` in `docs/frontend-css.md`.
 
 **Backend**
+- Access keys: never store or log the plain key (`jck_…`) — only its SHA-256 (`jc-config-apikeys`); it is returned once by create / regenerate.
 - `cachedGet` (`shared-reads.js`) returns deep-frozen shared objects — never mutate them.
 - Security log (`seclog.js`): **never** put card / note content, file names or secrets into `msg` / `data`. A new security-relevant admin route = one row in `ADMIN_ACTIONS` (`seclog-admin.js`).
 - Mail / calendar caches are cleared by non-GET routes of that account (`invalidateMailSummary`, `clearCalendarEventCache`) — keep new write routes under those paths.

@@ -420,6 +420,103 @@ describe('PATCH /:board/notes', () => {
 })
 
 // ---------------------------------------------------------------------------
+// Concurrent writes on DB boards (N-18 … N-21): save with the revision read, 409 → re-read + re-apply
+// ---------------------------------------------------------------------------
+describe('notes writes under concurrent changes', () => {
+  /** Notes doc with real revisions: an insert with a stale _rev is rejected (409). `racer(doc)` runs
+   *  `conflicts` times between a read and the next write — another client changing the document. */
+  function makeRevDb(items, { conflicts = 1, racer } = {}) {
+    let doc = { _id: 'notes', _rev: '1-a', items, schemaVersion: 2 }
+    let n = 1, pending = conflicts
+    return {
+      get: vi.fn(async id => {
+        if (id !== 'notes') return { _id: 'board', _rev: '1-b', columns: [] }
+        return structuredClone(doc)
+      }),
+      insert: vi.fn(async data => {
+        if (pending > 0) {
+          pending--
+          doc = structuredClone(doc); racer(doc); doc._rev = `${++n}-r`
+        }
+        if (data._rev !== doc._rev) throw Object.assign(new Error('Document update conflict.'), { statusCode: 409 })
+        doc = { ...structuredClone(data), _rev: `${++n}-w` }
+        return { ok: true, id: 'notes', rev: doc._rev }
+      }),
+      doc: () => doc,
+    }
+  }
+  const PAGES = () => [
+    { type: 'page', id: 'n-a', title: 'A', description: 'a' },
+    { type: 'page', id: 'n-b', title: 'B', description: 'b' },
+    { type: 'folder', id: 'f-1', title: 'F', children: [] },
+  ]
+  const editB = d => { d.items.find(i => i.id === 'n-b').description = 'b (edited elsewhere)' }
+  const find = (items, id) => { for (const i of items) { if (i.id === id) return i; if (i.children) { const f = find(i.children, id); if (f) return f } } return null }
+
+  it('N-18: page update conflicts once → re-applied; the other page\'s concurrent change survives', async () => {
+    mockDbCtx.db = makeRevDb(PAGES(), { racer: editB })
+    const res = await request(app).patch(`/api/${BOARD}/notes/pages/n-a`).set(AUTH).send({ description: 'a!' })
+    expect(res.status).toBe(200)
+    expect(mockDbCtx.db.insert).toHaveBeenCalledTimes(2)
+    expect(find(mockDbCtx.db.doc().items, 'n-a').description).toBe('a!')
+    expect(find(mockDbCtx.db.doc().items, 'n-b').description).toBe('b (edited elsewhere)')
+    expect(res.headers.etag).toBe(`"${mockDbCtx.db.doc()._rev}"`)
+  })
+
+  it('N-19: create / move / delete page and folder ops keep a concurrent change', async () => {
+    const ops = [
+      [r => r.post(`/api/${BOARD}/notes/pages`).send({ page: { id: 'n-new', title: 'New' } }), d => expect(find(d.items, 'n-new')).toBeTruthy()],
+      [r => r.post(`/api/${BOARD}/notes/pages/n-a/move`).send({ folderId: 'f-1' }), d => expect(find(d.items, 'f-1').children.map(c => c.id)).toEqual(['n-a'])],
+      [r => r.delete(`/api/${BOARD}/notes/pages/n-a`), d => expect(find(d.items, 'n-a')).toBeNull()],
+      [r => r.post(`/api/${BOARD}/notes/folders`).send({ folder: { id: 'f-2', title: 'G' } }), d => expect(find(d.items, 'f-2')).toBeTruthy()],
+      [r => r.patch(`/api/${BOARD}/notes/folders/f-1`).send({ title: 'F2' }), d => expect(find(d.items, 'f-1').title).toBe('F2')],
+      [r => r.delete(`/api/${BOARD}/notes/folders/f-1`), d => expect(find(d.items, 'f-1')).toBeNull()],
+      [r => r.patch(`/api/${BOARD}/notes`).send({ updatedPages: [{ id: 'n-a', description: 'x' }] }), d => expect(find(d.items, 'n-a').description).toBe('x')],
+    ]
+    for (const [call, check] of ops) {
+      mockDbCtx.db = makeRevDb(PAGES(), { racer: editB })
+      const res = await call(request(app)).set(AUTH)
+      expect(res.status).toBe(200)
+      check(mockDbCtx.db.doc())
+      expect(find(mockDbCtx.db.doc().items, 'n-b').description).toBe('b (edited elsewhere)')
+    }
+  })
+
+  it('N-20: PATCH /notes with If-Match and a conflict at save → 409, not retried', async () => {
+    mockDbCtx.db = makeRevDb(PAGES(), { racer: editB })
+    const res = await request(app).patch(`/api/${BOARD}/notes`).set(AUTH).set('If-Match', '"1-a"')
+      .send({ updatedPages: [{ id: 'n-a', description: 'x' }] })
+    expect(res.status).toBe(409)
+    expect(mockDbCtx.db.insert).toHaveBeenCalledTimes(1)
+    expect(find(mockDbCtx.db.doc().items, 'n-a').description).toBe('a')
+  })
+
+  it('N-21: page delete removes its attachments once, only after the save succeeded; lasting conflicts → 500, files kept', async () => {
+    // createApp mounts the notes router without attachmentsDir — this one deletes local attachment files
+    const express = require('express')
+    const { createNotesRouter } = require('../../notes-webdav/backend')
+    const notesAdapter = require('../../backend/notes-adapter')
+    const fileApp = express()
+    fileApp.use(express.json())
+    fileApp.use('/api', createNotesRouter({ adapter: notesAdapter, withBoard: dbMock.withBoard, withExistingBoard: dbMock.withExistingBoard, attachmentsDir: ATTACH_DIR }))
+    const dir = path.join(ATTACH_DIR, BOARD, '_attachments')
+    const file = path.join(dir, 'n-a_doc.txt')
+    fs.mkdirSync(dir, { recursive: true })
+
+    fs.writeFileSync(file, 'x')
+    mockDbCtx.db = makeRevDb(PAGES(), { conflicts: 10, racer: editB })
+    expect((await request(fileApp).delete(`/api/${BOARD}/notes/pages/n-a`)).status).toBe(500)
+    expect(mockDbCtx.db.insert).toHaveBeenCalledTimes(5)
+    expect(fs.existsSync(file)).toBe(true)
+
+    mockDbCtx.db = makeRevDb(PAGES(), { racer: editB })
+    expect((await request(fileApp).delete(`/api/${BOARD}/notes/pages/n-a`)).status).toBe(200)
+    expect(mockDbCtx.db.insert).toHaveBeenCalledTimes(2)
+    expect(fs.existsSync(file)).toBe(false)
+  })
+})
+
+// ---------------------------------------------------------------------------
 // GET /api/db-size (N-17)
 // ---------------------------------------------------------------------------
 describe('GET /api/db-size', () => {

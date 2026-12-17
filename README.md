@@ -20,6 +20,8 @@ docker compose up -d --build
 
 Then open: http://localhost:3000
 
+Change the login password: `./change-password.sh` (updates `APP_PASSWORD` in `.env`, logs out all sessions, recreates the container).
+
 ### Serving from a subdirectory / behind a reverse proxy
 
 To serve the app under a path such as `https://subdomain.domain.de/folder`, set `BASE_PATH=/folder` in `.env` (and `TRUST_PROXY=1` when behind one trusted proxy, so the client IP and `https` scheme are detected correctly). The proxy may either forward the prefix or strip it — both work. Example for nginx:

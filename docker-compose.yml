@@ -1,3 +1,5 @@
+# Several instances on one host (e.g. ports 88 and 89): one directory (checkout) per instance, each with its own
+# .env — COMPOSE_PROJECT_NAME, KANBAN_PORT, DOCKER_SUBNET and INSTANCE_NAME must differ (docs/configuration.md).
 services:
   couchdb:
     image: couchdb:3
@@ -6,7 +8,7 @@ services:
       COUCHDB_USER: ${COUCHDB_USER:-kanban}
       COUCHDB_PASSWORD: ${COUCHDB_PASSWORD:-kanban-pwd}
     volumes:
-      - ./data/couchdb:/opt/couchdb/data
+      - ${DATA_DIR:-./data}/couchdb:/opt/couchdb/data
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:5984/"]
       interval: 10s
@@ -29,18 +31,18 @@ services:
       COUCHDB_HOST: couchdb
     restart: unless-stopped
     ports:
-      - "3000:3000"
+      - "${KANBAN_PORT:-3000}:3000"   # host port — differs per instance
     volumes:
-      - ./data:/app/data
+      - ${DATA_DIR:-./data}:/app/data
       # Security log (SECLOG_APP in .env): only the app's own directory — production
       # SECLOG_DIR=/var/log/seclog/apps/kanban (root:seclog 2775), read by the dashboard's seclog collector
-      - ${SECLOG_DIR:-./data/seclog}:/var/log/seclog
+      - ${SECLOG_DIR:-${DATA_DIR:-./data}/seclog}:/var/log/seclog
     group_add:
       - "${SECLOG_GID:-1500}"   # group seclog — may write into SECLOG_DIR
 
-# Fixed subnet so INTRANET_CIDR in .env (2FA bypass) stays valid
+# Fixed subnet so INTRANET_CIDR in .env (2FA bypass) stays valid — each instance needs its own (no overlap)
 networks:
   default:
     ipam:
       config:
-        - subnet: 10.10.3.0/24
+        - subnet: ${DOCKER_SUBNET:-10.10.3.0/24}

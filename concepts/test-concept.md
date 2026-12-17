@@ -68,6 +68,10 @@ All tests use supertest against a running Express app wired to an in-memory or i
 | A-8 | `x-api-key` header with configured `API_KEY` | Any protected route returns 200 |
 | A-9 | `Authorization: Bearer <key>` with correct API key | Any protected route returns 200 |
 | A-10 | Request with no auth | Any protected route returns 401 |
+| A-11 | `INSTANCE_NAME=b`: login | Sets `kanban-session-b`, not `kanban-session` (`instance-name.test.js`) |
+| A-12 | `INSTANCE_NAME=b`: verify / protected route with the other instance's cookie name | `ok: false` / 401; own cookie passes |
+| A-13 | `INSTANCE_NAME=b`: logout | Clears `kanban-session-b` / `kanban-2fa-b` only |
+| A-14 | Invalid `INSTANCE_NAME` | `config.js` throws at startup |
 
 ### 1.2 Board Management (`boards.test.js`)
 
@@ -107,6 +111,13 @@ All tests use supertest against a running Express app wired to an in-memory or i
 | D-12 | `GET /api/:board/column/nonexistent` | 404 |
 | D-13 | `GET /api/:board/card/:id` — card with move history | 200, `{ created, moves, column }` |
 | D-14 | `GET /api/:board/card/:id` — unknown id | 404 |
+| D-18 | `PATCH /api/:board/card/:id` — some fields, `null` removes | Only that card changed, other cards / columns untouched |
+| D-19 | `PATCH /api/:board/card/:id` — `done` true / false | `doneAt` set / removed |
+| D-20 | `PATCH /api/:board/card/:id` — unknown id, empty / invalid body | 404 / 400, nothing saved |
+| D-21 | `PATCH /api/:board/card/:id` — CouchDB 409 on save | Re-read + re-applied; the concurrent change survives |
+| D-22 | `DELETE /api/:board/card/:id` | Only that card removed; unknown → 404 |
+| D-23 | `POST /api/:board/card/:id/move` — `position: bottom` | Moved, move history, `markDone` action applied |
+| D-24 | `POST /api/:board/card/:id/move` — unknown column / card, no column | 404 / 404 / 400, nothing saved |
 
 ### 1.4 Import, Move-to & Quick-add (`import.test.js`)
 
@@ -153,6 +164,10 @@ All tests use supertest against a running Express app wired to an in-memory or i
 | N-15 | `PATCH /api/:board/notes` — `If-Match` header stale (rev mismatch) | 409 conflict |
 | N-16 | `PATCH /api/:board/notes` — `updatedPages` references unknown page id | 200, no-op (unknown ids silently skipped) |
 | N-17 | `GET /api/db-size` | 200 `{ size }` in bytes |
+| N-18 | Page update, CouchDB 409 once on save | Re-read + re-applied; other page's concurrent change kept; ETag = new rev |
+| N-19 | Create / move / delete page, create / rename / delete folder, `PATCH /notes` — each with a 409 once | All succeed, concurrent change kept |
+| N-20 | `PATCH /notes` with `If-Match`, 409 at save | 409, not retried |
+| N-21 | Page delete with local attachment: 409 five times → 500, file kept; 409 once → file deleted after the save | Side effects only after a successful save |
 
 ### 1.7 Notes per-operation API — v2 endpoints (`notes-ops.test.js`)
 
@@ -236,6 +251,27 @@ the correct WebDAV primitive is called.
 | CA-5 | Delete card attachment | 200, gone from list |
 | CA-6 | Upload with invalid cardId (`../../etc/passwd`) | 400 |
 | CA-7 | `GET /api/:board/attachment-stats` | `{ count, size }` |
+
+### 1.9 Access keys — Settings → MCP & API (`api-keys.test.js`)
+
+| # | Test | Expected |
+|---|---|---|
+| AK-1 | Create key | Plain `jck_…` only in the create response; stored as hash; list without key / hash |
+| AK-2 | Invalid body (no label / scopes, unknown scope, bad board name, extra field) | 400, nothing stored |
+| AK-3 | Update access, regenerate, delete | Rights change at once; old key 401 after regenerate; deleted key 401 |
+| AK-4 | Scoped key calls `/api/api-keys` | 403 |
+| AK-5 | Key for board alpha reads beta | 403 |
+| AK-6 | Read-only key writes (card PATCH / DELETE, inbox, notes page) | 403, nothing saved; Bearer works too |
+| AK-7 | Cards-only key on notes, notes-only key on cards | 403 |
+| AK-8 | Routes outside the allowlist (dashboard, today, notes export / migrate, webdav-config, boards create / delete, settings) | 403 |
+| AK-9 | `GET /api/boards` with a scoped key | Only its boards |
+| AK-10 | Disabled / unknown `jck_` key | 401 |
+| AK-11 | `.env` `API_KEY` | Full access unchanged |
+| AK-12 | `GET /api/auth/key-info` | Scoped key → its rights; `.env` key → full rights |
+| AK-13 | Board rename / delete | Keys' board lists follow |
+| AK-14 | `notes/sync` with a read-only notes key | Allowed (counts as read) |
+
+MCP server (`mcp/server.test.js`, run `cd mcp && npx vitest run`): every tool's URL / method / body, `get_notes` / `get_note` in DB and WebDAV mode (stale copy marked), tools offered per `key-info` (read-only / per data kind). E2E E-B-26 (board.spec.js): create a key in Settings → MCP & API, shown once, limited to board / data / read; edit to read & write; delete → 401.
 
 ---
 

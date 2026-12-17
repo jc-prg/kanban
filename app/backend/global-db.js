@@ -7,11 +7,13 @@ const DASHBOARD_CONFIG_ID = 'dashboard-config';
 const WEBDAV_DB_NAME     = 'jc-config-webdav';
 const TEMPLATES_DB_NAME  = 'jc-config-templates';
 const STICKIES_DB_NAME   = 'jc-config-stickies';   // one doc per sticky (Today Stickies widget)
+const APIKEYS_DB_NAME    = 'jc-config-apikeys';    // one doc per scoped access key (api-keys.js) — hash only, never the key
 
 let globalDb;
 let webdavDb;
 let templatesDb;
 let stickiesDb;
+let apiKeysDb;
 
 function getGlobalDb()    { return globalDb;    }
 function getWebdavDb()    { return webdavDb;    }
@@ -56,6 +58,42 @@ async function initGlobalDb() {
     console.log(`Database "${STICKIES_DB_NAME}" already exists`);
   }
   stickiesDb = couch.use(STICKIES_DB_NAME);
+
+  try {
+    await couch.db.create(APIKEYS_DB_NAME);
+    console.log(`Database "${APIKEYS_DB_NAME}" created`);
+  } catch (err) {
+    if (err.statusCode !== 412) throw err;
+    console.log(`Database "${APIKEYS_DB_NAME}" already exists`);
+  }
+  apiKeysDb = couch.use(APIKEYS_DB_NAME);
+}
+
+// ---- Scoped access keys (api-keys.js) — docs { _id: "ak-…", label, hash, prefix, boards, access, scopes, enabled, … } ----
+
+function _apiKeyOut({ _id, _rev, ...doc }) { return { id: _id, ...doc }; }
+
+async function listApiKeys() {
+  if (!apiKeysDb) return [];
+  const { rows } = await apiKeysDb.list({ include_docs: true });
+  return rows.filter(r => r.id.startsWith('ak-')).map(r => _apiKeyOut(r.doc));
+}
+
+async function getApiKey(id) {
+  try { return _apiKeyOut(await apiKeysDb.get(id)); }
+  catch (err) { if (err.statusCode === 404) return null; throw err; }
+}
+
+async function saveApiKey({ id, ...data }) {
+  return upsertDoc(apiKeysDb, id, data);
+}
+
+async function deleteApiKey(id) {
+  try {
+    const { _rev } = await apiKeysDb.get(id);
+    await apiKeysDb.destroy(id, _rev);
+    return true;
+  } catch (err) { if (err.statusCode === 404) return false; throw err; }
 }
 
 async function getDashboardConfig() {
@@ -294,4 +332,4 @@ async function deleteSticky(id) {
   }
 }
 
-module.exports = { stickyOrderKey, listStickies, getSticky, saveSticky, deleteSticky, getStickyCategories, saveStickyCategories, getStickiesDb, getAppearance, saveAppearance, getTodayConfig, saveTodayConfig, getGlobalDb, getWebdavDb, getTemplatesDb, initGlobalDb, getDashboardConfig, saveDashboardConfig, getWebdavAccounts, saveWebdavAccounts, getMailAccount, getCalAccount, getRecentFolders, addRecentFolder, getMailCardLinks, addMailCardLink, getTrustedSenders, setTrustedSender, getHiddenFolders, setHiddenFolders };
+module.exports = { listApiKeys, getApiKey, saveApiKey, deleteApiKey, stickyOrderKey, listStickies, getSticky, saveSticky, deleteSticky, getStickyCategories, saveStickyCategories, getStickiesDb, getAppearance, saveAppearance, getTodayConfig, saveTodayConfig, getGlobalDb, getWebdavDb, getTemplatesDb, initGlobalDb, getDashboardConfig, saveDashboardConfig, getWebdavAccounts, saveWebdavAccounts, getMailAccount, getCalAccount, getRecentFolders, addRecentFolder, getMailCardLinks, addMailCardLink, getTrustedSenders, setTrustedSender, getHiddenFolders, setHiddenFolders };

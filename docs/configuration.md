@@ -4,7 +4,7 @@ Database layout, startup seeding and all `.env` variables.
 
 **Database naming convention:**
 - `jc-kanban-<name>` — one database per board (e.g. `jc-kanban-cards`)
-- `jc-config-<name>` — global/shared config databases (e.g. `jc-config-dashboard`, `jc-config-prompts`, `jc-config-stickies` — one doc per sticky)
+- `jc-config-<name>` — global/shared config databases (e.g. `jc-config-dashboard`, `jc-config-prompts`, `jc-config-stickies` — one doc per sticky, `jc-config-apikeys` — scoped access keys, hashes only)
 
 The board state is stored as a single document (`_id: "board"`) in the `jc-kanban-cards` database. On startup `db.js#initDb`:
 1. Retries the CouchDB connection up to 15 times (2 s apart)
@@ -15,7 +15,7 @@ All configuration is via `.env` (forwarded to both containers by `docker-compose
 
 | Variable | Default | Description |
 |---|---|---|
-| `APP_PASSWORD` | `kanban-pwd` | Password for the web UI login |
+| `APP_PASSWORD` | `kanban-pwd` | Password for the web UI login — change it with `./change-password.sh` in the project root (asks twice or `--stdin`; min. 8 characters, no `'`; writes it single-quoted into `.env` / `--env-file`, revokes all sessions via `data/session-revocation.json`, recreates the `kanban` container unless `--no-restart`) |
 | `API_KEY` | _(empty)_ | Static key for external API access; if unset, only session tokens are accepted |
 | `PORT` | `3000` | HTTP port the server listens on |
 | `HOST` | `localhost` | Bind address logged on startup |
@@ -32,5 +32,25 @@ All configuration is via `.env` (forwarded to both containers by `docker-compose
 | `SECLOG_APP` | `kanban` | Security log app name; events go to `/var/log/seclog/<app>.jsonl` in the container (`seclog.js`); `off` disables the log |
 | `SECLOG_FILE` / `SECLOG_HOST` | _(derived / container hostname)_ | Override the log file / the `host` field (e.g. `srv41`) |
 | `SECLOG_DIR` / `SECLOG_GID` | `./data/seclog` / `1500` | docker-compose only: host directory mounted at `/var/log/seclog` (production `/var/log/seclog/apps/kanban`, `root:seclog` mode `2775`) and the `seclog` group id added to the container |
+| `INSTANCE_NAME` | _(unset)_ | Several instances on one host: suffix for the cookie names (`kanban-session-<name>`, `kanban-2fa-<name>`; `SESSION_COOKIE` / `TWOFA_COOKIE` in `config.js`) — browsers do not separate cookies by port, so without it a login on one instance logs the other out. Letters, digits, `_`, `-`; anything else stops the start. Unset = the plain names (existing sessions stay valid). API A-11..A-14 |
+| `KANBAN_PORT` | `3000` | docker-compose only: host port of the app (container port stays 3000) |
+| `DOCKER_SUBNET` | `10.10.3.0/24` | docker-compose only: subnet of the compose network (fixed so `INTRANET_CIDR` stays valid); must not overlap between instances |
+| `DATA_DIR` | `./data` | docker-compose only: host data directory (app data, `couchdb/`, default `seclog/`) |
+| `COUCHDB_DEV_PORT` | `5984` | `docker-compose.override.yml` only: host port of Fauxton (127.0.0.1) |
 
 The Fauxton admin UI is available at `http://localhost:5984/_utils`.
+
+## Several instances on one host
+
+E.g. one instance on port 88 and one on port 89 — each one gets its own directory (checkout) with its own `.env`, data and CouchDB container. Compose reads the `.env` of the directory for both the containers and the variables in `docker-compose.yml`. Per instance set:
+
+```env
+COMPOSE_PROJECT_NAME=kanban-b   # own containers / network (else two directories named "kanban" collide)
+KANBAN_PORT=89                  # host port
+DOCKER_SUBNET=10.10.4.0/24      # no overlap with the other instance; adjust INTRANET_CIDR to match
+INSTANCE_NAME=b                 # own cookie names (cookies are shared across ports)
+SECLOG_APP=kanban-b             # only when both write into the same SECLOG_DIR
+COUCHDB_DEV_PORT=5985           # only with docker-compose.override.yml (development)
+```
+
+Then `docker compose up -d --build` in each directory. Both instances in one directory: `docker compose -p kanban-b --env-file .env.b up -d` with `DATA_DIR` set in `.env.b` — the containers still read `.env` (`env_file`), so separate directories are simpler.

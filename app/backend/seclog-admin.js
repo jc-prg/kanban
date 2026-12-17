@@ -22,6 +22,10 @@ const ADMIN_ACTIONS = [
   ['PUT',    /\/api\/dashboard\/config$/,                 'mail / calendar accounts changed', 'medium'],
   ['PUT',    /\/api\/dashboard\/mail-trusted-senders$/,   'trusted mail senders changed', 'info'],
   ['PUT',    /\/api\/prompts$/,                           'prompts changed', 'info'],
+  ['POST',   /\/api\/api-keys$/,                        'access key created', 'medium', (m, req) => ({ key_label: String(req.body?.label || '').slice(0, 100) })],
+  ['PUT',    /\/api\/api-keys\/(ak-[a-f0-9]+)$/,          'access key changed', 'medium', m => ({ key: m[1] })],
+  ['POST',   /\/api\/api-keys\/(ak-[a-f0-9]+)\/regenerate$/, 'access key regenerated', 'medium', m => ({ key: m[1] })],
+  ['DELETE', /\/api\/api-keys\/(ak-[a-f0-9]+)$/,          'access key deleted', 'medium', m => ({ key: m[1] })],
   ['GET',    /\/api\/stickies\/export$/,                  'stickies exported', 'medium'],
   ['POST',   /\/api\/stickies\/import$/,                  'stickies imported', 'info'],
 ]
@@ -45,7 +49,7 @@ function secAdminLogger() {
         if (res.statusCode >= 400 || res.locals.dryRun) return   // dry runs (?dryRun=1) change nothing
         secEvent('admin.change', {
           req, severity: a.severity, msg: a.msg, tags: ['admin'],
-          user: req.authedByApiKey ? 'api-key' : 'app',
+          user: req.apiKey ? `api-key:${req.apiKey.id}` : req.authedByApiKey ? 'api-key' : 'app',
           data: a.data ? a.data(a.hit, req) : undefined,
         })
       })

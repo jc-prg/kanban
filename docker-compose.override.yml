@@ -4,7 +4,7 @@
 services:
   couchdb:
     ports:
-      - "127.0.0.1:5984:5984"   # Fauxton admin UI access for development only
+      - "127.0.0.1:${COUCHDB_DEV_PORT:-5984}:5984"   # Fauxton admin UI access for development only (own port per instance)
   kanban:
     volumes:
       - ./app/frontend:/app/frontend

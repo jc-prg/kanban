@@ -3,7 +3,7 @@ const express = require('express');
 const router  = express.Router();
 const { safeEqual, parseCookies, loginState, issueSessionToken, verifySessionToken,
         RATE_MAX, RATE_WINDOW_MS, LOCKOUT_AFTER, LOCKOUT_MS, twoFaRateLimit, revokeAllSessions } = require('../auth');
-const { APP_PASSWORD, SESSION_MAX_AGE_MS } = require('../config');
+const { APP_PASSWORD, SESSION_MAX_AGE_MS, SESSION_COOKIE, TWOFA_COOKIE } = require('../config');
 const { secEvent, secEventOnce } = require('../seclog');
 const { classifyPassword } = require('../pw-class');
 const {
@@ -31,7 +31,7 @@ router.post('/auth', (req, res) => {
   if (safeEqual(password, APP_PASSWORD)) {
     s.consecutive = 0;
     const secure = req.secure || req.headers['x-forwarded-proto'] === 'https';
-    res.cookie('kanban-session', issueSessionToken(), {
+    res.cookie(SESSION_COOKIE, issueSessionToken(), {
       httpOnly: true, sameSite: 'strict', secure, path: '/',
       maxAge: SESSION_MAX_AGE_MS,
     });
@@ -55,13 +55,13 @@ router.post('/auth', (req, res) => {
 
 router.get('/auth/verify', (req, res) => {
   const cookies = parseCookies(req);
-  res.json({ ok: verifySessionToken(cookies['kanban-session']) });
+  res.json({ ok: verifySessionToken(cookies[SESSION_COOKIE]) });
 });
 
 router.post('/auth/logout', (req, res) => {
   secEvent('auth.logout', { req });
-  res.clearCookie('kanban-session', { path: '/', sameSite: 'strict' });
-  res.clearCookie('kanban-2fa', { path: '/', sameSite: 'strict' });
+  res.clearCookie(SESSION_COOKIE, { path: '/', sameSite: 'strict' });
+  res.clearCookie(TWOFA_COOKIE, { path: '/', sameSite: 'strict' });
   res.json({ ok: true });
 });
 
@@ -70,17 +70,27 @@ router.post('/auth/logout', (req, res) => {
 router.post('/auth/revoke-all', (req, res) => {
   revokeAllSessions();
   secEvent('account.change', { req, severity: 'medium', msg: 'all sessions revoked', tags: ['sessions'] });
-  res.clearCookie('kanban-session', { path: '/', sameSite: 'strict' });
-  res.clearCookie('kanban-2fa', { path: '/', sameSite: 'strict' });
+  res.clearCookie(SESSION_COOKIE, { path: '/', sameSite: 'strict' });
+  res.clearCookie(TWOFA_COOKIE, { path: '/', sameSite: 'strict' });
   res.json({ ok: true });
 });
 
 // Returns whether 2FA is still required for this request.
 // Requires a valid session (not bypassed by authenticate); bypassed by 2FA middleware.
+// Permissions of the caller (MCP server: which tools to offer). Open to scoped access keys.
+router.get('/auth/key-info', (req, res) => {
+  const { SCOPES } = require('../api-keys');
+  if (req.apiKey) {
+    const { id, label, boards, access, scopes } = req.apiKey;
+    return res.json({ type: 'scoped', id, label, boards, access, scopes });
+  }
+  res.json({ type: req.authedByApiKey ? 'env' : 'session', boards: '*', access: 'readwrite', scopes: SCOPES });
+});
+
 router.get('/auth/check', (req, res) => {
   if (!isTwoFactorEnabled()) return res.json({ ok: true, twoFactorRequired: false });
   const cookies = parseCookies(req);
-  const twoFactorRequired = !isIntranet(req.ip) && !isDeviceTokenValid(cookies['kanban-2fa']);
+  const twoFactorRequired = !isIntranet(req.ip) && !isDeviceTokenValid(cookies[TWOFA_COOKIE]);
   res.json({ ok: true, twoFactorRequired, autoSend: isAutoSend() });
 });
 
@@ -90,7 +100,7 @@ router.get('/auth/check', (req, res) => {
 router.post('/auth/2fa/send', async (req, res) => {
   if (!isTwoFactorEnabled())
     return res.status(400).json({ error: '2FA is not configured' });
-  const session    = parseCookies(req)['kanban-session'] || '';
+  const session    = parseCookies(req)[SESSION_COOKIE] || '';
   const sessionKey = crypto.createHash('sha256').update(session).digest('hex');
   const force      = req.body?.resend === true;
   const { challengeId, code, isNew } = generateChallenge(sessionKey, { force });
@@ -124,7 +134,7 @@ router.post('/auth/2fa/verify', twoFaRateLimit, (req, res) => {
     return res.status(500).json({ error: `Failed to store device token: ${err.message}` });
   }
   const secure = req.secure || req.headers['x-forwarded-proto'] === 'https';
-  res.cookie('kanban-2fa', token, {
+  res.cookie(TWOFA_COOKIE, token, {
     httpOnly: true,
     sameSite: 'strict',
     secure,

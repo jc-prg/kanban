@@ -1,0 +1,124 @@
+'use strict';
+/**
+ * Scoped access keys (Settings → MCP & API). The API_KEY from .env keeps full access; keys created
+ * here are limited to boards, data kinds (`SCOPES`) and read / read-write.
+ *
+ * - Stored in `jc-config-apikeys` (global-db.js) as a SHA-256 hash only; the plain key is returned once
+ *   (create / regenerate). Lookups go through an in-memory map hash → key (`reloadApiKeys` after writes).
+ * - `authorize(key, req)` is an allowlist: only the board-data routes in `ROUTES` (plus `GET /boards` and
+ *   `GET /auth/key-info`) are open to scoped keys — every other route (mail, calendar, Today, settings,
+ *   WebDAV config, notes export, key management …) is refused. A new board-data route must be added here.
+ */
+const crypto = require('crypto');
+const gdb    = require('./global-db');
+
+/** Data kinds a key can be granted — defined in schemas.js (API_KEY_SCOPES); a new kind also needs ROUTES. */
+const SCOPES = require('./schemas').API_KEY_SCOPES;
+const ACCESS = ['read', 'readwrite'];
+const KEY_PREFIX = 'jck_';
+const LAST_USED_EVERY_MS = 10 * 60 * 1000;
+
+const B = '([^/]+)';
+// [regex on req.path below /api (group 1 = board), scope, write override (undefined = by method)]
+const ROUTES = [
+  [new RegExp(`^/${B}/board$`),                    'cards'],
+  [new RegExp(`^/${B}/card/[^/]+$`),               'cards'],
+  [new RegExp(`^/${B}/card/[^/]+/move$`),          'cards'],
+  [new RegExp(`^/${B}/move-to/[^/]+$`),            'cards'],
+  [new RegExp(`^/${B}/inbox$`),                    'cards'],
+  [new RegExp(`^/${B}/all-columns$`),              'cards'],
+  [new RegExp(`^/${B}/column/[^/]+$`),             'cards'],
+  [new RegExp(`^/${B}/cards/attachments(?:/.*)?$`), 'cards'],
+  [new RegExp(`^/${B}/notes$`),                    'notes'],
+  [new RegExp(`^/${B}/notes/sync$`),               'notes', false],   // checks the WebDAV server, changes nothing
+  [new RegExp(`^/${B}/notes/(?:pages|folders|attachments)(?:/.*)?$`), 'notes'],
+];
+
+const validBoardName = n => typeof n === 'string' && /^[a-z0-9][a-z0-9-]*$/.test(n) && n.length <= 64 && n !== 'inbox';
+const sha256 = s => crypto.createHash('sha256').update(String(s)).digest('hex');
+
+let _byHash = new Map();   // hash → key (without hash)
+
+/** Public form of a stored key: never the hash. */
+function publicKey({ hash, ...k }) { return k; }
+
+async function reloadApiKeys() {
+  const list = typeof gdb.listApiKeys === 'function' ? await gdb.listApiKeys() : [];
+  _byHash = new Map(list.filter(k => k.hash).map(k => [k.hash, publicKey(k)]));
+  return list;
+}
+
+/** Active key for a presented plain key, or null. */
+function findKey(plain) {
+  if (!plain || !String(plain).startsWith(KEY_PREFIX)) return null;
+  const k = _byHash.get(sha256(plain));
+  if (!k || k.enabled === false) return null;
+  _touch(k);
+  return k;
+}
+
+/** Writes lastUsedAt at most every 10 min per key (re-read first, so a concurrent edit is kept). */
+function _touch(k) {
+  const now = Date.now();
+  if (k.lastUsedAt && now - Date.parse(k.lastUsedAt) < LAST_USED_EVERY_MS) return;
+  k.lastUsedAt = new Date(now).toISOString();
+  if (typeof gdb.getApiKey !== 'function') return;
+  (async () => {
+    const cur = await gdb.getApiKey(k.id);
+    if (cur) await gdb.saveApiKey({ ...cur, lastUsedAt: k.lastUsedAt });
+  })().catch(() => {});
+}
+
+/** New plain key, its hash and display prefix. */
+function generateKey() {
+  const plain = KEY_PREFIX + crypto.randomBytes(32).toString('base64url');
+  return { plain, hash: sha256(plain), prefix: plain.slice(0, KEY_PREFIX.length + 6) };
+}
+
+/** What a request touches: { global } for the allowed global routes, { board, scope, write }, or null. */
+function classify(req) {
+  const p = req.path;
+  const write = req.method !== 'GET' && req.method !== 'HEAD';
+  if (p === '/boards' && !write)       return { global: 'boards' };
+  if (p === '/auth/key-info' && !write) return { global: 'key-info' };
+  for (const [re, scope, w] of ROUTES) {
+    const m = re.exec(p);
+    if (m && validBoardName(m[1])) return { board: m[1], scope, write: w === undefined ? write : w };
+  }
+  return null;
+}
+
+function allowsBoard(key, board) {
+  return key.boards === '*' || (Array.isArray(key.boards) && key.boards.includes(board));
+}
+
+/** null if the key may make this request, else the reason (403). */
+function authorize(key, req) {
+  const c = classify(req);
+  if (!c) return { reason: 'route not available to access keys' };
+  if (c.global) return null;
+  if (!allowsBoard(key, c.board))            return { reason: `no access to board "${c.board}"`, ...c };
+  if (!(key.scopes || []).includes(c.scope)) return { reason: `no access to ${c.scope}`, ...c };
+  if (c.write && key.access !== 'readwrite') return { reason: 'read-only key', ...c };
+  return null;
+}
+
+/** Board rename / delete: keep the keys' board lists in line. `newName` null = board deleted. */
+async function renameBoardInKeys(oldName, newName) {
+  if (typeof gdb.listApiKeys !== 'function') return;
+  const list = await gdb.listApiKeys();
+  let changed = false;
+  for (const k of list) {
+    if (!Array.isArray(k.boards) || !k.boards.includes(oldName)) continue;
+    const boards = k.boards.filter(b => b !== oldName);
+    if (newName && !boards.includes(newName)) boards.push(newName);
+    await gdb.saveApiKey({ ...k, boards });
+    changed = true;
+  }
+  if (changed) await reloadApiKeys();
+}
+
+module.exports = {
+  SCOPES, ACCESS, KEY_PREFIX, ROUTES,
+  reloadApiKeys, findKey, generateKey, classify, authorize, allowsBoard, publicKey, renameBoardInKeys, sha256,
+};

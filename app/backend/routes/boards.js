@@ -5,6 +5,7 @@ const { getCouch, validBoardName, getBoardDb, loadBoardData } = require('../db')
 const { sharedGet, sharedDbList, cachedGet } = require('../shared-reads');
 const { DB_PREFIX, DOC_ID }                       = require('../config');
 const { getBoardAttachStats, invalidateAttachStats } = require('../attach-stats');
+const { allowsBoard, renameBoardInKeys } = require('../api-keys');
 
 /** Board document without CouchDB's `_id` / `_rev` (what loadBoardData returns). */
 function _stripMeta({ _id, _rev, ...data }) { return data; }
@@ -13,7 +14,8 @@ router.get('/boards', async (req, res) => {
   try {
     const couch = getCouch();
     const all = await sharedDbList(couch);
-    const names = all.filter(n => n.startsWith(DB_PREFIX)).map(n => n.slice(DB_PREFIX.length)).sort();
+    const names = all.filter(n => n.startsWith(DB_PREFIX)).map(n => n.slice(DB_PREFIX.length))
+      .filter(n => !req.apiKey || allowsBoard(req.apiKey, n)).sort();   // scoped access key: its boards only
     const boards = await Promise.all(names.map(async name => {
       try {
         const data = _stripMeta(await cachedGet(couch, DB_PREFIX + name, DOC_ID));
@@ -210,6 +212,7 @@ router.post('/boards/:name/rename', writeRateLimit, async (req, res) => {
     await couch.use(DB_PREFIX + newName).insert({ _id: DOC_ID, ...data });
     await couch.db.destroy(DB_PREFIX + name);
     invalidateAttachStats(name);
+    await renameBoardInKeys(name, newName).catch(err => console.error('access keys: board rename:', err.message));
     res.json({ ok: true });
   } catch (err) {
     res.status(500).json({ error: err.message });
@@ -222,6 +225,7 @@ router.delete('/boards/:name', writeRateLimit, async (req, res) => {
   try {
     await getCouch().db.destroy(DB_PREFIX + name);
     invalidateAttachStats(name);
+    await renameBoardInKeys(name, null).catch(err => console.error('access keys: board delete:', err.message));
     res.json({ ok: true });
   } catch (err) {
     res.status(err.statusCode === 404 ? 404 : 500).json({ error: err.message });

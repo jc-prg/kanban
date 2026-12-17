@@ -117,6 +117,13 @@ class CouchDbAdapter {
     return { rev: result.rev };
   }
 
+  /** Save only if the document is still at `rev` (null = does not exist yet); otherwise CouchDB rejects with 409. */
+  async saveNotesAtRev(boardName, data, rev) {
+    const db = await this._getBoardDb(boardName);
+    const result = await db.insert({ _id: this._notesDocId, ...(rev ? { _rev: rev } : {}), ..._sanitize(data) });
+    return { rev: result.rev };
+  }
+
   // ---- Old DB tree of a WebDAV board (kept for the one-time migration) ----
 
   async loadLegacyNotes(boardName) {

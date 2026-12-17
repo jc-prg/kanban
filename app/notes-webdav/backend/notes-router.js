@@ -260,17 +260,11 @@ function createNotesRouter(options = {}) {
   })));
 
   router.patch('/:board/notes', writeRateLimit, withBoard(byMode(wd.ignoreBulkSave, async (req, res) => {
-    const { board } = req.params;
     if (!validateNotesPatch(req.body))
       return res.status(400).json({ error: 'Invalid notes patch', details: schemaError(validateNotesPatch) });
     const { updatedPages = [] } = req.body;
     if (!updatedPages.length) return res.json({ ok: true });
-
-    const { data: raw, rev: currentRev } = await adapter.loadNotesWithRev(board);
-    const notes = normalizeNotes(raw);
-
     const ifMatch = req.headers['if-match'];
-    if (ifMatch && currentRev && ifMatch !== `"${currentRev}"`) return res.status(409).json({ error: 'conflict' });
 
     function upsertPage(items, patch) {
       for (const item of items) {
@@ -279,10 +273,10 @@ function createNotesRouter(options = {}) {
       }
       return false;
     }
-    for (const page of updatedPages) upsertPage(notes.items, page);
-    const result = await adapter.saveNotes(board, notes);
-    res.setHeader('ETag', `"${result.rev}"`);
-    res.json({ ok: true });
+    // With If-Match the browser handles a conflict itself (409 → reload + merge); without, retried on conflict
+    return mutateNotes(req, res, notes => {
+      for (const page of updatedPages) upsertPage(notes.items, page);
+    }, { ifMatch, short: true });
   })));
 
   /** Checks the server now (WebDAV boards); body { full: true } lists everything again. */
@@ -375,77 +369,113 @@ function createNotesRouter(options = {}) {
     return normalizeNotes(data) || { ...EMPTY_NOTES };
   }
 
+  const NOTES_WRITE_RETRIES = 5;
+
+  /**
+   * DB boards: read the notes document, apply `fn(notes)`, save with the revision read. A concurrent
+   * write (409) re-reads and applies `fn` again, so changes to other pages made meanwhile are kept.
+   * `fn` mutates `notes` and returns `{ status, body }` to answer without saving, or `{ extra?, after? }`:
+   * `extra` is merged into the response `{ ok, notes, rev }`, `after()` runs once after the save
+   * (file side effects — never inside `fn`, which may run more than once).
+   * Options: `ifMatch` — the client's ETag; a different revision (now or at save) answers 409 instead of
+   * retrying (the browser reloads and merges). `short` — answer `{ ok: true }` without the tree.
+   */
+  async function mutateNotes(req, res, fn, { ifMatch = null, short = false } = {}) {
+    const { board } = req.params;
+    const conflict = () => res.status(409).json({ error: 'conflict' });
+    for (let attempt = 1; ; attempt++) {
+      const { data, rev } = await adapter.loadNotesWithRev(board);
+      if (ifMatch && rev && ifMatch !== `"${rev}"`) return conflict();
+      const notes = normalizeNotes(data);
+      const out = (await fn(notes)) || {};
+      if (out.status) return res.status(out.status).json(out.body);
+      let result;
+      try {
+        result = adapter.saveNotesAtRev
+          ? await adapter.saveNotesAtRev(board, notes, rev)
+          : await adapter.saveNotes(board, notes);
+      } catch (err) {
+        if (err.statusCode === 409 && ifMatch) return conflict();
+        if (err.statusCode === 409 && adapter.saveNotesAtRev && attempt < NOTES_WRITE_RETRIES) continue;
+        throw err;
+      }
+      if (out.after) await out.after();
+      res.setHeader('ETag', `"${result.rev}"`);
+      return res.json(short ? { ok: true } : { ok: true, notes, rev: result.rev, ...out.extra });
+    }
+  }
+  const _pageNotFound   = { status: 404, body: { error: 'Page not found' } };
+  const _folderNotFound = { status: 404, body: { error: 'Folder not found' } };
+
   router.get('/:board/notes/pages/:id/content', withExistingBoard(byMode(wd.getContent, async (req, res) => {
     res.status(400).json({ error: 'WebDAV not enabled' });
   })));
 
   router.post('/:board/notes/pages', writeRateLimit, withBoard(byMode(wd.createPage, async (req, res) => {
-    const { board } = req.params;
     const { page, parentId } = req.body;
     if (!page?.id || !page?.title) return res.status(400).json({ error: 'page.id and page.title required' });
-    const notes = await _loadNotes(board);
-    if (_findItem(page.id, notes.items)) return res.status(409).json({ error: 'Page ID already exists' });
-    _insertItem({ type: 'page', ...page }, parentId || null, notes.items);
-    const result = await adapter.saveNotes(board, notes);
-    res.json({ ok: true, notes, rev: result.rev });
+    return mutateNotes(req, res, notes => {
+      if (_findItem(page.id, notes.items)) return { status: 409, body: { error: 'Page ID already exists' } };
+      _insertItem({ type: 'page', ...page }, parentId || null, notes.items);
+    });
   })));
 
   router.patch('/:board/notes/pages/:id', writeRateLimit, withBoard(byMode(wd.updatePage, async (req, res) => {
-    const { id, board } = req.params;
-    const notes = await _loadNotes(board);
-    const page  = _findItem(id, notes.items);
-    if (!page || page.type !== 'page') return res.status(404).json({ error: 'Page not found' });
-    if (req.body.title       !== undefined) page.title       = req.body.title;
-    if (req.body.description !== undefined) page.description = req.body.description;
-    if (req.body.link        !== undefined) page.link        = req.body.link;
-    if (req.body.linkedCards !== undefined) page.linkedCards = req.body.linkedCards;
-    page.lastModified = new Date().toISOString();
-    const result = await adapter.saveNotes(board, notes);
-    res.json({ ok: true, notes, rev: result.rev });
+    const { id } = req.params;
+    return mutateNotes(req, res, notes => {
+      const page = _findItem(id, notes.items);
+      if (!page || page.type !== 'page') return _pageNotFound;
+      if (req.body.title       !== undefined) page.title       = req.body.title;
+      if (req.body.description !== undefined) page.description = req.body.description;
+      if (req.body.link        !== undefined) page.link        = req.body.link;
+      if (req.body.linkedCards !== undefined) page.linkedCards = req.body.linkedCards;
+      page.lastModified = new Date().toISOString();
+    });
   })));
 
   router.delete('/:board/notes/pages/:id', writeRateLimit, withBoard(byMode(wd.deletePage, async (req, res) => {
     const { id, board } = req.params;
-    const notes = await _loadNotes(board);
-    const page  = _findItem(id, notes.items);
-    if (!page || page.type !== 'page') return res.status(404).json({ error: 'Page not found' });
-    if (attachmentsDir) {
+    return mutateNotes(req, res, notes => {
+      const page = _findItem(id, notes.items);
+      if (!page || page.type !== 'page') return _pageNotFound;
       const prefix = getAttachmentPrefix(page, notes.items);
-      const aDir   = path.join(attachmentsDir, board, prefix, '_attachments');
-      for (const f of _getAttachmentFiles(attachmentsDir, board, page.id, prefix)) {
-        try { fs.unlinkSync(path.join(aDir, `${page.id}_${f}`)); } catch { /* ok */ }
-      }
-    }
-    _removeItem(id, notes.items);
-    const result = await adapter.saveNotes(board, notes);
-    res.json({ ok: true, notes, rev: result.rev });
+      _removeItem(id, notes.items);
+      return {
+        after: () => {
+          if (!attachmentsDir) return;
+          const aDir = path.join(attachmentsDir, board, prefix, '_attachments');
+          for (const f of _getAttachmentFiles(attachmentsDir, board, page.id, prefix)) {
+            try { fs.unlinkSync(path.join(aDir, `${page.id}_${f}`)); } catch { /* ok */ }
+          }
+        },
+      };
+    });
   })));
 
   router.post('/:board/notes/pages/:id/move', writeRateLimit, withBoard(byMode(wd.movePage, async (req, res) => {
     const { id, board } = req.params;
     const { folderId, targetId, position } = req.body;
-    const notes = await _loadNotes(board);
-    const page  = _findItem(id, notes.items);
-    if (!page || page.type !== 'page') return res.status(404).json({ error: 'Page not found' });
-
-    const oldPrefix = getAttachmentPrefix(page, notes.items);
-    _removeItem(id, notes.items);
-    _insertItem(page, folderId || null, notes.items, targetId || null, position || null);
-    const newPrefix = getAttachmentPrefix(page, notes.items);
-
-    // Local attachment copies follow the page's folder
-    if (attachmentsDir && oldPrefix !== newPrefix) {
-      const attachFiles = _getAttachmentFiles(attachmentsDir, board, page.id, oldPrefix);
-      if (attachFiles.length) {
-        const oldDir = path.join(attachmentsDir, board, oldPrefix, '_attachments');
-        const newDir = path.join(attachmentsDir, board, newPrefix, '_attachments');
-        fs.mkdirSync(newDir, { recursive: true });
-        for (const f of attachFiles)
-          try { fs.renameSync(path.join(oldDir, `${page.id}_${f}`), path.join(newDir, `${page.id}_${f}`)); } catch { /* ok */ }
-      }
-    }
-    const result = await adapter.saveNotes(board, notes);
-    res.json({ ok: true, notes, rev: result.rev });
+    return mutateNotes(req, res, notes => {
+      const page = _findItem(id, notes.items);
+      if (!page || page.type !== 'page') return _pageNotFound;
+      const oldPrefix = getAttachmentPrefix(page, notes.items);
+      _removeItem(id, notes.items);
+      _insertItem(page, folderId || null, notes.items, targetId || null, position || null);
+      const newPrefix = getAttachmentPrefix(page, notes.items);
+      return {
+        // Local attachment copies follow the page's folder
+        after: () => {
+          if (!attachmentsDir || oldPrefix === newPrefix) return;
+          const attachFiles = _getAttachmentFiles(attachmentsDir, board, page.id, oldPrefix);
+          if (!attachFiles.length) return;
+          const oldDir = path.join(attachmentsDir, board, oldPrefix, '_attachments');
+          const newDir = path.join(attachmentsDir, board, newPrefix, '_attachments');
+          fs.mkdirSync(newDir, { recursive: true });
+          for (const f of attachFiles)
+            try { fs.renameSync(path.join(oldDir, `${page.id}_${f}`), path.join(newDir, `${page.id}_${f}`)); } catch { /* ok */ }
+        },
+      };
+    });
   })));
 
   // ---------------------------------------------------------------------------
@@ -453,48 +483,44 @@ function createNotesRouter(options = {}) {
   // ---------------------------------------------------------------------------
 
   router.post('/:board/notes/folders', writeRateLimit, withBoard(byMode(wd.createFolder, async (req, res) => {
-    const { board } = req.params;
     const { folder, parentId } = req.body;
     if (!folder?.id || !folder?.title) return res.status(400).json({ error: 'folder.id and folder.title required' });
-    const notes = await _loadNotes(board);
-    if (_findItem(folder.id, notes.items)) return res.status(409).json({ error: 'Folder ID already exists' });
-    _insertItem({ type: 'folder', ...folder, children: folder.children || [] }, parentId || null, notes.items);
-    const result = await adapter.saveNotes(board, notes);
-    res.json({ ok: true, notes, rev: result.rev, id: folder.id });
+    return mutateNotes(req, res, notes => {
+      if (_findItem(folder.id, notes.items)) return { status: 409, body: { error: 'Folder ID already exists' } };
+      _insertItem({ type: 'folder', ...structuredClone(folder), children: structuredClone(folder.children || []) }, parentId || null, notes.items);
+      return { extra: { id: folder.id } };
+    });
   })));
 
   router.patch('/:board/notes/folders/:id', writeRateLimit, withBoard(byMode(wd.renameFolder, async (req, res) => {
-    const { id, board } = req.params;
+    const { id } = req.params;
     const { title } = req.body;
     if (!title) return res.status(400).json({ error: 'title required' });
-    const notes  = await _loadNotes(board);
-    const folder = _findItem(id, notes.items);
-    if (!folder || folder.type !== 'folder') return res.status(404).json({ error: 'Folder not found' });
-    folder.title = title;
-    const result = await adapter.saveNotes(board, notes);
-    res.json({ ok: true, notes, rev: result.rev });
+    return mutateNotes(req, res, notes => {
+      const folder = _findItem(id, notes.items);
+      if (!folder || folder.type !== 'folder') return _folderNotFound;
+      folder.title = title;
+    });
   })));
 
   router.delete('/:board/notes/folders/:id', writeRateLimit, withBoard(byMode(wd.deleteFolder, async (req, res) => {
-    const { id, board } = req.params;
-    const notes  = await _loadNotes(board);
-    const folder = _findItem(id, notes.items);
-    if (!folder || folder.type !== 'folder') return res.status(404).json({ error: 'Folder not found' });
-    _removeItem(id, notes.items);
-    const result = await adapter.saveNotes(board, notes);
-    res.json({ ok: true, notes, rev: result.rev });
+    const { id } = req.params;
+    return mutateNotes(req, res, notes => {
+      const folder = _findItem(id, notes.items);
+      if (!folder || folder.type !== 'folder') return _folderNotFound;
+      _removeItem(id, notes.items);
+    });
   })));
 
   router.post('/:board/notes/folders/:id/move', writeRateLimit, withBoard(byMode(wd.moveFolder, async (req, res) => {
-    const { id, board } = req.params;
+    const { id } = req.params;
     const { parentId, targetId, position } = req.body;
-    const notes  = await _loadNotes(board);
-    const folder = _findItem(id, notes.items);
-    if (!folder || folder.type !== 'folder') return res.status(404).json({ error: 'Folder not found' });
-    _removeItem(id, notes.items);
-    _insertItem(folder, parentId || null, notes.items, targetId || null, position || null);
-    const result = await adapter.saveNotes(board, notes);
-    res.json({ ok: true, notes, rev: result.rev });
+    return mutateNotes(req, res, notes => {
+      const folder = _findItem(id, notes.items);
+      if (!folder || folder.type !== 'folder') return _folderNotFound;
+      _removeItem(id, notes.items);
+      _insertItem(folder, parentId || null, notes.items, targetId || null, position || null);
+    });
   })));
 
   // ---------------------------------------------------------------------------

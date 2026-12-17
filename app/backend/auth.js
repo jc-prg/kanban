@@ -1,7 +1,8 @@
 const crypto = require('crypto');
 const fs     = require('fs');
-const { SESSION_SECRET, SESSION_MAX_AGE_MS, API_KEY, REVOCATION_FILE } = require('./config');
+const { SESSION_SECRET, SESSION_MAX_AGE_MS, API_KEY, REVOCATION_FILE, SESSION_COOKIE } = require('./config');
 const { secEvent, secEventOnce, secQuiet } = require('./seclog');
+const { findKey, authorize } = require('./api-keys');
 
 function safeEqual(a, b) {
   const sa = String(a || ''), sb = String(b || '');
@@ -163,13 +164,25 @@ function authenticate(req, res, next) {
   if (req.path === '/auth' || req.path === '/auth/verify' || req.path === '/auth/logout') return next();
 
   const cookies = parseCookies(req);
-  if (verifySessionToken(cookies['kanban-session'])) return next();
+  if (verifySessionToken(cookies[SESSION_COOKIE])) return next();
 
   const bearer = (req.headers['authorization'] || '').replace(/^Bearer\s+/i, '');
   const apiKey = req.headers['x-api-key'] || '';
   if (API_KEY && (safeEqual(bearer, API_KEY) || safeEqual(apiKey, API_KEY))) {
     req.authedByApiKey = true;
     return next();
+  }
+
+  // Scoped access key (Settings → MCP & API): limited by board / data kind / read-write — allowlist in api-keys.js
+  const scoped = findKey(apiKey || bearer);
+  if (scoped) {
+    req.authedByApiKey = true;
+    req.apiKey = scoped;
+    const denied = authorize(scoped, req);
+    if (!denied) return next();
+    secEvent('authz.denied', { req, res, severity: 'low', status: 403, msg: 'access key not allowed', user: `api-key:${scoped.id}`,
+      data: { key: scoped.id, ...(denied.board ? { board: denied.board, scope: denied.scope } : {}) } });
+    return res.status(403).json({ error: `API key not allowed: ${denied.reason}` });
   }
 
   const failCount = recordAuthFailure(req.ip);

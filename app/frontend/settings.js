@@ -496,12 +496,11 @@ document.getElementById('twoFactorForm').addEventListener('submit', async () => 
 
   async function loadApiKey() {
     const input = document.getElementById('apiKeyDisplay');
-    document.getElementById('apiKeyCopyBtn').style.display = 'none';
     try {
       const r = await fetch('/api/settings');
       const { apiKeyConfigured, version, branch, repository } = await r.json();
       input.value = '';
-      input.placeholder = apiKeyConfigured ? 'configured — see .env' : 'not configured — set API_KEY in .env';
+      input.placeholder = apiKeyConfigured ? 'configured — full access (see .env)' : 'not configured — set API_KEY in .env';
       if (version) document.getElementById('appVersion').textContent = version;
       if (branch) document.getElementById('appBranch').textContent = branch;
       if (repository) {
@@ -512,7 +511,156 @@ document.getElementById('twoFactorForm').addEventListener('submit', async () => 
     } catch {
       input.placeholder = 'failed to load';
     }
+    _renderMcpConfig();
+    loadApiKeysSettings();
   }
+
+  // ---- MCP & API: scoped access keys (/api/api-keys) ----
+
+  const AK_SCOPE_LABELS = { cards: 'Cards', notes: 'Notes' };
+  let _akKeys = [], _akScopes = ['cards', 'notes'], _akBoardNames = [];
+
+  function _mcpConfigText() {
+    const url = location.origin + (typeof BASE_PATH === 'string' ? BASE_PATH : '');
+    return JSON.stringify({ mcpServers: { kanban: {
+      command: 'node', args: ['/path/to/kanban/mcp/server.js'],
+      env: { KANBAN_URL: url, API_KEY: '<access key>' },
+    } } }, null, 2);
+  }
+  function _renderMcpConfig() { document.getElementById('mcpConfigExample').textContent = _mcpConfigText(); }
+  document.getElementById('mcpConfigCopy').addEventListener('click', async () => {
+    if (await _mvCopyText(_mcpConfigText())) flashIndicator(`${ICONS.done} copied`);
+  });
+
+  function _akSummary(k) {
+    const boards = k.boards === '*' ? 'all boards' : (k.boards.length ? k.boards.join(', ') : 'no boards');
+    const scopes = (k.scopes || []).map(s => AK_SCOPE_LABELS[s] || s).join(' + ');
+    const used = k.lastUsedAt ? `used ${new Date(k.lastUsedAt).toLocaleDateString()}` : 'never used';
+    return `${k.prefix}… · ${boards} · ${scopes} · ${k.access === 'readwrite' ? 'read & write' : 'read only'} · ${used}`;
+  }
+
+  function _renderAkList() {
+    const list = document.getElementById('akList');
+    if (!_akKeys.length) {
+      list.innerHTML = '<p class="settings-item-desc" style="margin:4px 0 8px">No access keys yet.</p>';
+      return;
+    }
+    list.innerHTML = _akKeys.map((k, i) => `
+      <div class="calendar-account-row${k.enabled === false ? ' ak-row--off' : ''}" data-testid="apikey-row">
+        <div class="calendar-account-info">
+          <strong>${escHtml(k.label || '(no label)')}${k.enabled === false ? ' (inactive)' : ''}</strong>
+          <span class="settings-item-desc">${escHtml(_akSummary(k))}</span>
+        </div>
+        <div class="calendar-account-actions">
+          <button class="btn btn--icon" data-ak-edit="${i}" title="Edit">${SVGICONS.edit(14, 14)}</button>
+          <button class="btn btn--icon" data-ak-regen="${i}" title="New key (the old one stops working)">${SVGICONS.sync(14, 14)}</button>
+          <button class="btn btn--icon" data-ak-del="${i}" title="Delete">${_svgDelete()}</button>
+        </div>
+      </div>`).join('');
+    list.querySelectorAll('[data-ak-edit]').forEach(btn => btn.addEventListener('click', () => _openAkForm(+btn.dataset.akEdit)));
+    list.querySelectorAll('[data-ak-regen]').forEach(btn => btn.addEventListener('click', async () => {
+      const k = _akKeys[+btn.dataset.akRegen];
+      if (!k || !await showConfirm(`Create a new key for "${k.label}"? The current key stops working at once.`, { okLabel: 'New key', danger: true })) return;
+      const r = await fetch(`/api/api-keys/${encodeURIComponent(k.id)}/regenerate`, { method: 'POST' });
+      if (!r.ok) { flashIndicator(' error'); return; }
+      _showNewKey((await r.json()).key);
+      await loadApiKeysSettings(true);
+    }));
+    list.querySelectorAll('[data-ak-del]').forEach(btn => btn.addEventListener('click', async () => {
+      const k = _akKeys[+btn.dataset.akDel];
+      if (!k || !await showConfirm(`Delete the access key "${k.label}"? Tools using it lose access.`, { okLabel: 'Delete', danger: true })) return;
+      const r = await fetch(`/api/api-keys/${encodeURIComponent(k.id)}`, { method: 'DELETE' });
+      if (!r.ok) { flashIndicator(' error'); return; }
+      await loadApiKeysSettings(true);
+      flashIndicator(`${ICONS.done} deleted`);
+    }));
+  }
+
+  function _showNewKey(plain) {
+    document.getElementById('akNewKeyValue').value = plain;
+    document.getElementById('akNewKey').style.display = '';
+  }
+  function _hideNewKey() {
+    document.getElementById('akNewKeyValue').value = '';
+    document.getElementById('akNewKey').style.display = 'none';
+  }
+  document.getElementById('akNewKeyCopy').addEventListener('click', async () => {
+    if (await _mvCopyText(document.getElementById('akNewKeyValue').value)) flashIndicator(`${ICONS.done} key copied`);
+  });
+  document.getElementById('akNewKeyClose').addEventListener('click', _hideNewKey);
+
+  function _akSyncBoardChecks() {
+    const all = document.getElementById('akAllBoards').checked;
+    document.querySelectorAll('#akBoards input').forEach(cb => { cb.disabled = all; });
+  }
+  document.getElementById('akAllBoards').addEventListener('change', _akSyncBoardChecks);
+
+  function _openAkForm(idx) {
+    const k = idx >= 0 ? _akKeys[idx] : { boards: [], access: 'read', scopes: ['cards'], enabled: true };
+    document.getElementById('akEditId').value = k.id || '';
+    document.getElementById('akLabel').value = k.label || '';
+    document.getElementById('akAllBoards').checked = k.boards === '*';
+    const chosen = new Set(Array.isArray(k.boards) ? k.boards : []);
+    // Boards of the key that no longer exist stay listed, so saving does not silently drop them
+    const names = [...new Set([..._akBoardNames, ...chosen])].sort();
+    document.getElementById('akBoards').innerHTML = names.length
+      ? names.map(n => `<label class="ak-check"><input type="checkbox" value="${escHtml(n)}"${chosen.has(n) ? ' checked' : ''}> ${escHtml(n)}</label>`).join('')
+      : '<span class="settings-item-desc">No boards yet.</span>';
+    document.querySelectorAll('input[name="akAccess"]').forEach(r => { r.checked = r.value === k.access; });
+    document.getElementById('akScopes').innerHTML = _akScopes.map(s =>
+      `<label class="ak-check"><input type="checkbox" value="${escHtml(s)}"${(k.scopes || []).includes(s) ? ' checked' : ''}> ${escHtml(AK_SCOPE_LABELS[s] || s)}</label>`).join('');
+    document.getElementById('akEnabled').checked = k.enabled !== false;
+    document.getElementById('akFormError').style.display = 'none';
+    _akSyncBoardChecks();
+    document.getElementById('akForm').style.display = '';
+    document.getElementById('akLabel').focus();
+  }
+  function _closeAkForm() { document.getElementById('akForm').style.display = 'none'; }
+
+  async function loadApiKeysSettings(keepNewKey = false) {
+    try {
+      const [keys, boards] = await Promise.all([
+        fetch('/api/api-keys').then(r => r.json()),
+        fetch('/api/boards').then(r => r.json()).catch(() => []),
+      ]);
+      _akKeys = keys.keys || [];
+      if (keys.scopes?.length) _akScopes = keys.scopes;
+      _akBoardNames = Array.isArray(boards) ? boards.map(b => b.name) : [];
+    } catch { _akKeys = []; }
+    _renderAkList();
+    _closeAkForm();
+    if (!keepNewKey) _hideNewKey();
+  }
+
+  document.getElementById('akAddBtn').addEventListener('click', () => _openAkForm(-1));
+  document.getElementById('akCancelBtn').addEventListener('click', _closeAkForm);
+
+  document.getElementById('akSaveBtn').addEventListener('click', async () => {
+    const id = document.getElementById('akEditId').value;
+    const errEl = document.getElementById('akFormError');
+    const body = {
+      label:   document.getElementById('akLabel').value.trim(),
+      boards:  document.getElementById('akAllBoards').checked ? '*'
+        : [...document.querySelectorAll('#akBoards input:checked')].map(cb => cb.value),
+      access:  document.querySelector('input[name="akAccess"]:checked')?.value || 'read',
+      scopes:  [...document.querySelectorAll('#akScopes input:checked')].map(cb => cb.value),
+      enabled: document.getElementById('akEnabled').checked,
+    };
+    const problem = !body.label ? 'Enter a label.'
+      : !body.scopes.length ? 'Choose at least one kind of data.'
+      : body.boards !== '*' && !body.boards.length ? 'Choose at least one board or "All boards".' : '';
+    if (problem) { errEl.textContent = problem; errEl.style.display = ''; return; }
+    try {
+      const r = await fetch(id ? `/api/api-keys/${encodeURIComponent(id)}` : '/api/api-keys', {
+        method: id ? 'PUT' : 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+      });
+      const data = await r.json();
+      if (!r.ok) { errEl.textContent = data.details || data.error || 'Save failed'; errEl.style.display = ''; return; }
+      if (data.key) _showNewKey(data.key);
+      await loadApiKeysSettings(!!data.key);
+      flashIndicator(`${ICONS.done} saved`);
+    } catch { errEl.textContent = 'Save failed'; errEl.style.display = ''; }
+  });
 
   // ---- Appearance (skin) ----
   function syncSkinOptions() {

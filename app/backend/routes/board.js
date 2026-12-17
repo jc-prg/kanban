@@ -6,7 +6,7 @@ const dbHelpers = require('../db');
 const { withBoard, withExistingBoard, loadBoardData, saveBoardData } = dbHelpers;
 // Revision without the body (db.js#headRev); a full GET where db.js is replaced by a test double
 const headRev = dbHelpers.headRev || (async (db, id) => (await db.get(id))._rev);
-const { validateBoard, validateBoardPatch, validateInboxCards, schemaError } = require('../schemas');
+const { validateBoard, validateBoardPatch, validateInboxCards, validateCardUpdate, validateCardMove, schemaError } = require('../schemas');
 const { DOC_ID }                                              = require('../config');
 
 // ---------------------------------------------------------------------------
@@ -223,6 +223,98 @@ router.get('/:board/card/:id', withBoard(async (req, res, db) => {
     if (card) return res.json({ created: card.created || null, moves: card.moves || [], column: col.title });
   }
   res.status(404).json({ error: 'Card not found' });
+}));
+
+// ---------------------------------------------------------------------------
+// Single-card writes (MCP server, external tools): read, change and save happen in one
+// request against the current revision; a concurrent write (CouchDB 409) re-reads and
+// re-applies the change, so other cards and columns changed meanwhile are never overwritten.
+// ---------------------------------------------------------------------------
+const CARD_WRITE_RETRIES = 5;
+
+/**
+ * Loads the board, runs `fn(data)` and saves with the revision it read. `fn` mutates `data`
+ * and returns the response body, or `{ status, body }` to answer without saving.
+ */
+async function mutateBoard(db, fn) {
+  for (let attempt = 1; ; attempt++) {
+    const { _id, _rev, ...data } = await db.get(DOC_ID);
+    const out = fn(data);
+    if (out?.status) return out;
+    try {
+      const result = await db.insert({ _id: DOC_ID, _rev, ...data });
+      return { status: 200, body: out, rev: result.rev };
+    } catch (err) {
+      if (err.statusCode !== 409 || attempt >= CARD_WRITE_RETRIES) throw err;
+    }
+  }
+}
+
+function _findCard(data, id) {
+  for (const col of data.columns || []) {
+    const idx = (col.cards || []).findIndex(c => c.id === id);
+    if (idx !== -1) return { col, idx, card: col.cards[idx] };
+  }
+  return null;
+}
+
+const _notFound = { status: 404, body: { error: 'Card not found' } };
+
+function _send(res, out) {
+  if (out.rev) res.setHeader('ETag', `"${out.rev}"`);
+  res.status(out.status).json(out.body);
+}
+
+router.patch('/:board/card/:id', writeRateLimit, withExistingBoard(async (req, res, db) => {
+  if (!validateCardUpdate(req.body))
+    return res.status(400).json({ error: 'Invalid card fields', details: schemaError(validateCardUpdate) });
+  const fields = req.body;
+  _send(res, await mutateBoard(db, data => {
+    const hit = _findCard(data, req.params.id);
+    if (!hit) return _notFound;
+    const card = hit.card;
+    for (const [k, v] of Object.entries(fields)) {
+      if (k === 'done') continue;
+      if (v === null || v === '') { if (k !== 'text') delete card[k]; }
+      else card[k] = v;
+    }
+    if (fields.done !== undefined && fields.done !== !!card.done) {
+      card.done = fields.done;
+      if (fields.done) card.doneAt = new Date().toISOString(); else delete card.doneAt;
+    }
+    card.lastModified = new Date().toISOString();
+    return { success: true, card, column: hit.col.title };
+  }));
+}));
+
+router.delete('/:board/card/:id', writeRateLimit, withExistingBoard(async (req, res, db) => {
+  _send(res, await mutateBoard(db, data => {
+    const hit = _findCard(data, req.params.id);
+    if (!hit) return _notFound;
+    hit.col.cards.splice(hit.idx, 1);
+    return { success: true, card: hit.card, column: hit.col.title };
+  }));
+}));
+
+router.post('/:board/card/:id/move', writeRateLimit, withExistingBoard(async (req, res, db) => {
+  if (!validateCardMove(req.body))
+    return res.status(400).json({ error: 'Invalid move', details: schemaError(validateCardMove) });
+  const target = req.body.column.toLowerCase();
+  _send(res, await mutateBoard(db, data => {
+    const targetCol = data.columns.find(c => c.title.toLowerCase() === target);
+    if (!targetCol) return { status: 404, body: { error: `Column "${req.body.column}" not found` } };
+    const hit = _findCard(data, req.params.id);
+    if (!hit) return _notFound;
+    const [card] = hit.col.cards.splice(hit.idx, 1);
+    if (hit.col !== targetCol) {
+      (card.moves ??= []).push({ at: new Date().toISOString(), from: hit.col.title, to: targetCol.title });
+      const actions = targetCol.actions || [];
+      if (actions.includes('markDone'))   { card.done = true;  card.doneAt = new Date().toISOString(); }
+      if (actions.includes('markUndone')) { card.done = false; delete card.doneAt; }
+    }
+    if (req.body.position === 'bottom') targetCol.cards.push(card); else targetCol.cards.unshift(card);
+    return { success: true, card, fromColumn: hit.col.title, toColumn: targetCol.title };
+  }));
 }));
 
 router.post('/:board/move-to/:name', writeRateLimit, withBoard(async (req, res, db) => {

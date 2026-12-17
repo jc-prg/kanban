@@ -363,3 +363,107 @@ describe('GET /:board/card/:id', () => {
     expect(res.status).toBe(404)
   })
 })
+
+// ---------------------------------------------------------------------------
+// Single-card writes: PATCH / DELETE /:board/card/:id, POST /:board/card/:id/move
+// ---------------------------------------------------------------------------
+describe('single-card writes', () => {
+  const twoCols = () => makeMockDb({
+    columns: [
+      { id: 'c1', title: 'Inbox', cards: [
+        { id: 'k1', text: 'One', priority: 2, color: '#ef4444' },
+        { id: 'k2', text: 'Two' },
+      ] },
+      { id: 'c2', title: 'Done', actions: ['markDone'], cards: [{ id: 'k3', text: 'Three' }] },
+    ],
+  })
+  const saved = () => mockDbCtx.db.insert.mock.calls.at(-1)[0]
+
+  it('D-18: PATCH card changes only the given fields; null removes; other cards untouched', async () => {
+    mockDbCtx.db = twoCols()
+    const res = await request(app).patch(`/api/${BOARD}/card/k1`).set(AUTH)
+      .send({ text: 'One!', priority: null, description: 'desc' })
+    expect(res.status).toBe(200)
+    expect(res.body.card).toMatchObject({ id: 'k1', text: 'One!', description: 'desc', color: '#ef4444' })
+    expect(res.body.card.priority).toBeUndefined()
+    expect(res.body.card.lastModified).toBeTruthy()
+    expect(res.body.column).toBe('Inbox')
+    const doc = saved()
+    expect(doc._rev).toBe('1-abc')
+    expect(doc.columns[0].cards[1]).toEqual({ id: 'k2', text: 'Two' })
+    expect(doc.columns[1].cards).toEqual([{ id: 'k3', text: 'Three' }])
+  })
+
+  it('D-19: PATCH card done → doneAt set; done false → doneAt removed', async () => {
+    mockDbCtx.db = twoCols()
+    let res = await request(app).patch(`/api/${BOARD}/card/k2`).set(AUTH).send({ done: true })
+    expect(res.body.card.done).toBe(true)
+    expect(res.body.card.doneAt).toBeTruthy()
+    res = await request(app).patch(`/api/${BOARD}/card/k2`).set(AUTH).send({ done: false })
+    expect(res.body.card.done).toBe(false)
+    expect(res.body.card.doneAt).toBeUndefined()
+  })
+
+  it('D-20: PATCH card — unknown id → 404, invalid / empty body → 400, nothing saved', async () => {
+    mockDbCtx.db = twoCols()
+    expect((await request(app).patch(`/api/${BOARD}/card/nope`).set(AUTH).send({ text: 'x' })).status).toBe(404)
+    expect((await request(app).patch(`/api/${BOARD}/card/k1`).set(AUTH).send({})).status).toBe(400)
+    expect((await request(app).patch(`/api/${BOARD}/card/k1`).set(AUTH).send({ priority: 9 })).status).toBe(400)
+    expect((await request(app).patch(`/api/${BOARD}/card/k1`).set(AUTH).send({ id: 'other' })).status).toBe(400)
+    expect((await request(app).patch(`/api/${BOARD}/card/k1`).set(AUTH).send({ text: null })).status).toBe(400)
+    expect(mockDbCtx.db.insert).not.toHaveBeenCalled()
+  })
+
+  it('D-21: concurrent write (CouchDB 409) → re-read and re-applied; the other change survives', async () => {
+    let stored = { _id: 'board', _rev: '1-a', columns: [{ id: 'c1', title: 'Inbox', cards: [{ id: 'k1', text: 'One' }, { id: 'k2', text: 'Two' }] }] }
+    let first = true
+    mockDbCtx.db = {
+      get: vi.fn(async () => structuredClone(stored)),
+      insert: vi.fn(async doc => {
+        if (first) {
+          first = false
+          // someone else changed k2 between our read and our write
+          stored = structuredClone(stored); stored._rev = '2-b'; stored.columns[0].cards[1].text = 'Two (edited elsewhere)'
+          throw Object.assign(new Error('Document update conflict.'), { statusCode: 409 })
+        }
+        if (doc._rev !== stored._rev) throw Object.assign(new Error('conflict'), { statusCode: 409 })
+        stored = { ...structuredClone(doc), _rev: '3-c' }
+        return { ok: true, rev: '3-c' }
+      }),
+    }
+    const res = await request(app).patch(`/api/${BOARD}/card/k1`).set(AUTH).send({ text: 'One!' })
+    expect(res.status).toBe(200)
+    expect(mockDbCtx.db.insert).toHaveBeenCalledTimes(2)
+    expect(stored.columns[0].cards.map(c => c.text)).toEqual(['One!', 'Two (edited elsewhere)'])
+  })
+
+  it('D-22: DELETE card removes only that card; unknown id → 404', async () => {
+    mockDbCtx.db = twoCols()
+    const res = await request(app).delete(`/api/${BOARD}/card/k1`).set(AUTH)
+    expect(res.status).toBe(200)
+    expect(res.body.card.id).toBe('k1')
+    expect(saved().columns[0].cards).toEqual([{ id: 'k2', text: 'Two' }])
+    expect((await request(app).delete(`/api/${BOARD}/card/nope`).set(AUTH)).status).toBe(404)
+  })
+
+  it('D-23: POST card move → target column (top / bottom), move history, column actions', async () => {
+    mockDbCtx.db = twoCols()
+    const res = await request(app).post(`/api/${BOARD}/card/k1/move`).set(AUTH).send({ column: 'done', position: 'bottom' })
+    expect(res.status).toBe(200)
+    expect(res.body).toMatchObject({ success: true, fromColumn: 'Inbox', toColumn: 'Done' })
+    const doc = saved()
+    expect(doc.columns[0].cards.map(c => c.id)).toEqual(['k2'])
+    expect(doc.columns[1].cards.map(c => c.id)).toEqual(['k3', 'k1'])
+    const moved = doc.columns[1].cards[1]
+    expect(moved.moves).toEqual([expect.objectContaining({ from: 'Inbox', to: 'Done' })])
+    expect(moved.done).toBe(true)
+  })
+
+  it('D-24: POST card move — unknown column / card → 404, missing column → 400', async () => {
+    mockDbCtx.db = twoCols()
+    expect((await request(app).post(`/api/${BOARD}/card/k1/move`).set(AUTH).send({ column: 'Nowhere' })).status).toBe(404)
+    expect((await request(app).post(`/api/${BOARD}/card/nope/move`).set(AUTH).send({ column: 'Done' })).status).toBe(404)
+    expect((await request(app).post(`/api/${BOARD}/card/k1/move`).set(AUTH).send({})).status).toBe(400)
+    expect(mockDbCtx.db.insert).not.toHaveBeenCalled()
+  })
+})

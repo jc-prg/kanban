@@ -83,6 +83,22 @@ Stored as a separate CouchDB document per board. Schema version 2 — older v1 d
 }
 ```
 
+## Access key document (`jc-config-apikeys`, `_id` = `ak-<12 hex>`)
+
+```jsonc
+{
+  "label": "Claude Desktop",
+  "hash": "<sha256 hex of the key>",   // the plain key (jck_…) is never stored
+  "prefix": "jck_Ab12Cd",              // display only
+  "boards": "*",                       // or ["work", "private"]
+  "access": "read",                    // read | readwrite
+  "scopes": ["cards", "notes"],        // API_KEY_SCOPES (schemas.js)
+  "enabled": true,
+  "created": "2026-12-17T10:00:00.000Z",
+  "updated": "…", "lastUsedAt": "…"   // optional
+}
+```
+
 ## Sticky document (`jc-config-stickies`, `_id` = `s-<12 hex>`)
 
 ```jsonc
@@ -105,6 +121,7 @@ Stored as a separate CouchDB document per board. Schema version 2 — older v1 d
 - `notes-index.js` — `BoardNotesIndex`: Nextcloud/ownCloud (detected by `oc:fileid`) propagate folder ETags, so an unchanged root ETag = one PROPFIND Depth:0; otherwise only changed folders are listed again. Other servers: one Depth:infinity. Checks run in the background at most every 5 s; front matter fields and bodies (`description`, for search) of files with a new ETag are read afterwards (3 at a time). Ids: a page keeps the `id` from its front matter, otherwise `n-<hash of path>`; folders `f-<hash of path>`; `pathOf()` resolves all of them, so an id handed out before the front matter was read keeps working. Order: folders first, then alphabetical; dot folders (`.obsidian`, `.trash`) and `_attachments/` are not in the tree.
 - `frontmatter.js` — round trip with the `yaml` package: Obsidian properties (`tags`, `aliases`, …), order and comments are kept; the app writes only `id`, `link`, `linkedCards`, `attachments`. Writing a note also removes the legacy keys `title`, `lastModified`, `source`.
 - **Attachments of a page** = its front matter `attachments:` list (`"[name](_attachments/name)"`, `fmAttachments` / `setFmAttachments` in `webdav-handlers.js`) plus the files its text links (`noteAttachments`). Upload adds the file to the list, delete removes it (both write the note with `If-Match` = the editor's ETag and return the new `etag`, so the next save does not conflict; changed elsewhere → the note is left alone, `etag: null`), saving adds files the text newly links. Moving a page takes them along (copied when another note of the folder lists / links them; list and links rewritten), deleting a page deletes the ones no other note has. The list (`GET …/attachments/:pageId`) marks each file `scope: 'page'` or `'folder'` (the folder's other files) — the note dialog shows them as "Attachments" and "Attachments (Folder)" (`#noteAttachFolderField`), the detail panel only the page's (API NA-4 / NA-5 / NP-7b / NP-9b, E2E E-AT-8 / E-AT-9).
+- `notes-router.js` — DB boards: every notes write (`PATCH /notes`, pages / folders create, update, move, delete) goes through `mutateNotes`: read the notes document with its revision (`loadNotesWithRev`), apply the change, save with that revision (`adapter.saveNotesAtRev` — CouchDB 409 when someone saved meanwhile) and on 409 re-read and apply again (up to 5 times), so concurrent changes to other pages are kept. With `If-Match` (browser) a conflict answers 409 instead (the client reloads and merges). File side effects (local attachments of a deleted / moved page) run once, after the save (`after`). API N-18 … N-21.
 - `webdav-handlers.js` — the routes of WebDAV boards (`notes-router.js` dispatches by board mode). Writes go to the server first and are never swallowed into a DB-only state. `freshenWebdavNotes(boards, { waitMs, frontmatter })` lets other readers of the notes documents check WebDAV boards first (≤ 3 s): Today's Notes widget (`today/notes.js`) and the Find widget's notes search (`today/search.js`, full text also waits for the texts) — so notes added / changed in Nextcloud or Obsidian show up without opening the board (API NS-9).
 - `migrate.js` — `POST /:board/notes/migrate`: writes pages whose text exists only in the old DB tree (unless the same text is in another file = moved outside the app), uploads local attachment copies, cleans the front matter; idempotent.
 

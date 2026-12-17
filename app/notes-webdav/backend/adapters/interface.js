@@ -36,6 +36,18 @@
  */
 
 /**
+ * Persist the notes tree only if it is still at `rev` (optimistic locking; null = not created yet).
+ * Must reject with an error whose `statusCode` is 409 when the stored revision differs — the router
+ * then re-reads and applies the change again. Optional: without it the router falls back to saveNotes.
+ *
+ * @function saveNotesAtRev
+ * @param {string} boardName
+ * @param {object} data
+ * @param {string|null} rev
+ * @returns {Promise<{rev: string}>}
+ */
+
+/**
  * Load the raw per-board WebDAV config document (without credentials resolved).
  * Returns {} if no config has been saved yet.
  *

@@ -12,12 +12,20 @@ All `/api/*` routes require authentication via one of:
 |--------|------|-------------|
 | `POST` | `/api/auth` | Login; body: `{ "password" }`; returns `{ ok, token }` |
 | `GET` | `/api/auth/verify` | Check if the current session token is valid |
+| `GET` | `/api/auth/key-info` | Rights of the caller: `{ type: "scoped", id, label, boards, access, scopes }` for an access key, else `{ type: "env" \| "session", boards: "*", access: "readwrite", scopes }` (the MCP server offers only the tools these allow) |
+| `GET` | `/api/api-keys` | Access keys `{ keys: [{ id, label, prefix, boards, access, scopes, enabled, created, updated?, lastUsedAt? }], scopes, access }` — never the key or its hash |
+| `POST` | `/api/api-keys` | Create: body `{ label, boards: "*" \| [names], access?: "read" \| "readwrite", scopes: ["cards","notes"], enabled? }` (`validateApiKey`) → the key **plus `key`: the plain key, returned only here** |
+| `PUT` | `/api/api-keys/:id` | Change label / boards / access / scopes / enabled (takes effect at once) |
+| `POST` | `/api/api-keys/:id/regenerate` | New plain key (returned once); the old one stops working |
+| `DELETE` | `/api/api-keys/:id` | Delete an access key |
 | `GET` | `/api/settings` | Returns `{ apiKey }` (null if not configured) |
 | `GET` | `/api/prompts` | All prompts as `{ key: text }` (format read by external tools); `?fields=1` → `{ fields: [{ key, label, value }] }` (order kept) |
 | `GET` | `/api/prompts/:key` | One prompt `{ key, label, value }` (key case-sensitive); `?format=text` → the text as `text/plain`; unknown key 404 |
 | `GET` | `/api/appearance` | `{ skin, skins }` — active skin (`default` when nothing / an unknown one is stored) |
 | `PUT` | `/api/appearance` | Body `{ skin }` (one of `skins`, else 400); returns `{ ok, skin }`. Set in Settings → Appearance (`#appearanceSection`, global only); `loadAppearance()` in `afterAuth` applies the server value (`applySkin` in `settings.js`, cached for `skin.js`) |
 | `PUT` | `/api/prompts` | Body `{ fields: [{ key, label?, value? }] }` replaces the list (adds / deletes fields; key `^[A-Za-z][A-Za-z0-9_-]{0,63}$`, unique case-insensitive, ≤ 50 fields, label ≤ 80, value ≤ 100 000 chars, else 400; empty label = key) → `{ ok, fields }`. An old flat body `{ key: text, … }` updates / adds those keys and keeps the rest |
+
+**Access keys** (Settings → MCP & API, `api-keys.js`): besides the session and the `.env` `API_KEY` (full access), requests may carry a scoped access key (`jck_…`, as `x-api-key` or `Bearer`). Stored as SHA-256 only (`jc-config-apikeys`); `authenticate` (auth.js) looks it up (`findKey`) and checks it with `authorize` — an **allowlist** (`ROUTES`): cards = `/:board/board`, `/card/:id(/move)`, `/move-to/:name`, `/inbox`, `/all-columns`, `/column/:name`, `/cards/attachments…`; notes = `/:board/notes`, `/notes/sync` (counts as read), `/notes/pages…`, `/notes/folders…`, `/notes/attachments…`; plus `GET /boards` (filtered to the key's boards) and `GET /auth/key-info`. Any other route, a board / data kind the key lacks, or a write (not GET / HEAD) with a read-only key → 403 `{ error: "API key not allowed: …" }` (security log `authz.denied`, `user: api-key:<id>`); a disabled / unknown key → 401. Key management routes are reachable only by the session and the `.env` key. Board rename / delete update the keys' board lists (`renameBoardInKeys`). API AK-1 … AK-14, E2E E-B-26.
 
 ## Board management
 
@@ -38,6 +46,9 @@ All `/api/*` routes require authentication via one of:
 | `GET` | `/api/:board/all-columns` | All columns as `{ "Title": [cards], … }` |
 | `GET` | `/api/:board/column/:name` | Cards in a named column (case-insensitive) |
 | `GET` | `/api/:board/card/:id` | Card history: `{ created, moves, column }` |
+| `PATCH` | `/api/:board/card/:id` | Change one card (`validateCardUpdate`): `text`, `description`, `color`, `link`, `priority`, `startDate`, `endDate`, `location` (`null` / `""` removes the field), `done` (sets / removes `doneAt`); sets `lastModified`. Returns `{ success, card, column }`; 404 unknown card |
+| `DELETE` | `/api/:board/card/:id` | Delete one card. Returns `{ success, card, column }`; 404 unknown card |
+| `POST` | `/api/:board/card/:id/move` | Move one card by id: body `{ column, position?: "top" \| "bottom" }` (column case-insensitive; move history + target column `markDone` / `markUndone`). Returns `{ success, card, fromColumn, toColumn }`; 404 unknown card / column |
 | `POST` | `/api/:board/move-to/:name` | Move a card to the named column (see below) |
 | `POST` | `/api/:board/inbox` | Add one card object or an array (`validateInboxCards`) to the Inbox column (top, `unread`; text already on the board → still inserted with `duplicate: true`). Returns `{ added, added_items, duplicates, duplicate_items }`; dry run — see Inbox endpoint below |
 | `GET` | `/api/:board/notes` | Load notes document. WebDAV boards: answered from the index at once (`revalidating: true` while the server is checked in the background, `error` if unreachable); `?wait=1` waits for the check |
@@ -163,6 +174,8 @@ Dashboard config is stored in `jc-config-dashboard`. Card sources reference boar
 
 ## Move-to endpoint
 
+**Single-card writes** (`PATCH` / `DELETE /api/:board/card/:id`, `POST …/card/:id/move`, used by the MCP server): `mutateBoard` in routes/board.js reads the board, changes just that card and saves with the revision it read; on a CouchDB 409 (concurrent write) it re-reads and applies the change again (up to 5 times), so cards and columns changed meanwhile are kept. API D-18 … D-24. Notes writes on DB boards work the same way (`mutateNotes` in notes-router.js, API N-18 … N-21); on WebDAV boards the server's ETag protects each file.
+
 `POST /api/:board/move-to/:name` — finds a card by composite text and moves it to the named column.
 
 Body: `{ "job-title": "…", "company": "…", "location": "…" }` — card is looked up as `job-title | company | location`.
@@ -180,3 +193,32 @@ New cards are prepended to the "Inbox" column (created at position 0 if absent; 
 Returns `{ added, added_items, duplicates, duplicate_items }`.
 
 **Dry run:** `?dryRun=1` (alias `dry_run`, also `true` / `yes`) simulates the import — same response plus `dryRun: true`, nothing saved, no `admin.change` in the security log (`isDryRun` in routes/board.js sets `res.locals.dryRun`). Real imports log `admin.change` "cards imported" (`seclog-admin.js`). API I-11..I-17, I-19, SL-API-11. Documented for users in board Settings → API Import — keep that text in sync when the endpoint changes.
+
+## MCP server (`mcp/`)
+
+Stdio MCP server (`mcp/server.js`, tests `mcp/server.test.js` — `cd mcp && npx vitest run`). Env: `KANBAN_URL` (incl. `BASE_PATH`), `API_KEY` / `KANBAN_API_KEY` (sent as `x-api-key`). Tools → endpoints:
+
+| Tool | Endpoint |
+|---|---|
+| `list_boards` | `GET /api/boards` |
+| `get_board` | `GET /api/:board/board` |
+| `add_card` | `POST /api/:board/inbox` |
+| `move_card` | `card_id` → `POST /api/:board/card/:id/move`; else `card_text` → `POST /api/:board/move-to/:name` |
+| `update_card` | `PATCH /api/:board/card/:id` (only the given fields; `""` / priority `0` → `null` = clear) |
+| `delete_card` | `DELETE /api/:board/card/:id` |
+| `get_notes` | `GET /api/:board/notes?wait=1` → `{ source, stale, warning?, outdatedPages?, notes }` |
+
+Tool registration follows the key's rights: at start `fetchPermissions` reads `GET /api/auth/key-info`; `TOOL_RIGHTS` / `toolAllowed` drop tools of data kinds the key lacks and every write tool of a read-only key (key-info unreachable → all tools, the API still answers 403).
+
+Note tools (the notes router picks DB or WebDAV per board, `byMode`):
+
+| Tool | Endpoint |
+|---|---|
+| `get_note` | `GET /api/:board/notes`; WebDAV boards → `GET …/notes/pages/:id/content` (`stale: true` + warning when the server was too slow) |
+| `add_note` | `POST /api/:board/notes/pages` `{ page: { id: "n-<12 hex>", title, description, link }, parentId }` → `{ ok, page_id, title }` |
+| `update_note` | `PATCH /api/:board/notes/pages/:id` `{ title?, description?, link? }` (WebDAV: no ETag → unconditional write) |
+| `move_note` | `POST /api/:board/notes/pages/:id/move` `{ folderId }` (`""` = top level) |
+| `delete_note` | `DELETE /api/:board/notes/pages/:id` |
+| `add_folder` / `delete_folder` | `POST /api/:board/notes/folders` `{ folder: { id: "f-<12 hex>", title }, parentId }` / `DELETE …/notes/folders/:id` |
+
+Card tools never write back whole columns — the server changes the single card (see single-card writes above). `get_notes`: database boards → `source: "database"`; WebDAV boards → the server is checked first (`source: "webdav"`); if it is unreachable or the check does not finish in time (`error` / `revalidating` in the response) the result is the copy from CouchDB, `source: "database-copy"`, `stale: true` and a `warning` that it may be outdated. `outdatedPages` = page titles whose text was not re-read since the file changed on the server (`be` ≠ `etag`).

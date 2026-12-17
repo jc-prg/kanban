@@ -1419,6 +1419,20 @@ select.settings-select-input { width: auto; min-width: 70px; cursor: pointer; }
   cursor: default;
 }
 
+/* Settings → MCP & API: access key form (checkbox / radio groups), one-time key display */
+.ak-checks { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.ak-checks--row { flex-direction: row; flex-wrap: wrap; gap: 4px 16px; }
+.ak-check { display: inline-flex; align-items: center; gap: 6px; font-size: 0.8rem; cursor: pointer; }
+.ak-newkey {
+  margin-top: 10px;
+  padding: 10px;
+  border: 1px solid var(--accent);
+  border-radius: 8px;
+}
+.ak-newkey .settings-apikey-input { color: var(--text); }
+.ak-row--off { opacity: 0.6; }
+#mcpConfigExample { white-space: pre; overflow-x: auto; max-width: 100%; }
+
 .settings-danger-section { padding-top: 4px; }
 
 .settings-export-body { flex-direction: row; flex-wrap: wrap; }
