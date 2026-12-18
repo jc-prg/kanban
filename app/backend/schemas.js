@@ -186,16 +186,20 @@ const _inboxCardSchema = {
 };
 // PATCH /api/:board/card/:id — fields to change on one card; null removes an optional field
 const _nullable = s => ({ anyOf: [s, { type: 'null' }] });
+// Card date on single-card writes: YYYY-MM-DD, "" / null clears
+const _cardDate = _nullable({ type: 'string', pattern: '^(\\d{4}-\\d{2}-\\d{2})?$' });
 const validateCardUpdate = ajv.compile({
   type: 'object', additionalProperties: false, minProperties: 1,
+  not: { required: ['description', 'appendDescription'] },
   properties: {
     text:        { type: 'string', minLength: 1 },
     description: _nullable({ type: 'string' }),
+    appendDescription: { type: 'string', minLength: 1 },   // appended after a blank line, atomically
     color:       _nullable({ type: 'string' }),
     link:        _nullable({ type: 'string' }),
     priority:    _nullable({ type: 'integer', minimum: 1, maximum: 5 }),
-    startDate:   _nullable({ type: 'string' }),
-    endDate:     _nullable({ type: 'string' }),
+    startDate:   _cardDate,
+    endDate:     _cardDate,
     location:    _nullable({ type: 'string', maxLength: 500 }),
     done:        { type: 'boolean' },
     unread:      { type: 'boolean' },   // false is stored, never removed (mergeStates needs the key)
@@ -221,9 +225,13 @@ const validateApiKey = ajv.compile({
 // POST /api/:board/card/:id/move
 const validateCardMove = ajv.compile({
   type: 'object', required: ['column'], additionalProperties: false,
+  not: { required: ['under', 'position'] },
   properties: {
-    column:   { type: 'string', minLength: 1 },
-    position: { type: 'string', enum: ['top', 'bottom'] },
+    column:    { type: 'string', minLength: 1 },   // column id or title
+    position:  { type: 'string', enum: ['top', 'bottom'] },
+    under:     { type: 'string', minLength: 1 },   // separator card id or title: placed directly below it
+    startDate: _cardDate,
+    endDate:   _cardDate,
   }
 });
 

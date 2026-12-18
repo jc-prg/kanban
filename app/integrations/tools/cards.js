@@ -8,7 +8,7 @@ const CARD_EXTRA = ["description", "link", "startDate", "endDate", "location", "
 
 /** Card in overviews: id, text, priority, done, due date + requested extras (description shortened). */
 function cardBrief(c, fields = []) {
-  const out = { id: c.id, text: c.text, p: c.priority, done: c.done || undefined, due: c.endDate };
+  const out = { id: c.id, text: c.text, sep: isSectionHeader(c) || undefined, p: c.priority, done: c.done || undefined, due: c.endDate };
   for (const f of fields) {
     if (f === "endDate") continue;   // already "due"
     out[f] = f === "description" ? snippet(c[f]) : c[f];
@@ -22,6 +22,18 @@ function cardFull(c, fullMoves = false) {
   if (unread) rest.unread = true;
   if (Array.isArray(moves) && moves.length) rest.moves = fullMoves ? moves : { count: moves.length, last: moves[moves.length - 1] };
   return rest;
+}
+
+/** Column filter: id (exact) or title (case-insensitive). */
+const colMatches = (col, ref) => col.id === ref || col.title.toLowerCase() === ref.toLowerCase();
+
+// "" clears a date (sent as null)
+const dateArg = z => z.string().regex(/^(\d{4}-\d{2}-\d{2})?$/);
+function datesBody(start_date, end_date) {
+  const body = {};
+  if (start_date !== undefined) body.startDate = start_date || null;
+  if (end_date   !== undefined) body.endDate   = end_date   || null;
+  return body;
 }
 
 /** Card date by search field: due / start / created / moved (last column move). */
@@ -53,12 +65,13 @@ module.exports = (z, { api }) => {
   {
     name: "get_board", scope: "cards", write: false,
     description:
-      "Board overview: columns with their cards as {id, text, p (priority), done, due}. Done cards are left out " +
+      "Board overview: columns {id, title} with their cards as {id, text, sep (separator card, text starts with #), " +
+      "p (priority), done, due}. Done cards are left out " +
       "unless include_done. Paged: limit (default 100) / offset over all returned cards; next_offset when more. " +
       "Details of one card: get_card. Finding cards: search_cards.",
     input: {
       board:        z.string().describe("Board name as in list_boards (lowercase, e.g. \"jobs\")"),
-      column:       z.string().optional().describe("Only this column (title, case-insensitive)"),
+      column:       z.string().optional().describe("Only this column (id, e.g. col-1, or title, case-insensitive)"),
       include_done: z.boolean().optional().describe("Include done cards"),
       fields:       z.array(z.enum(CARD_EXTRA)).optional().describe("Extra card fields (description is shortened)"),
       limit:        z.number().int().min(1).max(500).optional().describe("Max cards (default 100)"),
@@ -68,8 +81,8 @@ module.exports = (z, { api }) => {
       const data = await api("GET", `/api/${b(board)}/board`);
       let cols = data.columns || [];
       if (column) {
-        cols = cols.filter(c => c.title.toLowerCase() === column.toLowerCase());
-        if (!cols.length) throw new Error(`Column "${column}" not found. Columns: ${(data.columns || []).map(c => c.title).join(", ")}`);
+        cols = cols.filter(c => colMatches(c, column));
+        if (!cols.length) throw new Error(`Column "${column}" not found. Columns: ${(data.columns || []).map(c => `${c.id} (${c.title})`).join(", ")}`);
       }
       let seen = 0, total = 0;
       const columns = cols.map(col => {
@@ -125,7 +138,7 @@ module.exports = (z, { api }) => {
       query:           z.string().optional().describe("Search words"),
       match:           z.enum(["title", "full"]).optional().describe("title = title + column; full (default) adds description, link, location"),
       board:           z.string().optional().describe("Only this board (name as in list_boards)"),
-      column:          z.string().optional().describe("Only this column (title, case-insensitive)"),
+      column:          z.string().optional().describe("Only this column (id or title, case-insensitive)"),
       priority:        z.array(z.number().int().min(1).max(5)).optional().describe("Only these priorities, e.g. [1,2]"),
       status:          z.enum(["open", "done", "all"]).optional().describe("Default open"),
       unread:          z.boolean().optional().describe("true = only unread, false = only read"),
@@ -155,7 +168,7 @@ module.exports = (z, { api }) => {
       boards.forEach(([data, att], i) => {
         const attCount = att ? new Map((Array.isArray(att) ? att : []).map(x => [x.id, x.count])) : null;
         for (const col of data.columns || []) {
-          if (column && col.title.toLowerCase() !== column.toLowerCase()) continue;
+          if (column && !colMatches(col, column)) continue;
           for (const c of col.cards || []) {
             if (isSectionHeader(c)) continue;
             if (status === "open" ? c.done : status === "done" ? !c.done : false) continue;
@@ -219,47 +232,64 @@ module.exports = (z, { api }) => {
   {
     name: "move_card", scope: "cards", write: true,
     description:
-      "Move a card to another column (by card_id; card_text = exact title as fallback).",
+      "Move a card to a column (by card_id; card_text = exact title as fallback, only without under / dates). " +
+      "Placement: top (default), bottom, or under = directly below a separator card of the target column " +
+      "(its id or title, e.g. \"# Interview\"; separators are flagged sep in get_board). Also moves within a column. " +
+      "start_date / end_date are set in the same write.",
     input: {
-      board:     z.string().describe("Board name as in list_boards (lowercase, e.g. \"jobs\")"),
-      card_id:   z.string().optional().describe("Card id (preferred)"),
-      card_text: z.string().optional().describe("Exact card title (when no card_id)"),
-      to_column: z.string().describe("Target column (case-insensitive)"),
-      position:  z.enum(["top", "bottom"]).optional().describe("Default top"),
+      board:      z.string().describe("Board name as in list_boards (lowercase, e.g. \"jobs\")"),
+      card_id:    z.string().optional().describe("Card id (preferred)"),
+      card_text:  z.string().optional().describe("Exact card title (when no card_id)"),
+      to_column:  z.string().describe("Target column: id (e.g. col-1, as in get_board) or title (case-insensitive)"),
+      position:   z.enum(["top", "bottom"]).optional().describe("Default top; not with under"),
+      under:      z.string().optional().describe("Separator card id or title: place the card directly below it"),
+      start_date: dateArg(z).optional().describe("YYYY-MM-DD, \"\" clears"),
+      end_date:   dateArg(z).optional().describe("Due date YYYY-MM-DD, \"\" clears"),
     },
-    run: async ({ board, card_id, card_text, to_column, position }) => {
+    run: async ({ board, card_id, card_text, to_column, position, under, start_date, end_date }) => {
+      if (under && position) throw new Error("Give either position or under, not both");
       if (card_id) {
-        const body = { column: to_column };
+        const body = { column: to_column, ...datesBody(start_date, end_date) };
         if (position) body.position = position;
+        if (under)    body.under    = under;
         const r = await api("POST", `/api/${b(board)}/card/${encodeURIComponent(card_id)}/move`, body);
-        return ok({ ok: true, card_id, from: r.fromColumn, to: r.toColumn });
+        return ok({ ok: true, card_id, from: r.fromColumn, to: r.toColumn, to_id: r.toColumnId });
       }
       if (!card_text) throw new Error("card_id or card_text is required");
+      if (under || start_date !== undefined || end_date !== undefined || position === "bottom")
+        throw new Error("under, position bottom and dates need card_id");
       const r = await api("POST", `/api/${b(board)}/move-to/${encodeURIComponent(to_column)}`, { "job-title": card_text });
-      if (!r.success) throw new Error(`Card not found or column "${to_column}" does not exist`);
+      if (!r.success) throw new Error(`Card not found or column "${to_column}" does not exist (card_text needs the column title)`);
       return ok({ ok: true, card_id: r.moved?.id, to: r.toColumn });
     }
   },
   {
     name: "update_card", scope: "cards", write: true,
     description:
-      "Change fields of a card; only the given fields change (\"\" clears, priority 0 clears).",
+      "Change fields of a card; only the given fields change (\"\" clears, priority 0 clears). append_description " +
+      "adds text after a blank line in one write (no read needed, concurrent changes are kept).",
     input: {
       board:       z.string().describe("Board name as in list_boards (lowercase, e.g. \"jobs\")"),
       card_id:     z.string().describe("Card id"),
       text:        z.string().min(1).optional().describe("Title"),
-      description: z.string().optional().describe("Markdown description"),
+      description: z.string().optional().describe("Markdown description (replaces it)"),
+      append_description: z.string().min(1).optional().describe("Markdown appended to the description; not with description"),
       priority:    z.number().int().min(0).max(5).optional().describe("1–5, 0 clears"),
       color:       z.string().optional().describe("Hex color"),
       link:        z.string().optional().describe("URL"),
+      start_date:  dateArg(z).optional().describe("YYYY-MM-DD, \"\" clears"),
+      end_date:    dateArg(z).optional().describe("Due date YYYY-MM-DD, \"\" clears"),
       done:        z.boolean().optional().describe("Done / not done"),
       unread:      z.boolean().optional().describe("false = mark as read"),
     },
-    run: async ({ board, card_id, ...fields }) => {
-      const body = {};
+    run: async ({ board, card_id, start_date, end_date, append_description, ...fields }) => {
+      if (append_description !== undefined && fields.description !== undefined)
+        throw new Error("Give either description or append_description, not both");
+      const body = datesBody(start_date, end_date);
       for (const k of ["text", "description", "color", "link"]) {
         if (fields[k] !== undefined) body[k] = fields[k] === "" ? null : fields[k];
       }
+      if (append_description !== undefined) body.appendDescription = append_description;
       if (fields.priority !== undefined) body.priority = fields.priority === 0 ? null : fields.priority;
       if (fields.done     !== undefined) body.done     = fields.done;
       if (fields.unread   !== undefined) body.unread   = fields.unread;

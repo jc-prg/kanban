@@ -73,7 +73,9 @@ const INSTRUCTIONS = [
   "1. Find with search_cards / search_notes (filters such as priority, unread, date, has_attachments, folder; " +
   "match:\"title\" when the title is enough). Do not load get_board / get_notes just to locate something.",
   "2. Read only what you need: get_card (fields to limit), get_note, attachments by name with max_chars.",
-  "3. Write by id: update_card with only the changed fields, move_card, update_note. Mark processed cards unread:false.",
+  "3. Write by id: update_card with only the changed fields (append_description to add to a description), move_card " +
+  "(to_column by id or title; under = directly below a separator card, sep in get_board), update_note. " +
+  "Mark processed cards unread:false.",
   "4. get_board / get_notes are for overviews; page with limit / offset.",
   "Stickies: get_stickies (query / category), then update_sticky / delete_sticky by id. Weather: get_weather " +
   "(summary first; view hours / week only when needed; place for other locations).",

@@ -144,7 +144,17 @@ describe("get_board", () => {
     expect(r.columns[0].cards[0].link).toBe("https://a.b");
     const bad = await client.callTool({ name: "get_board", arguments: { board: "work", column: "Nope" } });
     expect(bad.isError).toBe(true);
-    expect(bad.content[0].text).toContain("Inbox, Later");
+    expect(bad.content[0].text).toContain("c1 (Inbox), c2 (Later)");
+  });
+
+  it("column filter by id; separator cards flagged sep", async () => {
+    const withSep = { columns: [{ id: "c1", title: "Inbox", cards: [] },
+      { id: "id-5mrtvkk", title: "Bewerbungen", cards: [{ id: "s1", text: "# Interview" }, { id: "k9", text: "Job A" }] }] };
+    mockFetch({ body: withSep });
+    const client = await createClient();
+    const r = parse(await client.callTool({ name: "get_board", arguments: { board: "work", column: "id-5mrtvkk" } }));
+    expect(r.columns).toEqual([{ id: "id-5mrtvkk", title: "Bewerbungen", count: 2,
+      cards: [{ id: "s1", text: "# Interview", sep: true }, { id: "k9", text: "Job A" }] }]);
   });
 
   it("paging: limit / offset over all cards; next_offset + total while more remain", async () => {
@@ -400,6 +410,34 @@ describe("move_card", () => {
     expect(JSON.parse(opts.body)).toEqual({ column: "Done", position: "bottom" });
   });
 
+  it("under a separator, with dates, column by id — one move request; to_id returned", async () => {
+    mockFetch({ body: { success: true, card: {}, fromColumn: "Inbox", toColumn: "Bewerbungen", toColumnId: "id-5mrtvkk" } });
+    const client = await createClient();
+    const result = parse(await client.callTool({
+      name: "move_card",
+      arguments: { board: "work", card_id: "k1", to_column: "id-5mrtvkk", under: "# Interview", start_date: "2026-12-18", end_date: "" },
+    }));
+    expect(result).toEqual({ ok: true, card_id: "k1", from: "Inbox", to: "Bewerbungen", to_id: "id-5mrtvkk" });
+    expect(fetchMock()).toHaveBeenCalledTimes(1);
+    expect(JSON.parse(fetchMock().mock.calls[0][1].body))
+      .toEqual({ column: "id-5mrtvkk", under: "# Interview", startDate: "2026-12-18", endDate: null });
+  });
+
+  it("under + position, under / dates without card_id, bad date → error, nothing sent", async () => {
+    mockFetch();
+    const client = await createClient();
+    for (const args of [
+      { card_id: "k1", to_column: "Done", under: "s1", position: "top" },
+      { card_text: "Fix bug", to_column: "Done", under: "s1" },
+      { card_text: "Fix bug", to_column: "Done", end_date: "2026-01-01" },
+      { card_id: "k1", to_column: "Done", start_date: "18.12.2026" },
+    ]) {
+      const r = await client.callTool({ name: "move_card", arguments: { board: "work", ...args } });
+      expect(r.isError).toBe(true);
+    }
+    expect(fetchMock()).not.toHaveBeenCalled();
+  });
+
   it("moves by card_text via move-to", async () => {
     mockFetch({ body: { success: true, moved: { id: "id-abc123", text: "Fix bug" }, toColumn: "Done" } });
     const client = await createClient();
@@ -463,6 +501,24 @@ describe("update_card", () => {
       arguments: { board: "work", card_id: "id-abc123", priority: 0, color: "", link: "", done: true },
     });
     expect(JSON.parse(fetchMock().mock.calls[0][1].body)).toEqual({ priority: null, color: null, link: null, done: true });
+  });
+
+  it("dates and append_description in one PATCH; \"\" clears a date", async () => {
+    mockFetch({ body: { success: true, card: {}, column: "Inbox" } });
+    const client = await createClient();
+    parse(await client.callTool({ name: "update_card",
+      arguments: { board: "work", card_id: "k1", start_date: "", end_date: "2027-01-31", append_description: "- 18.12. Absage" } }));
+    expect(JSON.parse(fetchMock().mock.calls[0][1].body))
+      .toEqual({ startDate: null, endDate: "2027-01-31", appendDescription: "- 18.12. Absage" });
+  });
+
+  it("description + append_description → error, nothing sent", async () => {
+    mockFetch();
+    const client = await createClient();
+    const r = await client.callTool({ name: "update_card",
+      arguments: { board: "work", card_id: "k1", description: "a", append_description: "b" } });
+    expect(r.isError).toBe(true);
+    expect(fetchMock()).not.toHaveBeenCalled();
   });
 
   it("returns error without fields", async () => {

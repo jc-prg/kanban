@@ -260,6 +260,35 @@ function _findCard(data, id) {
 
 const _notFound = { status: 404, body: { error: 'Card not found' } };
 
+/** Column by id (exact) or title (case-insensitive). */
+function _findColumn(data, ref) {
+  const cols = data.columns || [];
+  const lower = ref.toLowerCase();
+  return cols.find(c => c.id === ref) || cols.find(c => c.title.toLowerCase() === lower) || null;
+}
+
+const _isSeparator = card => String(card?.text || '').startsWith('#');
+const _sepName = text => text.replace(/^#+\s*/, '').trim().toLowerCase();
+
+/** Index of a separator card in `cards` by id or title ("# Phase", "Phase" — case-insensitive); -1 if none. */
+function _findSeparator(cards, ref) {
+  const byId = cards.findIndex(c => c.id === ref && _isSeparator(c));
+  if (byId !== -1) return byId;
+  const name = _sepName(ref);
+  return cards.findIndex(c => _isSeparator(c) && _sepName(c.text) === name);
+}
+
+/** Sets / clears (null or "") startDate / endDate from `fields`; true when anything was given. */
+function _applyDates(card, fields) {
+  let changed = false;
+  for (const k of ['startDate', 'endDate']) {
+    if (fields[k] === undefined) continue;
+    if (fields[k] === null || fields[k] === '') delete card[k]; else card[k] = fields[k];
+    changed = true;
+  }
+  return changed;
+}
+
 function _send(res, out) {
   if (out.rev) res.setHeader('ETag', `"${out.rev}"`);
   res.status(out.status).json(out.body);
@@ -274,7 +303,7 @@ router.patch('/:board/card/:id', writeRateLimit, withExistingBoard(async (req, r
     if (!hit) return _notFound;
     const card = hit.card;
     for (const [k, v] of Object.entries(fields)) {
-      if (k === 'done') continue;
+      if (k === 'done' || k === 'appendDescription') continue;
       if (v === null || v === '') { if (k !== 'text') delete card[k]; }
       else card[k] = v;
     }
@@ -282,6 +311,8 @@ router.patch('/:board/card/:id', writeRateLimit, withExistingBoard(async (req, r
       card.done = fields.done;
       if (fields.done) card.doneAt = new Date().toISOString(); else delete card.doneAt;
     }
+    if (fields.appendDescription !== undefined)
+      card.description = card.description ? `${card.description}\n\n${fields.appendDescription}` : fields.appendDescription;
     card.lastModified = new Date().toISOString();
     return { success: true, card, column: hit.col.title };
   }));
@@ -299,21 +330,34 @@ router.delete('/:board/card/:id', writeRateLimit, withExistingBoard(async (req, 
 router.post('/:board/card/:id/move', writeRateLimit, withExistingBoard(async (req, res, db) => {
   if (!validateCardMove(req.body))
     return res.status(400).json({ error: 'Invalid move', details: schemaError(validateCardMove) });
-  const target = req.body.column.toLowerCase();
+  const { column, position, under } = req.body;
   _send(res, await mutateBoard(db, data => {
-    const targetCol = data.columns.find(c => c.title.toLowerCase() === target);
-    if (!targetCol) return { status: 404, body: { error: `Column "${req.body.column}" not found` } };
+    const targetCol = _findColumn(data, column);
+    if (!targetCol) return { status: 404, body: {
+      error: `Column "${column}" not found. Columns: ${data.columns.map(c => `${c.id} (${c.title})`).join(', ')}` } };
     const hit = _findCard(data, req.params.id);
     if (!hit) return _notFound;
+    if (under !== undefined && _isSeparator(hit.card)) return { status: 400, body: { error: 'A separator cannot be moved under a separator' } };
     const [card] = hit.col.cards.splice(hit.idx, 1);
+    let at = position === 'bottom' ? targetCol.cards.length : 0;
+    if (under !== undefined) {
+      const sep = _findSeparator(targetCol.cards, under);
+      if (sep === -1) {
+        const seps = targetCol.cards.filter(_isSeparator).map(c => `${c.id} (${c.text})`);
+        return { status: 404, body: { error: `Separator "${under}" not found in column "${targetCol.title}". ` +
+          `Separators: ${seps.join(', ') || 'none'}` } };
+      }
+      at = sep + 1;
+    }
     if (hit.col !== targetCol) {
       (card.moves ??= []).push({ at: new Date().toISOString(), from: hit.col.title, to: targetCol.title });
       const actions = targetCol.actions || [];
       if (actions.includes('markDone'))   { card.done = true;  card.doneAt = new Date().toISOString(); }
       if (actions.includes('markUndone')) { card.done = false; delete card.doneAt; }
     }
-    if (req.body.position === 'bottom') targetCol.cards.push(card); else targetCol.cards.unshift(card);
-    return { success: true, card, fromColumn: hit.col.title, toColumn: targetCol.title };
+    if (_applyDates(card, req.body)) card.lastModified = new Date().toISOString();
+    targetCol.cards.splice(at, 0, card);
+    return { success: true, card, fromColumn: hit.col.title, toColumn: targetCol.title, toColumnId: targetCol.id };
   }));
 }));
 
