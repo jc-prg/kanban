@@ -2,7 +2,7 @@
 /**
  * Stickies API tests — ST-1 … ST-19 (ST-15 … ST-17: Markdown export / import, stickies-md.js; ST-18 order, ST-19 rename)
  *
- * routes/stickies.js is mounted on its own with global-db.js replaced via require.cache.
+ * features/stickies/backend/router.js is mounted on its own with global-db.js replaced via require.cache.
  */
 
 const path    = require('path')
@@ -25,7 +25,7 @@ require.cache[GLOBAL_DB_MODULE] = {
   },
 }
 
-const router = require('../../backend/routes/stickies')
+const router = require('../../features/stickies/backend/router')
 const app = express()
 app.use(express.json())
 app.use('/api', router)

@@ -75,7 +75,7 @@ const app = createApp(dbMock)
 app.use('/api', require('../../backend/routes/api-keys'))
 app.use('/api', require('../../backend/routes/prompts'))
 app.use('/api', require('../../backend/routes/mcp'))
-app.use('/api', require('../../backend/routes/stickies'))
+app.use('/api', require('../../features/stickies/backend/router'))
 app.use('/api', require('../../backend/routes/today'))
 const ENV = { 'x-api-key': process.env.API_KEY }
 

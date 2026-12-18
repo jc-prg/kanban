@@ -381,7 +381,7 @@ function validMailFolderPath(path) {
 }
 
 // ---- Stickies (Today widget) ----
-// Default categories — the list itself is editable (routes/stickies.js, doc `categories` in jc-config-stickies)
+// Default categories — the list itself is editable (features/stickies/backend/router.js, doc `categories` in jc-config-stickies)
 const STICKY_CATEGORIES = [
   { id: 'note', label: 'Note' }, { id: 'quote', label: 'Quote' },
   { id: 'intervention', label: 'Intervention' }, { id: 'other', label: 'Other' },

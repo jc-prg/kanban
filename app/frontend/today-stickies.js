@@ -1,9 +1,9 @@
 // ---- Today: Stickies tile (TODAY_TILES.stickies) ----
 // Unstructured notes without a home yet: a stack of rotated square stickies to flip through
 // (swipe, slider, ← →), a random one brought to the top on a rhythm, a detail panel to edit
-// them and to turn one into a mail, event, card or note page. Data: /api/stickies (routes/stickies.js).
+// them and to turn one into a mail, event, card or note page. Data: /api/stickies (features/stickies/backend/router.js).
 
-// Paper colours — same list as STICKY_COLORS in backend/routes/stickies.js
+// Paper colours — same list as STICKY_COLORS in features/stickies/backend/router.js
 const _STK_COLORS = ['#fde68a', '#fdba74', '#f9a8d4', '#c4b5fd', '#93c5fd', '#86efac', '#5eead4', '#d1d5db'];
 // Default categories — the list is editable (fullscreen packs: add / delete) and comes with GET /api/stickies
 const _STK_DEFAULT_CATEGORIES = [

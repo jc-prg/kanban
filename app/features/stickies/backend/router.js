@@ -3,11 +3,11 @@
 const crypto  = require('crypto');
 const express = require('express');
 const router  = express.Router();
-const { writeRateLimit } = require('../auth');
-const { withHandler }    = require('../db');
-const { listStickies, getSticky, saveSticky, deleteSticky, getStickyCategories, saveStickyCategories } = require('../global-db');
-const { validateStickyCreate, validateStickyUpdate, STICKY_CATEGORIES, STICKY_CATEGORY_ID, STICKY_ID, schemaError } = require('../schemas');
-const { stickiesToMarkdown, parseStickiesMarkdown } = require('../stickies-md');
+const { writeRateLimit } = require('../../../backend/auth');
+const { withHandler }    = require('../../../backend/db');
+const { listStickies, getSticky, saveSticky, deleteSticky, getStickyCategories, saveStickyCategories } = require('../../../backend/global-db');
+const { validateStickyCreate, validateStickyUpdate, STICKY_CATEGORIES, STICKY_CATEGORY_ID, STICKY_ID, schemaError } = require('../../../backend/schemas');
+const { stickiesToMarkdown, parseStickiesMarkdown } = require('./stickies-md');
 
 // Paper colours — same list as _STK_COLORS in frontend/today-stickies.js
 const STICKY_COLORS = ['#fde68a', '#fdba74', '#f9a8d4', '#c4b5fd', '#93c5fd', '#86efac', '#5eead4', '#d1d5db'];
