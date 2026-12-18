@@ -4,7 +4,8 @@
 // .panel / .panel-hdr classes, so skins apply. Without CHATBOT_URL the service files answer 404 → no widget.
 (function () {
   const $ = id => document.getElementById(id);
-  const shown = el => !!el && el.style.display !== 'none' && el.offsetParent !== null;
+  // Visible: not display:none and laid out (getClientRects — offsetParent is null for the fixed dialog backdrops)
+  const shown = el => !!el && el.style.display !== 'none' && el.getClientRects().length > 0;
 
   // Last card shown in the read-only card info dialog (openCardInfo, cards.js) — the dialog has no id of its own
   let _infoCard = null;
@@ -22,17 +23,17 @@
     return null;
   }
 
-  /** Open note page (notes module) as "folder/…/title", or ''. */
+  /** Open note page (notes module): { id, title } or null. */
   function openNote() {
     const nm = window._notesModule;
     const id = nm?.getOpenNoteId?.();
-    if (!id || !shown($('noteModal'))) return '';
+    if (!id || !shown($('noteModal'))) return null;
     const ns = nm.getNotesState?.() || {};
     const page = nm.findNotePage?.(id, ns.items || ns.pages || []);
-    return page ? `${page.title || id} (${id})` : id;
+    return { id, title: page?.title || '' };
   }
 
-  /** What is open: Today or a board, plus open card / note and the calendar / mail overlay. */
+  /** What is open: Today or a board, open card / note (id + title), the calendar / mail overlay and the URL. */
   function viewContext() {
     const board = typeof BOARD_NAME !== 'undefined' ? BOARD_NAME : null;
     const isBoard = typeof ROUTE !== 'undefined' && ROUTE === 'board';
@@ -43,7 +44,12 @@
     const card = openCard();
     if (card) ctx.record = { type: 'card', ...card };
     const note = openNote();
-    if (note) ctx.note = note;
+    if (note) ctx.note = note.title ? `${note.title} (${note.id})` : note.id;
+    // URL of the open object (deep link, also when its dialog is open on Today), else of the page
+    const base = location.origin + (typeof BASE_PATH !== 'undefined' ? BASE_PATH : '');
+    if (board && card)      ctx.url = `${base}/board/${encodeURIComponent(board)}#card:${card.id}`;
+    else if (board && note) ctx.url = `${base}/board/${encodeURIComponent(board)}#note:${note.id}`;
+    else                    ctx.url = location.href;
     return ctx;
   }
 
@@ -93,7 +99,7 @@
     composeDir: 'kanban',
     appUrl: () => location.origin + (typeof BASE_PATH !== 'undefined' ? BASE_PATH : '') + '/',
     viewContext,
-    idPattern: /\bid-[0-9a-f]{12}\b/,
+    idPattern: /\bid-[0-9a-z]{6,16}\b/,   // card ids: id-<12 hex>, older ones id-<base36>
     lookupIds,
     idTypeLabels: { card: 'Card' },
     onAiActivity,
@@ -101,6 +107,7 @@
     dock: {
       minViewport: 1280,
       reserve: 640,
+      maxFraction: 1 / 3,   // the docked column takes at most a third of the window width
       extraReserve: () => $('notesSidebar')?.offsetWidth || 0,
     },
   };

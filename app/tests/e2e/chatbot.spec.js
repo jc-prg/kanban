@@ -6,7 +6,7 @@
  * kanban checkout) and every /api/chat/* call is mocked with page.route — no chatbot container, no Claude.
  * Skipped when the chatbot repo is not checked out.
  *
- * Scenarios: E-CB-1 … E-CB-4
+ * Scenarios: E-CB-1 … E-CB-5
  */
 const { test, expect } = require('@playwright/test');
 const fs   = require('fs');
@@ -102,15 +102,17 @@ test.describe('chat bot widget', () => {
     expect(state.sent).toHaveLength(1);
     expect(state.sent[0]).toMatchObject({ message: 'How many boards?', context: { view: 'today', area: 'Today' } });
     expect(state.sent[0].app_url).toMatch(/^http:\/\/localhost:\d+\/$/);
+    expect(state.sent[0].context.url).toMatch(/^http:\/\/localhost:\d+\/today/);   // page URL (no card / note open)
     // "New" clears the conversation for everyone (POST /reset)
     await page.locator('#cv-chat-clear').click();
     await expect(page.locator('.cv-msg.assistant')).toHaveCount(0);
   });
 
-  test('E-CB-3 docked column (wide window): the page makes room via --chat-dock-r', async ({ page }) => {
+  test('E-CB-3 docked column (wide window): at most a third of the window, the page makes room via --chat-dock-r', async ({ page }) => {
     await page.setViewportSize({ width: 1600, height: 900 });
     await mockChat(page, {});
-    await page.addInitScript(() => localStorage.setItem('kb_chat_ui', JSON.stringify({ open: true, dock: true })));
+    // stored width wider than allowed: the column is limited to a third of the window
+    await page.addInitScript(() => localStorage.setItem('kb_chat_ui', JSON.stringify({ open: true, dock: true, dockW: 900 })));
     await page.goto('/today');
     await expect(page.locator('#cv-chat-panel')).toHaveClass(/cv-docked/);
     const r = await page.evaluate(() => ({
@@ -119,7 +121,31 @@ test.describe('chat bot widget', () => {
       top: document.getElementById('cv-chat-panel').getBoundingClientRect().top,
     }));
     expect(Math.round(r.pad)).toBe(Math.round(r.w));
+    expect(r.w).toBeLessThanOrEqual(Math.floor(1600 / 3));
     expect(r.top).toBe(0);
+  });
+});
+
+test.describe('chat bot widget — open dialogs', () => {
+  test.use({ storageState: AUTH_STATE });
+
+  test('E-CB-5 typing / Enter / Esc in the chat never reach the app\'s shortcuts: an open dialog stays open', async ({ page }) => {
+    const state = {};
+    await mockChat(page, state);
+    await page.addInitScript(() => localStorage.setItem('kb_chat_ui', JSON.stringify({ open: true })));
+    await page.goto('/today');
+    await page.evaluate(() => openSettings());
+    await expect(page.locator('#settingsBackdrop')).toBeVisible();
+    await page.locator('#cv-chat-input').click();
+    await page.keyboard.type('Status?');
+    await page.keyboard.press('Enter');
+    await expect(page.locator('.cv-msg.assistant')).toHaveCount(1);
+    expect(state.sent.map(m => m.message)).toEqual(['Status?']);
+    await page.locator('#cv-chat-input').press('Escape');
+    await expect(page.locator('#settingsBackdrop')).toBeVisible();   // Esc in the chat is the chat's
+    await page.evaluate(() => document.activeElement.blur());
+    await page.keyboard.press('Escape');                              // outside the chat it still closes the dialog
+    await expect(page.locator('#settingsBackdrop')).toBeHidden();
   });
 });
 
