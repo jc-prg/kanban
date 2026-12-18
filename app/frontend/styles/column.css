@@ -145,6 +145,11 @@
   overflow-y: auto;
   scrollbar-gutter: stable both-edges;   /* scrollbar space on both sides: same left and right margin of the cards */
 }
+/* Safari sizes the gutter like its native scrollbar (~15 px per side), not the 6 px ::-webkit-scrollbar (base.css),
+   so the cards lost ~30 px of width — no reserved gutter there. hanging-punctuation: supported by Safari only. */
+@supports (hanging-punctuation: first) {
+  .cards { scrollbar-gutter: auto; }
+}
 
 .cards.drag-active {
   background: rgba(124,106,247,0.04);
