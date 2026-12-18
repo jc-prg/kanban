@@ -2138,7 +2138,7 @@ function _createNotesModule(extra = {}) {
       svgLinkedCards:   _svgLinkedCards,
       svgSync:          _svgSync,
     },
-    markdown: { render: text => DOMPurify.sanitize(marked.parse(text)) },
+    markdown: { render: text => DOMPurify.sanitize(marked.parse(text)), fileView: text => _mdAttachmentElement(text) },
     editor: {
       create:         (id, opts) => createMarkdownEditor(id, opts),
       setValue:       (id, text) => setEditorValue(id, text),

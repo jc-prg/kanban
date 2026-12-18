@@ -37,7 +37,7 @@
  *   svgFileImage(), svgFilePdf(), svgFileWeb()
  *   svgLink(w,h), svgLinkedCards(w,h), svgAttachmentSm(w,h)
  *
- * @param {object} cfg.markdown
+ * @param {object} cfg.markdown            { render(text) → html, fileView(text) → element for an attached .md in #attachViewer }
  *   render(text)                       - returns safe HTML string
  *
  * @param {object} cfg.editor
@@ -1493,6 +1493,7 @@ function initNotes(cfg) {
                 : ext === 'svg' ? 'svg'
                 : ext === 'pdf' ? 'pdf'
                 : ['html','htm'].includes(ext) ? 'html'
+                : ['md','markdown'].includes(ext) ? 'md'
                 : 'other';
       const icon = (ft === 'image' || ft === 'svg') ? svgFileImg : ft === 'pdf' ? svgFilePdf : ft === 'html' ? svgFileWeb : svgAttach;
       const url  = `${NOTES_ATTACH_API}/${pageId}/${encodeURIComponent(f.name)}`;
@@ -1506,6 +1507,7 @@ function initNotes(cfg) {
         `<div class="note-attach-actions">` +
           `<button class="note-attach-btn" data-act="insert"   title="Insert link">&#x2b;</button>` +
           (ft === 'image' || ft === 'pdf' ? `<button class="note-attach-btn" data-act="view" title="View fullscreen">${svgFullscreen}</button>` : '') +
+          (ft === 'md' ? `<button class="note-attach-btn" data-act="view" title="Preview">${svgFullscreen}</button>` : '') +
           (ft === 'html' ? `<button class="note-attach-btn" data-act="view" title="Open in new tab">${svgOpenLink}</button>` : '') +
           `<button class="note-attach-btn" data-act="download" title="Download">${svgDownload}</button>` +
           `<button class="note-attach-btn note-attach-btn--del" data-act="delete" title="Delete">${svgDelete}</button>` +
@@ -1514,7 +1516,7 @@ function initNotes(cfg) {
       item.querySelector('[data-act="insert"]').addEventListener('click', () => {
         _insertAttachmentMd(f.name, ft, f.link || null);   // WebDAV boards: the file's own link
       });
-      if (ft === 'image' || ft === 'pdf' || ft === 'html')
+      if (ft === 'image' || ft === 'pdf' || ft === 'html' || ft === 'md')
         item.querySelector('[data-act="view"]').addEventListener('click', () => {
           openAttachmentViewer(url, f.name, ft);
         });
@@ -1661,7 +1663,7 @@ function initNotes(cfg) {
       const fname = href.replace('_attachments/', '').replace(`${noteModalPageId}_`, '');
       const url = `${NOTES_ATTACH_API}/${noteModalPageId}/${encodeURIComponent(fname)}`;
       const ext = fname.split('.').pop()?.toLowerCase() || '';
-      const isViewable = ['jpg','jpeg','png','gif','webp','bmp','svg','pdf','html','htm'].includes(ext);
+      const isViewable = ['jpg','jpeg','png','gif','webp','bmp','svg','pdf','html','htm','md','markdown'].includes(ext);
       if (isViewable) {
         a.addEventListener('click', e => { e.preventDefault(); openAttachmentViewer(url, fname, ext); });
       } else {
@@ -1691,6 +1693,7 @@ function initNotes(cfg) {
       const isImage = ['jpg','jpeg','png','gif','webp','bmp','svg','image'].includes(type);
       const isPdf   = type === 'pdf';
       const isHtml  = ['html','htm'].includes(type);
+      const isMd    = ['md','markdown'].includes(type);
 
       if (isImage) {
         const img = document.createElement('img');
@@ -1702,6 +1705,12 @@ function initNotes(cfg) {
         iframe.src = _viewerBlob;
         iframe.className = 'attach-viewer-iframe';
         content.appendChild(iframe);
+      } else if (isMd) {
+        // Rendered + sanitised by the host (cards.js _mdAttachmentElement), else plain text
+        const text = await blob.text();
+        let el = _markdown.fileView ? _markdown.fileView(text) : null;
+        if (!el) { el = document.createElement('pre'); el.className = 'attach-viewer-md'; el.textContent = text; }
+        content.appendChild(el);
       }
 
       const dlBtn = document.getElementById('attachViewerDl');

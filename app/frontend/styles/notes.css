@@ -772,6 +772,9 @@
 
 /* ---- Attachment fullscreen viewer ---- */
 .attach-viewer-backdrop { z-index: 400; align-items: stretch; padding: 0; }
+/* Always the full window width — also with the chat bot docked (chatbot.css pads every .modal-backdrop by the
+   docked column; the viewer lies above the chat panel, z-index 400 > 250) */
+body.cv-chat-docked .attach-viewer-backdrop.modal-backdrop { padding-left: 0; padding-right: 0; }
 
 .attach-viewer-box {
   display: flex;
@@ -809,6 +812,44 @@
   overflow: auto;
   padding: 16px;
 }
+
+/* Attached Markdown file (cards.js _mdAttachmentElement): readable column, not centred like an image. Font as the
+   description preview (.cm-preview, overlay.css; headings / code via markdown.css); colours always the light theme
+   (base.css light tokens), whatever the system theme or skin */
+.attach-viewer-md {
+  --bg: #f0f0f5;
+  --surface: #ffffff;
+  --surface2: #e8e8f0;
+  --border: #d0d0de;
+  --text: #1a1a2e;
+  --text-muted: #707088;
+  --accent: #5b4de0;
+  --accent-glow: rgba(91,77,224,0.18);
+  --danger: #d93a55;
+  --mark-bg: rgba(250, 204, 21, 0.45);
+  --link: #2563eb;
+  --link-visited: #7c3aed;
+  --scrollbar: var(--border);
+  --scrollbar-active: var(--text-muted);
+  color-scheme: light;
+  align-self: stretch;
+  width: 100%;
+  max-width: 860px;
+  margin: 0 auto;
+  overflow: auto;
+  padding: 16px 24px;
+  color: var(--text);
+  border-radius: 6px;
+  text-align: left;
+  font-family: Helvetica, sans-serif;
+  font-size: 0.85rem;
+  line-height: 1.6;
+}
+/* markdown.css (loaded later) makes .card-desc-preview transparent / hover-tinted — keep the white page */
+.attach-viewer-content .attach-viewer-md, .attach-viewer-content .attach-viewer-md:hover { background: var(--surface); }
+.attach-viewer-table { overflow-x: auto; max-width: 100%; margin: 6px 0; }
+.attach-viewer-table > table { margin: 0; }
+.attach-viewer-md > pre, pre.attach-viewer-md { white-space: pre-wrap; word-break: break-word; }
 
 .attach-viewer-img {
   max-width: 100%;

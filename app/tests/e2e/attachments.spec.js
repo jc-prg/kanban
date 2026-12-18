@@ -6,7 +6,7 @@
  * file listing, automatic markdown reference insertion, and the upload
  * indicator (label text changes to "Uploading…" while in-flight).
  *
- * Scenarios: E-AT-1 … E-AT-5
+ * Scenarios: E-AT-1 … E-AT-15
  */
 const { test, expect } = require('@playwright/test');
 const path = require('path');
@@ -437,5 +437,73 @@ test.describe('3.7 Attachment uploads', () => {
     await openNotePage(page, 'Upload Test Page');
     await expect(pic).toHaveAttribute('src', /^blob:/);
     expect(fetches).toBe(1);
+  });
+
+  const MD_FILE = { name: 'readme.md', mimeType: 'text/markdown',
+    buffer: Buffer.from('# Hello MD\n\nSee [docs](https://example.com) and **bold**.\n\n<script>window.__mdx = 1</script>\n\n' +
+      `| ${Array.from({ length: 30 }, (_, i) => `Column_${i}_header`).join(' | ')} |\n|${'---|'.repeat(30)}\n` +
+      `| ${Array.from({ length: 30 }, (_, i) => `value_${i}_long`).join(' | ')} |\n`) };
+
+  /** The open #attachViewer shows readme.md rendered; external link in a new tab, no script; closes again. */
+  async function expectMdViewer(page) {
+    const view = page.locator('#attachViewerContent .attach-viewer-md');
+    await expect(page.locator('#attachViewer')).toBeVisible();
+    await expect(page.locator('#attachViewerName')).toHaveText('readme.md');
+    await expect(view.locator('h1')).toHaveText('Hello MD');
+    await expect(view.locator('a', { hasText: 'docs' })).toHaveAttribute('target', '_blank');
+    expect(await view.locator('script').count()).toBe(0);
+    expect(await page.evaluate(() => window.__mdx)).toBeUndefined();
+    await page.locator('#attachViewerClose').click();
+    await expect(page.locator('#attachViewer')).toBeHidden();
+  }
+
+  test('E-AT-14: card .md attachment → Preview button and the description link open it rendered in the viewer', async ({ page }) => {
+    await openCardEditModal(page, 'Upload Test Card');
+    await page.locator('#cardAttachInput').setInputFiles(MD_FILE);
+    const item = page.locator('#cardAttachList .note-attach-item').filter({ hasText: 'readme.md' });
+    await expect(item).toBeVisible({ timeout: 8000 });
+    await item.locator('[data-act="view"]').click();
+    // dark system theme + docked chat bot: the preview stays light, uses the description font, the viewer the full width
+    await page.emulateMedia({ colorScheme: 'dark' });
+    await expect(page.locator('#attachViewerContent .attach-viewer-md h1')).toBeVisible();
+    await page.evaluate(() => { document.body.classList.add('cv-chat-docked'); document.body.style.setProperty('--chat-dock-r', '400px'); });
+    const look = await page.evaluate(() => {
+      const md = getComputedStyle(document.querySelector('#attachViewerContent .attach-viewer-md'));
+      return { bg: md.backgroundColor, color: md.color, font: md.fontFamily,
+               boxW: document.querySelector('#attachViewer .attach-viewer-box').getBoundingClientRect().width,
+               preview: getComputedStyle(document.querySelector('#modal .cm-preview')).fontFamily };
+    });
+    expect(look.bg).toBe('rgb(255, 255, 255)');
+    expect(look.color).toBe('rgb(26, 26, 46)');
+    expect(look.font).toBe(look.preview);
+    expect(look.boxW).toBe(page.viewportSize().width);
+    // a table wider than the page scrolls in its own wrapper, the page itself not sideways
+    const tbl = await page.evaluate(() => {
+      const w = document.querySelector('#attachViewerContent .attach-viewer-table');
+      const md = document.querySelector('#attachViewerContent .attach-viewer-md');
+      return { overflowX: getComputedStyle(w).overflowX, scrolls: w.scrollWidth > w.clientWidth,
+               pageWide: md.scrollWidth > md.clientWidth };
+    });
+    expect(tbl).toEqual({ overflowX: 'auto', scrolls: true, pageWide: false });
+    await page.evaluate(() => { document.body.classList.remove('cv-chat-docked'); document.body.style.removeProperty('--chat-dock-r'); });
+    await page.emulateMedia({ colorScheme: null });
+    await expectMdViewer(page);
+    // the link auto-inserted into the description (preview)
+    await expect(page.locator('#cardDesc')).toHaveValue(/\[readme\.md\]\(attachment:readme\.md\)/);
+    await page.locator('#modal .cm-preview a', { hasText: 'readme.md' }).click();
+    await expectMdViewer(page);
+  });
+
+  test('E-AT-15: note page .md attachment → Preview button and the description link open it rendered in the viewer', async ({ page }) => {
+    await openSidebar(page);
+    await openNotePage(page, 'Upload Test Page');
+    await page.locator('#noteAttachInput').setInputFiles(MD_FILE);
+    const item = page.locator('#noteAttachList .note-attach-item').filter({ hasText: 'readme.md' });
+    await expect(item).toBeVisible({ timeout: 8000 });
+    await item.locator('[data-act="view"]').click();
+    await expectMdViewer(page);
+    await expect(page.locator('#notePageDesc')).toHaveValue(/\[readme\.md\]\(_attachments\//);
+    await page.locator('#noteModal .cm-preview a', { hasText: 'readme.md' }).click();
+    await expectMdViewer(page);
   });
 });

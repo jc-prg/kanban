@@ -347,7 +347,44 @@ function _attachType(name) {
   if (['jpg','jpeg','png','gif','webp','bmp'].includes(ext)) return 'image';
   if (ext === 'pdf') return 'pdf';
   if (['html','htm'].includes(ext)) return 'html';
+  if (ext === 'md' || ext === 'markdown') return 'md';
   return 'other';
+}
+
+const _MD_ATTACH_MAX = 1024 * 1024;   // larger Markdown files are shown as plain text, not parsed
+
+/**
+ * An attached Markdown file for #attachViewer (cards + notes module via cfg.markdown.fileView): rendered and
+ * sanitised like the card preview; external links open in a new tab, other links (relative,
+ * attachment:) lose their href — they would leave the app; tables sit in a horizontally scrolling
+ * .attach-viewer-table. Over 1 MB → plain text. Unit MDA-1..MDA-3.
+ */
+function _mdAttachmentElement(text) {
+  const box = document.createElement('div');
+  box.className = 'card-desc-preview attach-viewer-md';
+  if (text.length > _MD_ATTACH_MAX) {
+    const pre = document.createElement('pre');
+    pre.textContent = text;
+    box.appendChild(pre);
+    return box;
+  }
+  box.innerHTML = renderMarkdown(text);
+  // Tables wider than the page scroll horizontally in a wrapper of their own (not the whole page)
+  for (const t of box.querySelectorAll('table')) {
+    const wrap = document.createElement('div');
+    wrap.className = 'attach-viewer-table';
+    t.replaceWith(wrap);
+    wrap.appendChild(t);
+  }
+  for (const a of box.querySelectorAll('a[href]')) {
+    if (/^(?:https?:|mailto:)/i.test(a.getAttribute('href'))) {
+      a.setAttribute('target', '_blank');
+      a.setAttribute('rel', 'noopener noreferrer');
+    } else {
+      a.removeAttribute('href');
+    }
+  }
+  return box;
 }
 
 async function _openInNewTab(url) {
@@ -406,7 +443,8 @@ async function openAttachmentViewer(url, name, type) {
   if (!viewer || !content) return;
   _wireFallbackViewer();
   const isImage = ['image', 'svg', 'jpg', 'jpeg', 'png', 'gif', 'webp', 'bmp'].includes(type);
-  if (!isImage && type !== 'pdf') { _downloadAttachment(url, name); return; }
+  const isMd = type === 'md';
+  if (!isImage && !isMd && type !== 'pdf') { _downloadAttachment(url, name); return; }
   document.getElementById('attachViewerName').textContent = name;
   content.innerHTML = '<span class="note-attach-empty">Loading\u2026</span>';
   viewer.style.display = 'flex';
@@ -414,12 +452,15 @@ async function openAttachmentViewer(url, name, type) {
     const r = await fetch(url);
     if (!r.ok) throw new Error(`HTTP ${r.status}`);
     const blob = await r.blob();
-    const obj  = URL.createObjectURL(blob);
     content.innerHTML = '';
-    const el = document.createElement(isImage ? 'img' : 'iframe');
-    el.src = obj;
-    el.className = isImage ? 'attach-viewer-img' : 'attach-viewer-iframe';
-    content.appendChild(el);
+    if (isMd) {
+      content.appendChild(_mdAttachmentElement(await blob.text()));
+    } else {
+      const el = document.createElement(isImage ? 'img' : 'iframe');
+      el.src = URL.createObjectURL(blob);
+      el.className = isImage ? 'attach-viewer-img' : 'attach-viewer-iframe';
+      content.appendChild(el);
+    }
     document.getElementById('attachViewerDl').onclick = () => _downloadAttachment(url, name);
   } catch (e) {
     content.innerHTML = `<span class="note-attach-empty">Failed to load file (${escHtml(e.message)})</span>`;
@@ -464,12 +505,13 @@ function renderCardAttachments(cardId, files) {
       `<span class="note-attach-size">${_fmtSize(f.size)}</span>` +
       `<div class="note-attach-btns">` +
         (ft === 'image' || ft === 'pdf' ? `<button class="note-attach-btn" data-act="view" title="View fullscreen">${_svgFullscreen()}</button>` : '') +
+        (ft === 'md' ? `<button class="note-attach-btn" data-act="view" title="Preview">${_svgFullscreen()}</button>` : '') +
         (ft === 'html' ? `<button class="note-attach-btn" data-act="view" title="Open in new tab">${_svgOpenLink()}</button>` : '') +
         `<button class="note-attach-btn" data-act="insert"   title="Insert in description">⌅</button>` +
         `<button class="note-attach-btn" data-act="download" title="Download">${_svgDownload()}</button>` +
         `<button class="note-attach-btn note-attach-btn--del" data-act="delete" title="Delete">${_svgDelete()}</button>` +
       `</div>`;
-    if (ft === 'image' || ft === 'pdf')
+    if (ft === 'image' || ft === 'pdf' || ft === 'md')
       item.querySelector('[data-act="view"]').addEventListener('click',     () => openAttachmentViewer(url, f.name, ft));
     else if (ft === 'html')
       item.querySelector('[data-act="view"]').addEventListener('click',     () => _openInNewTab(url));
@@ -571,7 +613,7 @@ async function resolveCardAttachments(container, cardId = null) {
     a.removeAttribute('href');
     a.style.cursor = 'pointer';
     const ft = _attachType(fn);
-    if (ft === 'image' || ft === 'pdf')
+    if (ft === 'image' || ft === 'pdf' || ft === 'md')
       a.addEventListener('click', e => { e.preventDefault(); e.stopPropagation(); openAttachmentViewer(url, fn, ft); });
     else if (ft === 'html')
       a.addEventListener('click', e => { e.preventDefault(); e.stopPropagation(); _openInNewTab(url); });

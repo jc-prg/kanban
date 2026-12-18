@@ -480,6 +480,8 @@ Run against a live server (local or CI Docker Compose). Each test file gets a fr
 | E-AT-5 | Note page upload indicator: label shows `Uploading…` while POST is in-flight; restores to `+ Upload` after |
 | E-AT-6 | Card modal paste image from clipboard → uploaded as `pasted-<ts>.png`, image markdown auto-inserted in description |
 | E-AT-7 | Note page modal paste image from clipboard → uploaded as `pasted-<ts>.png`, image markdown auto-inserted in description |
+| E-AT-14 | Card `.md` attachment: list Preview button and the description's `attachment:` link open `#attachViewer` with the rendered Markdown (`.attach-viewer-md`), external link `target=_blank`, no script runs; in dark mode + docked chat: light colours, description font, viewer box = full window width, a wide table scrolls in its wrapper |
+| E-AT-15 | Same for a note page `.md` attachment (list button + `_attachments/` link) |
 
 ### 3.8 Settings & board management (`settings.spec.js`)
 
@@ -615,6 +617,7 @@ Implement in this order to get coverage fastest:
 - [x] Notes E2E (section 3.6)
 - [x] Attachment upload indicator + description auto-insert E2E (section 3.7, E-AT-1..E-AT-5)
 - [x] Clipboard paste image upload E2E (section 3.7, E-AT-6..E-AT-7)
+- [x] Markdown attachment preview — unit MDA-1..MDA-4 (`tests/unit/md-attachment.test.js`: `_attachType` 'md', sanitising + link handling, > 1 MB plain text, table scroll wrapper), E2E E-AT-14..E-AT-15
 
 **Phase 3.5 — Missing API coverage** (identified after Phase 3)
 - [x] Webhook config tests (section 1.8, WH-1..WH-10) — new `webhook.test.js`
