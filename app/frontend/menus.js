@@ -976,6 +976,7 @@ document.addEventListener('keydown', e => {
     const pwd = document.getElementById('loginPassword');
     pwd.value = '';
     document.getElementById('loginError').style.display = 'none';
+    hideDialogsForLogin();
     document.getElementById('loginBackdrop').style.display = 'flex';
     setTimeout(() => pwd.focus(), 50);
   });

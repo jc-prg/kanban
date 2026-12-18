@@ -399,6 +399,7 @@ Run against a live server (local or CI Docker Compose). Each test file gets a fr
 | E-A-2 | Wrong password → error message → fields still shown |
 | E-A-3 | Reload page with valid token in sessionStorage → no login prompt |
 | E-A-4 | Clear sessionStorage → redirect to login |
+| E-A-5 | Session expires while Settings is open | Settings hidden while the login shows, back after signing in (`hideDialogsForLogin` / `afterLoginRestore`) |
 
 ### 3.2 Board overview (`overview.spec.js`)
 

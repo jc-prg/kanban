@@ -5,7 +5,7 @@
  * Tests the raw auth UI.  No pre-authenticated storageState is used here —
  * every test begins with a fresh browser context (no session cookie).
  *
- * Scenarios: E-A-1 … E-A-4
+ * Scenarios: E-A-1 … E-A-5
  */
 const { test, expect } = require('@playwright/test');
 
@@ -75,6 +75,28 @@ test.describe('3.1 Authentication', () => {
 
     await expect(page.locator('#loginBackdrop')).toBeVisible();
     await expect(page.locator('#today')).toBeHidden();
+  });
+
+
+  // E-A-5 ---------------------------------------------------------------
+  test('E-A-5: session expires while Settings is open — Settings steps aside for the login and comes back after it', async ({ page, context }) => {
+    await page.goto('/');
+    await page.fill('#loginPassword', PASSWORD);
+    await page.click('#loginSubmitBtn');
+    await expect(page.locator('#today')).toBeVisible();
+    await page.evaluate(() => openSettings());
+    await expect(page.locator('#settingsBackdrop')).toBeVisible();
+
+    // automatic logout (the periodic /auth/verify fails → handleSessionExpired)
+    await context.clearCookies();
+    await page.evaluate(() => handleSessionExpired());
+    await expect(page.locator('#loginBackdrop')).toBeVisible();
+    await expect(page.locator('#settingsBackdrop')).toBeHidden();
+
+    await page.fill('#loginPassword', PASSWORD);
+    await page.click('#loginSubmitBtn');
+    await expect(page.locator('#loginBackdrop')).toBeHidden();
+    await expect(page.locator('#settingsBackdrop')).toBeVisible();
   });
 
 });

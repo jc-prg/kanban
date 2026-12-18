@@ -52,12 +52,41 @@ document.getElementById('appTitle').addEventListener('click', async () => {
   if (ROUTE === 'board') await load();
 });
 
+// ---- Dialogs open while the login shows ----
+// Open overlays (settings, card / note editors, detail panel …) and modal <dialog>s would cover the login /
+// 2FA form: they are hidden while it shows and come back as they were after signing in (afterLoginRestore).
+const _LOGIN_IDS = new Set(['loginBackdrop', 'twoFactorBackdrop']);
+let _hiddenForLogin = [];   // [{ el, display }] / [{ dialog }]
+function hideDialogsForLogin() {
+  for (const el of document.querySelectorAll('.modal-backdrop')) {
+    if (_LOGIN_IDS.has(el.id) || el.style.display === 'none' || getComputedStyle(el).display === 'none') continue;
+    _hiddenForLogin.push({ el, display: el.style.display });
+    el.style.display = 'none';
+  }
+  // a modal <dialog> sits in the top layer and makes the rest inert — close it (its fields keep their values)
+  for (const dialog of document.querySelectorAll('dialog[open]')) {
+    _hiddenForLogin.push({ dialog });
+    dialog.close();
+  }
+}
+function afterLoginRestore() {
+  // a login that finishes late (afterAuth still running) must not bring them back over a newer login prompt
+  if ([..._LOGIN_IDS].some(id => document.getElementById(id)?.style.display !== 'none')) return;
+  const list = _hiddenForLogin;
+  _hiddenForLogin = [];
+  for (const h of list) {
+    if (h.dialog) { if (h.dialog.isConnected && !h.dialog.open) h.dialog.showModal(); }
+    else if (h.el.isConnected && h.el.style.display === 'none') h.el.style.display = h.display || 'flex';
+  }
+}
+
 // ---- Session expiry ----
 function handleSessionExpired() {
   // Close 2FA form if open — session expired so 2FA is moot
   document.getElementById('twoFactorBackdrop').style.display = 'none';
   // Avoid triggering multiple times while the login modal is already open
   if (document.getElementById('loginBackdrop').style.display !== 'none') return;
+  hideDialogsForLogin();
   const msg = document.getElementById('loginSessionMsg');
   if (msg) msg.style.display = '';
   document.getElementById('loginBackdrop').style.display = 'flex';
@@ -110,6 +139,7 @@ async function tryLogin(password) {
     }
     document.getElementById('loginBackdrop').style.display = 'none';
     await afterAuth();
+    afterLoginRestore();
   }
   return ok;
 }
@@ -236,6 +266,7 @@ document.getElementById('twoFactorForm').addEventListener('submit', async () => 
   document.getElementById('twoFactorBackdrop').style.display = 'none';
   _2faChallengeId = null;
   await afterAuth();
+  afterLoginRestore();
 });
 
 // ---- Settings dialog ----

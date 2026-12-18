@@ -112,6 +112,7 @@ body.kb-chat-hidden :is(#cv-chat-bubble, #cv-chat-panel, #cv-chat-side, #cv-chat
 }
 
 /* Settings → Chat bot: diagnosis stages and the read-only system prompt */
+#chatbotSection .settings-item-info { margin-bottom: 8px; }
 .chatbot-checks { display: flex; flex-direction: column; gap: 6px; }
 .chatbot-check { display: grid; grid-template-columns: 1.2em 9em 1fr; gap: 2px 8px; align-items: baseline; color: var(--text); }
 .chatbot-check--ok  .chatbot-check-icon { color: var(--unread); }
