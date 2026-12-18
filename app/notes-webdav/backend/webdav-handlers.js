@@ -20,7 +20,7 @@ const {
 
 const MD_TYPE = 'text/markdown; charset=utf-8';
 const SLOW_READ_MS = 2500;
-// Same list as the host app's local attachment upload (routes/attachments.js)
+// Same list as the host app's local attachment upload (features/boards/backend/attachments-router.js)
 const BLOCKED_EXTS = new Set(['xhtml', 'xht', 'xml', 'exe', 'com', 'bat', 'cmd', 'vbs', 'wsf', 'hta', 'ps1',
   'app', 'dmg', 'pkg', 'deb', 'rpm', 'run', 'elf', 'jar', 'war', 'php', 'asp', 'aspx', 'jsp', 'cgi', 'rb', 'pl',
   'js', 'mjs', 'py', 'sh', 'bash', 'swf']);

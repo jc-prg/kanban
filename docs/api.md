@@ -42,7 +42,7 @@ All `/api/*` routes require authentication via one of:
 |--------|------|-------------|
 | `GET` | `/api/:board/board` | Load full board state |
 | `PUT` | `/api/:board/board` | Full replace of board state |
-| `PATCH` | `/api/:board/board` | Partial update; body: `{ columnOrder?, updatedColumns?, columnPatches?, removedColumnIds?, settings? }` — `columnPatches: [{ id, title, color?, actions?, cardOrder?, upserts? }]` = card-level form of a changed column (`applyColumnPatches` in routes/board.js: `cardOrder` resolved from `upserts`, else the stored cards of any column; without it the stored order with `upserts` swapped in; an unknown column / card id → 409). The browser sends it for columns ≥ 20 cards when fewer than half the cards changed (`columnPatchOf` / `columnsPatch` in state.js, also used by `_dashPatchCard` / `_dashMoveCard` / `_dashDeleteCard`); API PF-8 / PF-9, unit PFU-2 |
+| `PATCH` | `/api/:board/board` | Partial update; body: `{ columnOrder?, updatedColumns?, columnPatches?, removedColumnIds?, settings? }` — `columnPatches: [{ id, title, color?, actions?, cardOrder?, upserts? }]` = card-level form of a changed column (`applyColumnPatches` in features/boards/backend/board-router.js: `cardOrder` resolved from `upserts`, else the stored cards of any column; without it the stored order with `upserts` swapped in; an unknown column / card id → 409). The browser sends it for columns ≥ 20 cards when fewer than half the cards changed (`columnPatchOf` / `columnsPatch` in state.js, also used by `_dashPatchCard` / `_dashMoveCard` / `_dashDeleteCard`); API PF-8 / PF-9, unit PFU-2 |
 | `GET` | `/api/:board/all-columns` | All columns as `{ "Title": [cards], … }` |
 | `GET` | `/api/:board/column/:name` | Cards in a named column (case-insensitive) |
 | `GET` | `/api/:board/card/:id` | Card history: `{ created, moves, column }` |
@@ -72,7 +72,7 @@ Webhook config is stored as a separate CouchDB document (`_id: "webhook-config"`
 
 ## Notes attachments (`:pageId` format: `n-<alphanumeric>`)
 
-Boards without WebDAV: local files `<ATTACHMENTS_DIR>/<board>/<folder>/_attachments/<pageId>_<name>` (`routes/attachments.js`). WebDAV boards (notes router, before that): files in `<folder>/_attachments/` next to the note on the server, listed in the note's front matter `attachments:`; upload returns `{ name, size, link, etag }` and the link goes into the text; the list returns `{ name, size, link, scope: 'page' | 'folder' }` — see "Notes on WebDAV".
+Boards without WebDAV: local files `<ATTACHMENTS_DIR>/<board>/<folder>/_attachments/<pageId>_<name>` (`features/boards/backend/attachments-router.js`). WebDAV boards (notes router, before that): files in `<folder>/_attachments/` next to the note on the server, listed in the note's front matter `attachments:`; upload returns `{ name, size, link, etag }` and the link goes into the text; the list returns `{ name, size, link, scope: 'page' | 'folder' }` — see "Notes on WebDAV".
 
 | Method | Path | Description |
 |--------|------|-------------|
@@ -175,7 +175,7 @@ Dashboard config is stored in `jc-config-dashboard`. Card sources reference boar
 
 ## Move-to endpoint
 
-**Single-card writes** (`PATCH` / `DELETE /api/:board/card/:id`, `POST …/card/:id/move`, used by the MCP server): `mutateBoard` in routes/board.js reads the board, changes just that card and saves with the revision it read; on a CouchDB 409 (concurrent write) it re-reads and applies the change again (up to 5 times), so cards and columns changed meanwhile are kept. API D-18 … D-25. Notes writes on DB boards work the same way (`mutateNotes` in notes-router.js, API N-18 … N-21); on WebDAV boards the server's ETag protects each file.
+**Single-card writes** (`PATCH` / `DELETE /api/:board/card/:id`, `POST …/card/:id/move`, used by the MCP server): `mutateBoard` in features/boards/backend/board-router.js reads the board, changes just that card and saves with the revision it read; on a CouchDB 409 (concurrent write) it re-reads and applies the change again (up to 5 times), so cards and columns changed meanwhile are kept. API D-18 … D-25. Notes writes on DB boards work the same way (`mutateNotes` in notes-router.js, API N-18 … N-21); on WebDAV boards the server's ETag protects each file.
 
 `POST /api/:board/move-to/:name` — finds a card by composite text and moves it to the named column.
 
@@ -193,7 +193,7 @@ New cards are prepended to the "Inbox" column (created at position 0 if absent; 
 
 Returns `{ added, added_items, duplicates, duplicate_items }`.
 
-**Dry run:** `?dryRun=1` (alias `dry_run`, also `true` / `yes`) simulates the import — same response plus `dryRun: true`, nothing saved, no `admin.change` in the security log (`isDryRun` in routes/board.js sets `res.locals.dryRun`). Real imports log `admin.change` "cards imported" (`seclog-admin.js`). API I-11..I-17, I-19, SL-API-11. Documented for users in board Settings → API Import — keep that text in sync when the endpoint changes.
+**Dry run:** `?dryRun=1` (alias `dry_run`, also `true` / `yes`) simulates the import — same response plus `dryRun: true`, nothing saved, no `admin.change` in the security log (`isDryRun` in features/boards/backend/board-router.js sets `res.locals.dryRun`). Real imports log `admin.change` "cards imported" (`seclog-admin.js`). API I-11..I-17, I-19, SL-API-11. Documented for users in board Settings → API Import — keep that text in sync when the endpoint changes.
 
 ## MCP server
 

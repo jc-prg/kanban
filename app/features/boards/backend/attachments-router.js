@@ -3,12 +3,12 @@ const router  = express.Router();
 const fs      = require('fs');
 const path    = require('path');
 const multer  = require('multer');
-const { writeRateLimit, uploadRateLimit } = require('../auth');
-const { validBoardName, getBoardDb }      = require('../db');
-const { ATTACHMENTS_DIR, NOTES_DOC_ID }   = require('../config');
-const { getDbSizeBytes }                  = require('../backup');
-const { _titleToSlug } = require('../../notes-webdav/backend/webdav-core');
-const { secEvent } = require('../seclog');
+const { writeRateLimit, uploadRateLimit } = require('../../../backend/auth');
+const { validBoardName, getBoardDb }      = require('../../../backend/db');
+const { ATTACHMENTS_DIR, NOTES_DOC_ID }   = require('../../../backend/config');
+const { getDbSizeBytes }                  = require('../../../backend/backup');
+const { _titleToSlug } = require('../../../notes-webdav/backend/webdav-core');
+const { secEvent } = require('../../../backend/seclog');
 
 // Rejected ids / file names (path traversal, injection attempts) — security log input.rejected,
 // only the field name goes into the event.

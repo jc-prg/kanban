@@ -8,7 +8,7 @@
  */
 const fs   = require('fs');
 const path = require('path');
-const config = require('./config');
+const config = require('../../../backend/config');
 
 const TTL_MS = 60_000;
 const _cache = new Map();   // board → { at, promise }

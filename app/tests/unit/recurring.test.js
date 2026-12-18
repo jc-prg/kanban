@@ -1,6 +1,6 @@
 'use strict'
 /**
- * Unit tests for backend/recurring.js — RC-1 … RC-17
+ * Unit tests for features/boards/backend/recurring.js — RC-1 … RC-17
  * Pure date computation functions only; no DB calls.
  */
 
@@ -14,7 +14,7 @@ require.cache[DB_MODULE] = {
   children: [], paths: [],
 }
 
-const { addDays, computeNextDueDate, getDueDates } = require('../../backend/recurring')
+const { addDays, computeNextDueDate, getDueDates } = require('../../features/boards/backend/recurring')
 
 // ---------------------------------------------------------------------------
 // Helpers to build task objects

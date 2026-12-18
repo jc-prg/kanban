@@ -12,7 +12,7 @@ const fs      = require('fs')
 const path    = require('path')
 const request = require('supertest')
 const { createPerfApp, todayRefreshUrls } = require('../setup/perfApp')
-const { invalidateAttachStats } = require('../../backend/attach-stats')
+const { invalidateAttachStats } = require('../../features/boards/backend/attach-stats')
 
 let app, couch, attachmentsDir
 

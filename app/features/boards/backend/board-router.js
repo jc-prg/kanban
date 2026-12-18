@@ -1,13 +1,13 @@
 const express = require('express');
 const crypto  = require('crypto');
 const router  = express.Router();
-const { writeRateLimit }                                      = require('../auth');
-const dbHelpers = require('../db');
+const { writeRateLimit }                                      = require('../../../backend/auth');
+const dbHelpers = require('../../../backend/db');
 const { withBoard, withExistingBoard, loadBoardData, saveBoardData } = dbHelpers;
 // Revision without the body (db.js#headRev); a full GET where db.js is replaced by a test double
 const headRev = dbHelpers.headRev || (async (db, id) => (await db.get(id))._rev);
-const { validateBoard, validateBoardPatch, validateInboxCards, validateCardUpdate, validateCardMove, schemaError } = require('../schemas');
-const { DOC_ID }                                              = require('../config');
+const { validateBoard, validateBoardPatch, validateInboxCards, validateCardUpdate, validateCardMove, schemaError } = require('../../../backend/schemas');
+const { DOC_ID }                                              = require('../../../backend/config');
 
 // ---------------------------------------------------------------------------
 // Webhook config — stored per board under _id 'webhook-config'

@@ -1,6 +1,6 @@
 'use strict'
 /**
- * Unit tests for runScheduledCheck in backend/recurring.js — SC-1 … SC-10
+ * Unit tests for runScheduledCheck in features/boards/backend/recurring.js — SC-1 … SC-10
  * Tests the scheduled-column processor directly against a mock DB.
  */
 
@@ -37,7 +37,7 @@ require.cache[CONFIG_MODULE] = {
   children: [], paths: [],
 }
 
-const { runScheduledCheck } = require('../../backend/recurring')
+const { runScheduledCheck } = require('../../features/boards/backend/recurring')
 
 // ---- Helpers ---------------------------------------------------------------
 

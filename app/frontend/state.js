@@ -278,7 +278,7 @@ const COLUMN_PATCH_MIN_CARDS = 20;   // smaller columns are always sent whole
 
 /**
  * Smallest PATCH form of a changed column (pure): `{ full: col }` (→ updatedColumns) or
- * `{ patch: { …column fields, cardOrder?, upserts? } }` (→ columnPatches, routes/board.js#applyColumnPatches):
+ * `{ patch: { …column fields, cardOrder?, upserts? } }` (→ columnPatches, features/boards/backend/board-router.js#applyColumnPatches):
  * `cardOrder` only when the order / set of cards changed, `upserts` = cards new to the column or changed.
  * Moving one card out of a 1300-card column used to send the whole column (~430 KB).
  */

@@ -3,10 +3,10 @@ const crypto  = require('crypto');
 const express = require('express');
 const router  = express.Router();
 
-const { writeRateLimit }                            = require('../auth');
-const { withExistingBoard, loadBoardData, upsertDoc } = require('../db');
-const { validateRecurringTasks, schemaError }       = require('../schemas');
-const { addDays, computeNextDueDate, getDueDates, createDueCards, runScheduledCheck } = require('../recurring');
+const { writeRateLimit }                            = require('../../../backend/auth');
+const { withExistingBoard, loadBoardData, upsertDoc } = require('../../../backend/db');
+const { validateRecurringTasks, schemaError }       = require('../../../backend/schemas');
+const { addDays, computeNextDueDate, getDueDates, createDueCards, runScheduledCheck } = require('./recurring');
 
 const RT_DOC_ID = 'recurring-tasks';
 

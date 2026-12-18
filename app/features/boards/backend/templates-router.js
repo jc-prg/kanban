@@ -2,10 +2,10 @@
 const express = require('express');
 const router  = express.Router();
 
-const { writeRateLimit }            = require('../auth');
-const { upsertDoc }                 = require('../db');
-const { getTemplatesDb }            = require('../global-db');
-const { validateTemplates, schemaError } = require('../schemas');
+const { writeRateLimit }            = require('../../../backend/auth');
+const { upsertDoc }                 = require('../../../backend/db');
+const { getTemplatesDb }            = require('../../../backend/global-db');
+const { validateTemplates, schemaError } = require('../../../backend/schemas');
 
 const TEMPLATES_DOC_ID = 'templates';
 

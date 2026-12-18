@@ -14,7 +14,7 @@ const _MD_SKIP = new Set(['script', 'style', 'head', 'title', 'meta', 'link', 'n
 const _MD_BLOCKS = new Set(['p', 'div', 'section', 'article', 'header', 'footer', 'main', 'aside', 'nav', 'center',
   'address', 'figure', 'figcaption', 'dl', 'dt', 'dd', 'details', 'summary', 'fieldset', 'body', 'html', 'font-block']);
 
-/** Name a card attachment is stored under — same rule as `_safeFilePart` in backend/routes/attachments.js. */
+/** Name a card attachment is stored under — same rule as `_safeFilePart` in features/boards/backend/attachments-router.js. */
 function _mailAttachName(name) {
   return String(name || '').replace(/[^a-zA-Z0-9._\- ]/g, '_').replace(/\s+/g, '_').replace(/^\./, '_').slice(0, 200) || 'file';
 }

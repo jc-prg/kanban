@@ -15,8 +15,8 @@ const { secHttpLogger, secQuiet, seclogStatus } = require('./seclog');
 const { secAdminLogger } = require('./seclog-admin');
 const { isTwoFactorEnabled, isIntranet, isDeviceTokenValid, isAutoSend } = require('./twoFactor');
 const { runBackup, runPromptsBackup, runStickiesBackup, checkDataDirectories, refreshDbSize, runOrphanAttachmentCleanup } = require('./backup');
-const { initRecurring } = require('./recurring');
-const { invalidateAttachStats } = require('./attach-stats');
+const { initRecurring } = require('../features/boards/backend/recurring');
+const { invalidateAttachStats } = require('../features/boards/backend/attach-stats');
 
 const { createNotesRouter, createAccountsRouter } = require('../notes-webdav/backend');
 const notesAdapter = require('./notes-adapter');
@@ -199,17 +199,17 @@ site.use('/api', secAdminLogger());
 
 site.use('/api', require('./routes/auth'));
 site.use('/api', require('./routes/prompts'));
-site.use('/api', require('./routes/link-icons'));
+site.use('/api', require('../features/boards/backend/link-icons-router'));
 // Attachment uploads / deletes (cards, notes, WebDAV notes): the board list caches attachment counts (attach-stats.js)
 site.use('/api/:board', (req, res, next) => {
   if (req.method !== 'GET' && req.method !== 'HEAD' && req.path.includes('/attachments')) invalidateAttachStats(req.params.board);
   next();
 });
-site.use('/api', require('./routes/boards'));
-site.use('/api', require('./routes/board'));
+site.use('/api', require('../features/boards/backend/boards-router'));
+site.use('/api', require('../features/boards/backend/board-router'));
 site.use('/api', createNotesRouter({ adapter: notesAdapter, withBoard, withExistingBoard, writeRateLimit, attachmentsDir: ATTACHMENTS_DIR, resolveCards,
   baseUrl: req => `${req.protocol}://${req.get('host')}${BASE_PATH}/board` }));
-site.use('/api', require('./routes/attachments'));
+site.use('/api', require('../features/boards/backend/attachments-router'));
 site.use('/api', require('./routes/dashboard'));   // accounts config shared by mail + calendar
 site.use('/api', require('../features/mail/backend/router'));
 site.use('/api', require('../features/calendar/backend/router'));
@@ -217,8 +217,8 @@ site.use('/api', require('./routes/appearance'));
 site.use('/api', require('../features/today/backend/router'));
 site.use('/api', require('../features/stickies/backend/router'));
 site.use('/api', createAccountsRouter({ adapter: notesAdapter, writeRateLimit }));
-site.use('/api', require('./routes/recurring'));
-site.use('/api', require('./routes/templates'));
+site.use('/api', require('../features/boards/backend/recurring-router'));
+site.use('/api', require('../features/boards/backend/templates-router'));
 site.use('/api', require('./routes/api-keys'));
 site.use('/api', require('./routes/mcp'));   // MCP over HTTP (Streamable HTTP, POST /api/mcp)
 

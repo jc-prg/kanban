@@ -11,8 +11,8 @@ const MAIL_ROUTE         = path.resolve(__dirname, '../../features/mail/backend/
 const CALENDAR_ROUTE     = path.resolve(__dirname, '../../features/calendar/backend/router.js')
 const CALENDAR_MODULE    = path.resolve(__dirname, '../../features/calendar/backend/calendar.js')
 const MAIL_MODULE        = path.resolve(__dirname, '../../features/mail/backend/mail.js')
-const RECURRING_MODULE   = path.resolve(__dirname, '../../backend/recurring.js')
-const RECURRING_ROUTE    = path.resolve(__dirname, '../../backend/routes/recurring.js')
+const RECURRING_MODULE   = path.resolve(__dirname, '../../features/boards/features/boards/backend/recurring.js')
+const RECURRING_ROUTE    = path.resolve(__dirname, '../../features/boards/backend/recurring-router.js')
 
 /**
  * Creates a test Express app.
@@ -93,15 +93,15 @@ function createApp(dbMock, opts = {}) {
 
   app.use('/api', authenticate)
   app.use('/api', require('../../backend/routes/auth'))
-  app.use('/api', require('../../backend/routes/boards'))
-  app.use('/api', require('../../backend/routes/board'))
+  app.use('/api', require('../../features/boards/backend/boards-router'))
+  app.use('/api', require('../../features/boards/backend/board-router'))
   app.use('/api', createNotesRouter({ adapter: notesAdapter, withBoard, withExistingBoard, writeRateLimit }))
   app.use('/api', createAccountsRouter({ adapter: notesAdapter, writeRateLimit }))
-  app.use('/api', require('../../backend/routes/attachments'))
+  app.use('/api', require('../../features/boards/backend/attachments-router'))
   app.use('/api', require('../../backend/routes/dashboard'))
   app.use('/api', require('../../features/mail/backend/router'))
   app.use('/api', require('../../features/calendar/backend/router'))
-  app.use('/api', require('../../backend/routes/recurring'))
+  app.use('/api', require('../../features/boards/backend/recurring-router'))
 
   return app
 }
@@ -120,9 +120,9 @@ function clearAppCache() {
     path.resolve(__dirname, '../../backend/config.js'),
     path.resolve(__dirname, '../../backend/schemas.js'),
     path.resolve(__dirname, '../../backend/routes/auth.js'),
-    path.resolve(__dirname, '../../backend/routes/boards.js'),
-    path.resolve(__dirname, '../../backend/routes/board.js'),
-    path.resolve(__dirname, '../../backend/routes/attachments.js'),
+    path.resolve(__dirname, '../../features/boards/backend/boards-router.js'),
+    path.resolve(__dirname, '../../features/boards/backend/board-router.js'),
+    path.resolve(__dirname, '../../features/boards/backend/attachments-router.js'),
     path.resolve(__dirname, '../../backend/seclog.js'),
     path.resolve(__dirname, '../../backend/seclog-admin.js'),
     GLOBAL_DB_MODULE,

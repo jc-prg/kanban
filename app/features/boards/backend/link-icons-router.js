@@ -1,9 +1,9 @@
 'use strict';
-// GET /api/link-icon/:host — site icon for card link badges (backend/link-icons.js).
+// GET /api/link-icon/:host — site icon for card link badges (features/boards/backend/link-icons.js).
 const express = require('express');
 const router  = express.Router();
-const { LINK_ICONS_DIR }          = require('../config');
-const { normaliseHost, linkIcon } = require('../link-icons');
+const { LINK_ICONS_DIR }          = require('../../../backend/config');
+const { normaliseHost, linkIcon } = require('./link-icons');
 
 router.get('/link-icon/:host', async (req, res) => {
   const host = normaliseHost(req.params.host);

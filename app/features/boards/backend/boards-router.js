@@ -1,11 +1,11 @@
 const express = require('express');
 const router  = express.Router();
-const { writeRateLimit }                          = require('../auth');
-const { getCouch, validBoardName, getBoardDb, loadBoardData } = require('../db');
-const { sharedGet, sharedDbList, cachedGet } = require('../shared-reads');
-const { DB_PREFIX, DOC_ID }                       = require('../config');
-const { getBoardAttachStats, invalidateAttachStats } = require('../attach-stats');
-const { allowsBoard, renameBoardInKeys } = require('../api-keys');
+const { writeRateLimit }                          = require('../../../backend/auth');
+const { getCouch, validBoardName, getBoardDb, loadBoardData } = require('../../../backend/db');
+const { sharedGet, sharedDbList, cachedGet } = require('../../../backend/shared-reads');
+const { DB_PREFIX, DOC_ID }                       = require('../../../backend/config');
+const { getBoardAttachStats, invalidateAttachStats } = require('./attach-stats');
+const { allowsBoard, renameBoardInKeys } = require('../../../backend/api-keys');
 
 /** Board document without CouchDB's `_id` / `_rev` (what loadBoardData returns). */
 function _stripMeta({ _id, _rev, ...data }) { return data; }

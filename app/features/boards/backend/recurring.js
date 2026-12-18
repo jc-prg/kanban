@@ -1,7 +1,7 @@
 'use strict';
 const crypto = require('crypto');
-const { DB_PREFIX, DOC_ID } = require('./config');
-const { getCouch, loadBoardData, saveBoardData, upsertDoc } = require('./db');
+const { DB_PREFIX, DOC_ID } = require('../../../backend/config');
+const { getCouch, loadBoardData, saveBoardData, upsertDoc } = require('../../../backend/db');
 
 const RT_DOC_ID = 'recurring-tasks';
 

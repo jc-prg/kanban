@@ -2,7 +2,7 @@
 /**
  * Card link badge icons — LI-1 … LI-5
  *
- * GET /api/link-icon/:host (routes/link-icons.js → backend/link-icons.js): the server finds the
+ * GET /api/link-icon/:host (features/boards/backend/link-icons-router.js → features/boards/backend/link-icons.js): the server finds the
  * host's app icon / favicon (Quick access discovery, global fetch stubbed), caches it per host in
  * LINK_ICONS_DIR (temp dir, config.js replaced via require.cache) and serves it; hosts without
  * an icon get a cached 404.
@@ -24,8 +24,8 @@ const realConfig = require(CONFIG_MODULE)
 require.cache[CONFIG_MODULE].exports = { ...realConfig, LINK_ICONS_DIR: ICON_DIR }
 
 const app = express()
-app.use('/api', require('../../backend/routes/link-icons'))
-const li = require('../../backend/link-icons')
+app.use('/api', require('../../features/boards/backend/link-icons-router'))
+const li = require('../../features/boards/backend/link-icons')
 
 const PNG = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.from('fake-png-body')])
 const ICO = Buffer.from([0, 0, 1, 0, 1, 0, 16, 16])
