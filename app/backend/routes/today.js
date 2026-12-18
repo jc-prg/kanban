@@ -268,6 +268,34 @@ router.get('/today/quickaccess/icon/:file', (req, res) => {
   });
 });
 
+/**
+ * Forecast for the MCP tool get_weather (open to `weather` access keys): no params = the widget's location,
+ * `place` = first Open-Meteo geocoding hit (answer adds `place`), `lat` + `lon` = that point.
+ */
+router.get('/today/weather', withHandler(async (req, res) => {
+  const { place, lat, lon } = req.query;
+  try {
+    if (place !== undefined) {
+      const q = typeof place === 'string' ? place.trim() : '';
+      if (q.length < 2 || q.length > 100) return res.status(400).json({ error: 'place must be 2–100 characters' });
+      const [hit] = await geocode(q);
+      if (!hit) return res.status(404).json({ error: `Place "${q}" not found` });
+      const label = [hit.name, hit.admin1, hit.country].filter(Boolean).join(', ');
+      return res.json({ ...(await fetchWeather({ lat: hit.lat, lon: hit.lon, label })), place: hit });
+    }
+    if (lat !== undefined || lon !== undefined) {
+      const la = Number(lat), lo = Number(lon);
+      if (!Number.isFinite(la) || !Number.isFinite(lo) || Math.abs(la) > 90 || Math.abs(lo) > 180)
+        return res.status(400).json({ error: 'lat and lon must be valid coordinates' });
+      return res.json(await fetchWeather({ lat: la, lon: lo }));
+    }
+    const cfg = await _loadConfig();
+    res.json(await fetchWeather(cfg.widgets?.weather || {}));
+  } catch (e) {
+    res.status(e.statusCode || 502).json({ error: e.message || 'Weather failed' });
+  }
+}));
+
 router.get('/today/geocode', withHandler(async (req, res) => {
   const q = typeof req.query.q === 'string' ? req.query.q.trim() : '';
   if (q.length < 2 || q.length > 100) return res.status(400).json({ error: 'q must be 2–100 characters' });

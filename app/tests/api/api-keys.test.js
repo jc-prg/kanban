@@ -9,8 +9,9 @@
 process.env.APP_PASSWORD   = 'test-password'
 process.env.API_KEY        = 'test-api-key-that-is-32chars-long!'
 process.env.SESSION_SECRET = 'test-session-secret-32-chars-ok!'
-process.env.MCP_SERVER_PATH = ' /home/me/kanban/mcp/server.js '
-
+// Data files (attachments for AK-20) in a temp folder — config.js joins BACKUP_DIR to the app folder
+const TMP_DATA = require('fs').mkdtempSync(require('path').join(require('os').tmpdir(), 'kanban-ak-'))
+process.env.BACKUP_DIR = require('path').relative(require('path').resolve(__dirname, '../..'), TMP_DATA)
 vi.spyOn(console, 'log').mockImplementation(() => {})
 vi.spyOn(console, 'warn').mockImplementation(() => {})
 vi.spyOn(console, 'error').mockImplementation(() => {})
@@ -21,6 +22,7 @@ const { createApp } = require('../setup/createApp')
 
 // ---- in-memory key store (global-db.js) -------------------------------------
 const store = new Map()
+const stickies = new Map()
 const GLOBAL_DB_MODULE = path.resolve(__dirname, '../../backend/global-db.js')
 require.cache[GLOBAL_DB_MODULE] = {
   id: GLOBAL_DB_MODULE, filename: GLOBAL_DB_MODULE, loaded: true, children: [], paths: [],
@@ -32,6 +34,14 @@ require.cache[GLOBAL_DB_MODULE] = {
     getWebdavAccounts: async () => [], saveWebdavAccounts: async () => ({ ok: true }),
     getDashboardConfig: async () => ({ mailAccounts: [], calendarAccounts: [], cardSources: [] }),
     getWebdavDb: () => ({ get: async () => { throw Object.assign(new Error('missing'), { statusCode: 404 }) }, insert: async () => ({ ok: true }) }),
+    // stickies (AK-21 …)
+    listStickies: async () => [...stickies.values()].map(s => structuredClone(s)),
+    getSticky:    async id => (stickies.has(id) ? structuredClone(stickies.get(id)) : null),
+    saveSticky:   async s => { stickies.set(s.id, structuredClone(s)); return structuredClone(s) },
+    deleteSticky: async id => stickies.delete(id),
+    getStickyCategories:  async () => null,
+    getTodayConfig: async () => null, saveTodayConfig: async () => ({ ok: true }),
+    saveStickyCategories: async l => l,
   },
 }
 
@@ -65,6 +75,8 @@ const app = createApp(dbMock)
 app.use('/api', require('../../backend/routes/api-keys'))
 app.use('/api', require('../../backend/routes/prompts'))
 app.use('/api', require('../../backend/routes/mcp'))
+app.use('/api', require('../../backend/routes/stickies'))
+app.use('/api', require('../../backend/routes/today'))
 const ENV = { 'x-api-key': process.env.API_KEY }
 
 async function createKey(body) {
@@ -91,7 +103,7 @@ describe('access key management', () => {
 
     const list = await request(app).get('/api/api-keys').set(ENV)
     expect(list.status).toBe(200)
-    expect(list.body.scopes).toEqual(['cards', 'notes'])
+    expect(list.body.scopes).toEqual(['cards', 'notes', 'stickies', 'weather'])
     expect(list.body.keys).toHaveLength(1)
     expect(list.body.keys[0]).toMatchObject({ id: k.id, label: 'Claude', boards: ['alpha'], access: 'read', scopes: ['cards'], enabled: true })
     expect(list.body.keys[0].key).toBeUndefined()
@@ -207,7 +219,7 @@ describe('scoped key permissions', () => {
     expect(s.status).toBe(200)
     expect(s.body).toEqual({ type: 'scoped', id: k.id, label: 'Claude', boards: ['alpha'], access: 'read', scopes: ['notes'] })
     const e = await request(app).get('/api/auth/key-info').set(ENV)
-    expect(e.body).toEqual({ type: 'env', boards: '*', access: 'readwrite', scopes: ['cards', 'notes'] })
+    expect(e.body).toEqual({ type: 'env', boards: '*', access: 'readwrite', scopes: ['cards', 'notes', 'stickies', 'weather'] })
   })
 
   it('AK-13: board rename / delete update the keys\' board lists', async () => {
@@ -225,16 +237,58 @@ describe('scoped key permissions', () => {
     expect(authorize(key, { method: 'POST', path: '/alpha/notes/pages' })).toMatchObject({ reason: 'read-only key' })
   })
 
-  it('AK-15: GET /api/settings returns MCP_SERVER_PATH from .env (trimmed) for the client config example', async () => {
+  it('AK-15: GET /api/settings carries no MCP server path (the local stdio server was removed)', async () => {
     const res = await request(app).get('/api/settings').set(ENV)
     expect(res.status).toBe(200)
-    expect(res.body.mcpServerPath).toBe('/home/me/kanban/mcp/server.js')
+    expect(res.body).not.toHaveProperty('mcpServerPath')
     expect(res.body.apiKeyConfigured).toBe(true)
   })
 })
 
 // ---------------------------------------------------------------------------
-// MCP over HTTP: POST /api/mcp (AK-16 … AK-19) — real MCP client against a listening server, since the
+// Global data kinds: stickies, weather (AK-21 … AK-23) — not tied to the key's boards
+// ---------------------------------------------------------------------------
+describe('global data kinds', () => {
+  it('AK-21: stickies key without boards → list / add / change / delete; categories, import, export refused', async () => {
+    const k = await createKey({ label: 'S', boards: [], access: 'readwrite', scopes: ['stickies'] })
+    const h = as(k.key)
+    expect((await request(app).get('/api/stickies').set(h)).status).toBe(200)
+    const add = await request(app).post('/api/stickies').set(h).send({ text: 'Hello' })
+    expect(add.status).toBe(201)
+    const id = add.body.item.id
+    expect((await request(app).put(`/api/stickies/${id}`).set(h).send({ text: 'Hi' })).status).toBe(200)
+    expect((await request(app).delete(`/api/stickies/${id}`).set(h)).status).toBe(200)
+    expect((await request(app).post('/api/stickies/categories').set(h).send({ label: 'X' })).status).toBe(403)
+    expect((await request(app).post('/api/stickies/import').set(h).send({ markdown: '# x' })).status).toBe(403)
+    expect((await request(app).get('/api/stickies/export').set(h)).status).toBe(403)
+    expect((await request(app).get('/api/alpha/board').set(h)).status).toBe(403)   // no cards scope
+  })
+
+  it('AK-22: read-only stickies key → list only; cards key → stickies and weather refused', async () => {
+    const r = await createKey({ label: 'R', boards: [], access: 'read', scopes: ['stickies'] })
+    expect((await request(app).get('/api/stickies').set(as(r.key))).status).toBe(200)
+    expect((await request(app).post('/api/stickies').set(as(r.key)).send({ text: 'x' })).status).toBe(403)
+    const c = await createKey({ label: 'C', boards: '*', access: 'readwrite', scopes: ['cards'] })
+    expect((await request(app).get('/api/stickies').set(as(c.key))).status).toBe(403)
+    expect((await request(app).get('/api/today/weather').set(as(c.key))).status).toBe(403)
+  })
+
+  it('AK-23: weather key → GET /today/weather only (read even for a read-write key); other Today routes refused', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, json: async () => ({ current: { temperature_2m: 1, weather_code: 0 }, hourly: { time: [] }, daily: { time: [] } }) })))
+    try {
+      const k = await createKey({ label: 'W', boards: [], access: 'readwrite', scopes: ['weather'] })
+      const res = await request(app).get('/api/today/weather?lat=1&lon=2').set(as(k.key))
+      expect(res.status).toBe(200)
+      expect(res.body.current.temp).toBe(1)
+      expect((await request(app).get('/api/today/config').set(as(k.key))).status).toBe(403)
+      expect((await request(app).get('/api/today/widgets/weather').set(as(k.key))).status).toBe(403)
+      expect((await request(app).put('/api/today/config').set(as(k.key)).send({})).status).toBe(403)
+    } finally { vi.unstubAllGlobals() }
+  })
+})
+
+// ---------------------------------------------------------------------------
+// MCP over HTTP: POST /api/mcp (AK-16 … AK-20) — real MCP client against a listening server, since the
 // tools call the REST API over loopback
 // ---------------------------------------------------------------------------
 describe('MCP over HTTP (/api/mcp)', () => {
@@ -255,9 +309,10 @@ describe('MCP over HTTP (/api/mcp)', () => {
   }
   const names = async c => (await c.listTools()).tools.map(t => t.name).sort()
 
-  it('AK-16: .env key → all 16 tools; a tool call reaches the board data', async () => {
+  it('AK-16: .env key → all 24 tools + token-saving instructions; a tool call reaches the board data', async () => {
     const c = await connect(process.env.API_KEY)
-    expect(await names(c)).toHaveLength(16)
+    expect(await names(c)).toHaveLength(24)
+    expect(c.getInstructions()).toMatch(/search_cards/)
     const r = await c.callTool({ name: 'get_board', arguments: { board: 'alpha' } })
     expect(r.isError).toBeFalsy()
     expect(JSON.parse(r.content[0].text).columns[0].cards[0].text).toBe('One')
@@ -267,7 +322,7 @@ describe('MCP over HTTP (/api/mcp)', () => {
   it('AK-17: access key → only the tools its rights allow; other boards refused inside the tool call', async () => {
     const k = await createKey({ label: 'K', boards: ['alpha'], access: 'read', scopes: ['cards'] })
     const c = await connect(k.key)
-    expect(await names(c)).toEqual(['get_board', 'get_card', 'list_boards', 'search_cards'])
+    expect(await names(c)).toEqual(['get_board', 'get_card', 'get_card_attachments', 'list_boards', 'search_cards'])
     const boards = JSON.parse((await c.callTool({ name: 'list_boards', arguments: {} })).content[0].text)
     expect(boards.map(b => b.name)).toEqual(['alpha'])
     const denied = await c.callTool({ name: 'get_board', arguments: { board: 'beta' } })
@@ -282,6 +337,35 @@ describe('MCP over HTTP (/api/mcp)', () => {
     const n = await names(c)
     expect(n).toContain('add_note')
     expect(n).not.toContain('add_card')
+    await c.close()
+  })
+
+  it('AK-20: get_card_attachments over HTTP — lists files, reads a text file, a binary file only by type', async () => {
+    const fs = require('fs')
+    const { ATTACHMENTS_DIR } = require('../../backend/config')
+    expect(ATTACHMENTS_DIR.startsWith(TMP_DATA)).toBe(true)
+    const dir = path.join(ATTACHMENTS_DIR, 'alpha', 'id-k1')
+    fs.mkdirSync(dir, { recursive: true })
+    fs.writeFileSync(path.join(dir, 'notes.txt'), 'hello attachment')
+    fs.writeFileSync(path.join(dir, 'scan.pdf'), Buffer.from([0x25, 0x50, 0x44, 0x46, 0, 1, 2]))
+    const k = await createKey({ label: 'A', boards: ['alpha'], access: 'read', scopes: ['cards'] })
+    const c = await connect(k.key)
+    const call = async a => JSON.parse((await c.callTool({ name: 'get_card_attachments', arguments: { board: 'alpha', card_id: 'id-k1', ...a } })).content[0].text)
+    expect((await call({})).attachments.map(f => f.name).sort()).toEqual(['notes.txt', 'scan.pdf'])
+    expect(await call({ name: 'notes.txt' })).toMatchObject({ content: 'hello attachment', total_chars: 16 })
+    expect(await call({ name: 'scan.pdf' })).toMatchObject({ binary: true, type: 'application/pdf' })
+    await c.close()
+    fs.rmSync(TMP_DATA, { recursive: true, force: true })
+  })
+
+  it('AK-24: stickies + weather key over MCP → only those 5 tools; add_sticky and get_stickies work end to end', async () => {
+    const k = await createKey({ label: 'SW', boards: [], access: 'readwrite', scopes: ['stickies', 'weather'] })
+    const c = await connect(k.key)
+    expect(await names(c)).toEqual(['add_sticky', 'delete_sticky', 'get_stickies', 'get_weather', 'update_sticky'])
+    const add = await c.callTool({ name: 'add_sticky', arguments: { text: 'Remember the milk' } })
+    expect(add.isError).toBeFalsy()
+    const got = JSON.parse((await c.callTool({ name: 'get_stickies', arguments: { query: 'milk' } })).content[0].text)
+    expect(got.hits.map(s => s.text)).toEqual(['Remember the milk'])
     await c.close()
   })
 

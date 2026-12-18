@@ -498,9 +498,7 @@ document.getElementById('twoFactorForm').addEventListener('submit', async () => 
     const input = document.getElementById('apiKeyDisplay');
     try {
       const r = await fetch('/api/settings');
-      const { apiKeyConfigured, version, branch, repository, mcpServerPath } = await r.json();
-      _mcpEnvPath = mcpServerPath || '';
-      _mcpPathInput.placeholder = _mcpEnvPath || MCP_PATH_DEFAULT;
+      const { apiKeyConfigured, version, branch, repository } = await r.json();
       input.value = '';
       input.placeholder = apiKeyConfigured ? 'configured — full access (see .env)' : 'not configured — set API_KEY in .env';
       if (version) document.getElementById('appVersion').textContent = version;
@@ -519,30 +517,11 @@ document.getElementById('twoFactorForm').addEventListener('submit', async () => 
 
   // ---- MCP & API: scoped access keys (/api/api-keys) ----
 
-  const AK_SCOPE_LABELS = { cards: 'Cards', notes: 'Notes' };
-  let _akKeys = [], _akScopes = ['cards', 'notes'], _akBoardNames = [];
+  const AK_SCOPE_LABELS = { cards: 'Cards', notes: 'Notes', stickies: 'Stickies', weather: 'Weather' };
+  const AK_BOARD_SCOPES = ['cards', 'notes'];   // the others (stickies, weather) are not tied to boards
+  let _akKeys = [], _akScopes = ['cards', 'notes', 'stickies', 'weather'], _akBoardNames = [];
 
-  // Path of mcp/server.js on the machine running the MCP client — the app cannot know it: typed in here
-  // (kept per browser) or MCP_SERVER_PATH in .env (GET /api/settings → mcpServerPath); the browser value wins
-  const MCP_PATH_KEY = 'mcp-server-path';
-  const MCP_PATH_DEFAULT = '/path/to/kanban/mcp/server.js';
-  let _mcpEnvPath = '';
-  const _mcpPathInput = document.getElementById('mcpServerPath');
-  try { _mcpPathInput.value = localStorage.getItem(MCP_PATH_KEY) || ''; } catch { /* storage blocked */ }
-  _mcpPathInput.addEventListener('input', () => {
-    try { localStorage.setItem(MCP_PATH_KEY, _mcpPathInput.value.trim()); } catch { /* storage blocked */ }
-    _renderMcpConfig();
-  });
-
-  function _mcpConfigText() {
-    const url = location.origin + (typeof BASE_PATH === 'string' ? BASE_PATH : '');
-    return JSON.stringify({ mcpServers: { kanban: {
-      command: 'node', args: [_mcpPathInput.value.trim() || _mcpEnvPath || MCP_PATH_DEFAULT],
-      env: { KANBAN_URL: url, API_KEY: '<access key>' },
-    } } }, null, 2);
-  }
   function _renderMcpConfig() {
-    document.getElementById('mcpConfigExample').textContent = _mcpConfigText();
     document.getElementById('mcpHttpUrl').textContent = _mcpHttpUrl();
     document.getElementById('mcpHttpCli').textContent = _mcpHttpCli();
     document.getElementById('mcpHttpDesktop').textContent = _mcpHttpDesktop();
@@ -564,15 +543,13 @@ document.getElementById('twoFactorForm').addEventListener('submit', async () => 
     document.getElementById(btn).addEventListener('click', async () => {
       if (await _mvCopyText(text())) flashIndicator(`${ICONS.done} copied`);
     });
-  document.getElementById('mcpConfigCopy').addEventListener('click', async () => {
-    if (await _mvCopyText(_mcpConfigText())) flashIndicator(`${ICONS.done} copied`);
-  });
 
   function _akSummary(k) {
+    const onBoards = (k.scopes || []).some(s => AK_BOARD_SCOPES.includes(s));
     const boards = k.boards === '*' ? 'all boards' : (k.boards.length ? k.boards.join(', ') : 'no boards');
     const scopes = (k.scopes || []).map(s => AK_SCOPE_LABELS[s] || s).join(' + ');
     const used = k.lastUsedAt ? `used ${new Date(k.lastUsedAt).toLocaleDateString()}` : 'never used';
-    return `${k.prefix}… · ${boards} · ${scopes} · ${k.access === 'readwrite' ? 'read & write' : 'read only'} · ${used}`;
+    return `${k.prefix}… · ${onBoards ? `${boards} · ` : ''}${scopes} · ${k.access === 'readwrite' ? 'read & write' : 'read only'} · ${used}`;
   }
 
   function _renderAkList() {
@@ -684,7 +661,8 @@ document.getElementById('twoFactorForm').addEventListener('submit', async () => 
     };
     const problem = !body.label ? 'Enter a label.'
       : !body.scopes.length ? 'Choose at least one kind of data.'
-      : body.boards !== '*' && !body.boards.length ? 'Choose at least one board or "All boards".' : '';
+      : body.boards !== '*' && !body.boards.length && body.scopes.some(s => AK_BOARD_SCOPES.includes(s))
+        ? 'Choose at least one board or "All boards" (needed for Cards and Notes).' : '';
     if (problem) { errEl.textContent = problem; errEl.style.display = ''; return; }
     try {
       const r = await fetch(id ? `/api/api-keys/${encodeURIComponent(id)}` : '/api/api-keys', {

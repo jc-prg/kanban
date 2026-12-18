@@ -716,20 +716,35 @@ test.describe('3.3 Column & card CRUD', () => {
     expect(await navLabels()).not.toContain('Danger zone');
   });
 
-  test('E-B-26: Settings → MCP & API: create an access key (shown once), it is limited to its board / data / read, edit, delete', async ({ page }) => {
+  test('E-B-26: Settings → MCP & API: info blocks collapsed / open singly; create an access key (shown once), it is limited to its board / data / read, edit, delete', async ({ page }) => {
     const label = `e2e-key-${Date.now()}`;
-    // MCP_SERVER_PATH from .env (the E2E server has none set — added to the real answer)
-    await page.route(/\/api\/settings$/, async route => {
-      const res = await route.fetch();
-      route.fulfill({ response: res, json: { ...(await res.json()), mcpServerPath: '/srv/kanban/mcp/server.js' } });
-    });
-    await page.evaluate(() => localStorage.removeItem('mcp-server-path'));
     await page.click('#headerMenuBtn');
     await page.click('#menuSettings');
     await page.locator('#settingsScope [data-scope="global"]').click();
     await page.locator('#settingsNavList .settings-nav-item', { hasText: 'MCP & API' }).click();
     const sec = page.locator('#apiKeySection');
-    await expect(sec.getByTestId('mcp-config')).toContainText('"KANBAN_URL"');
+    // The three info blocks start collapsed and open one by one; Access keys stays visible
+    const folds = ['api-fold-envkey', 'api-fold-mcp-http', 'api-fold-rest'];
+    for (const id of folds) await expect(sec.getByTestId(id)).not.toHaveAttribute('open', '');
+    await expect(sec.getByTestId('api-fold-mcp-stdio')).toHaveCount(0);   // local stdio server removed
+    await expect(sec.getByTestId('mcp-http-cli')).toBeHidden();
+    await expect(sec.getByTestId('apikey-add')).toBeVisible();
+    await sec.getByTestId('api-fold-mcp-http').locator('summary').first().click();
+    // Its two client variants are collapsed too and open one by one
+    await expect(sec.getByTestId('mcp-http-cli')).toBeHidden();
+    await sec.getByTestId('api-fold-mcp-http-cli').locator('summary').click();
+    await expect(sec.getByTestId('mcp-http-cli')).toBeVisible();
+    await expect(sec.getByTestId('mcp-http-desktop')).toBeHidden();
+    await sec.getByTestId('api-fold-mcp-http-desktop').locator('summary').click();
+    await expect(sec.getByTestId('mcp-http-desktop')).toBeVisible();
+    // Copy icon in the upper right corner of each code box (no Copy button below)
+    for (const id of ['mcp-http-cli', 'mcp-http-desktop']) {
+      const box = await sec.getByTestId(id).boundingBox();
+      const icon = await sec.getByTestId(`${id}-copy`).boundingBox();
+      expect(icon.x + icon.width).toBeGreaterThan(box.x + box.width - 12);
+      expect(icon.y).toBeLessThan(box.y + 12);
+    }
+    await expect(sec.getByTestId('api-fold-rest')).not.toHaveAttribute('open', '');
     // MCP over the network: endpoint URL, Claude Code command, mcp-remote config (plain http → --allow-http)
     const mcpUrl = await sec.getByTestId('mcp-http-url').textContent();
     expect(mcpUrl).toMatch(/^http:\/\/[^ ]+\/api\/mcp$/);
@@ -737,16 +752,6 @@ test.describe('3.3 Column & card CRUD', () => {
     await expect(sec.getByTestId('mcp-http-cli')).toContainText('--header "Authorization: Bearer <access key>"');
     const desktop = JSON.parse(await sec.getByTestId('mcp-http-desktop').textContent());
     expect(desktop.mcpServers.kanban.args).toEqual(['-y', 'mcp-remote', mcpUrl, '--header', 'Authorization:${KANBAN_AUTH}', '--allow-http']);
-    // .env path: shown as the field's placeholder and used in the snippet while the field is empty
-    await expect(sec.getByTestId('mcp-path')).toHaveAttribute('placeholder', '/srv/kanban/mcp/server.js');
-    await expect(sec.getByTestId('mcp-config')).toContainText('"/srv/kanban/mcp/server.js"');
-    // A path typed in wins over .env, replaces it in the snippet and is kept per browser
-    await sec.getByTestId('mcp-path').fill('/home/me/kanban/mcp/server.js');
-    await expect(sec.getByTestId('mcp-config')).toContainText('"/home/me/kanban/mcp/server.js"');
-    await expect(sec.getByTestId('mcp-config')).not.toContainText('/path/to/kanban');
-    expect(await page.evaluate(() => localStorage.getItem('mcp-server-path'))).toBe('/home/me/kanban/mcp/server.js');
-    await sec.getByTestId('mcp-path').fill('');
-    await expect(sec.getByTestId('mcp-config')).toContainText('"/srv/kanban/mcp/server.js"');
 
     await sec.getByTestId('apikey-add').click();
     const form = sec.getByTestId('apikey-form');
@@ -786,6 +791,28 @@ test.describe('3.3 Column & card CRUD', () => {
       await expect(row).toHaveCount(0);
     }
     expect((await call(`/api/${BOARD}/board`)).status).toBe(401);
+
+    // Stickies only: no board needed (stickies / weather are not tied to boards); the row lists no boards
+    const sLabel = `${label}-stickies`;
+    await sec.getByTestId('apikey-add').click();
+    await form.locator('#akLabel').fill(sLabel);
+    await form.locator('#akScopes input[value="cards"]').uncheck();
+    await form.locator('#akScopes input[value="stickies"]').check();
+    await sec.getByTestId('apikey-save').click();
+    await expect(sec.getByTestId('apikey-new-value')).toHaveValue(/^jck_/);
+    const sPlain = await sec.getByTestId('apikey-new-value').inputValue();
+    const sRow = sec.getByTestId('apikey-row').filter({ hasText: sLabel });
+    await expect(sRow).toContainText('Stickies');
+    await expect(sRow).not.toContainText('no boards');
+    const sCall = path => fetch(`${BASE_URL}${path}`, { headers: { 'x-api-key': sPlain } });
+    try {
+      expect((await sCall('/api/stickies')).status).toBe(200);
+      expect((await sCall(`/api/${BOARD}/board`)).status).toBe(403);
+    } finally {
+      await sRow.locator('[data-ak-del]').click();
+      await page.click('#dialogOkBtn');
+      await expect(sRow).toHaveCount(0);
+    }
   });
 
   // E-B-15 -----------------------------------------------------------------

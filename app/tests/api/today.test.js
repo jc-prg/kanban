@@ -247,6 +247,52 @@ test('TD-11 weather widget: upstream error → 502', async () => {
   expect(res.body.error).toMatch(/503/)
 })
 
+// GET /today/weather (MCP get_weather): widget location, a named place (geocoded) or lat / lon
+const _forecast = { current: { time: '2026-12-18T09:00', temperature_2m: 2, weather_code: 0, is_day: 1 }, hourly: { time: [] }, daily: { time: ['2026-12-18'], weather_code: [3] } }
+
+test('TD-24 /today/weather: widget location; none → 400; lat / lon; invalid coordinates → 400', async () => {
+  clearWeather()
+  store.today = {}
+  expect((await request(app).get('/api/today/weather')).status).toBe(400)
+  const fetchMock = vi.fn(async () => ({ ok: true, json: async () => _forecast }))
+  vi.stubGlobal('fetch', fetchMock)
+  store.today = { widgets: { weather: { lat: 52.52, lon: 13.41, label: 'Berlin' } } }
+  const res = await request(app).get('/api/today/weather')
+  expect(res.status).toBe(200)
+  expect(res.body).toMatchObject({ label: 'Berlin', current: { temp: 2, code: 0 } })
+  const pt = await request(app).get('/api/today/weather?lat=48.1&lon=11.6')
+  expect(pt.status).toBe(200)
+  expect(String(fetchMock.mock.calls[1][0])).toContain('latitude=48.1')
+  expect((await request(app).get('/api/today/weather?lat=95&lon=1')).status).toBe(400)
+  expect((await request(app).get('/api/today/weather?lat=1')).status).toBe(400)
+})
+
+test('TD-25 /today/weather?place: first geocoding hit → its forecast with place + label; unknown → 404; too short → 400', async () => {
+  clearWeather()
+  const fetchMock = vi.fn(async url => {
+    if (String(url).includes('geocoding-api')) {
+      return { ok: true, json: async () => (String(url).includes('Nowhere') ? {} : { results: [{ name: 'Hamburg', admin1: 'Hamburg', country: 'Germany', latitude: 53.55, longitude: 9.99 }] }) }
+    }
+    return { ok: true, json: async () => _forecast }
+  })
+  vi.stubGlobal('fetch', fetchMock)
+  const res = await request(app).get('/api/today/weather?place=Hamburg')
+  expect(res.status).toBe(200)
+  expect(res.body.place).toMatchObject({ name: 'Hamburg', lat: 53.55, lon: 9.99 })
+  expect(res.body.label).toBe('Hamburg, Hamburg, Germany')
+  expect(String(fetchMock.mock.calls[1][0])).toContain('latitude=53.55')
+  expect((await request(app).get('/api/today/weather?place=Nowhere')).status).toBe(404)
+  expect((await request(app).get('/api/today/weather?place=x')).status).toBe(400)
+})
+
+test('TD-26 weatherLabel: WMO codes → text', () => {
+  const { weatherLabel } = require('../../backend/today/weather')
+  expect([0, 1, 2, 3, 45, 53, 63, 75, 81, 86, 95].map(weatherLabel)).toEqual(
+    ['Clear', 'Mostly clear', 'Partly cloudy', 'Overcast', 'Fog', 'Drizzle', 'Rain', 'Snow', 'Showers', 'Snow showers', 'Thunderstorm'])
+  expect(weatherLabel(null)).toBe('')
+  expect(weatherLabel(4)).toBe('')
+})
+
 test('TD-12 cvapp widget: sends x-api-key, filters closed applications, counts statuses, builds deep links', async () => {
   store.today = { widgets: { cvapp: { apiUrl: 'http://cv:8000/', publicUrl: 'https://host/cvapp/', apiKey: 'k1' } } }
   const fetchMock = vi.fn(async (url, opts) => {

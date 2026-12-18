@@ -42,8 +42,6 @@ const TEST_INSTANCE       = process.env.TEST_INSTANCE === '1';   // shows a "Tes
 
 // INSTANCE_NAME: several instances on one host (e.g. ports 88 / 89) — cookies are not separated by port, so each
 // instance needs its own cookie names, else a login on one logs the other out. Unset = the plain names.
-// Path of mcp/server.js on the machine running the MCP client — only shown in Settings → MCP & API (client config example)
-const MCP_SERVER_PATH = (process.env.MCP_SERVER_PATH || '').trim();
 // Browser origins allowed to call POST /api/mcp besides the app's own (comma-separated; MCP clients send no Origin)
 const MCP_ALLOWED_ORIGINS = (process.env.MCP_ALLOWED_ORIGINS || '').split(',').map(s => s.trim()).filter(Boolean);
 
@@ -61,7 +59,7 @@ function trustProxyHops(v) {
 }
 
 module.exports = {
-  MCP_SERVER_PATH, MCP_ALLOWED_ORIGINS,
+  MCP_ALLOWED_ORIGINS,
   trustProxyHops,
   PORT, HOST, BASE_PATH,
   APP_PASSWORD, SESSION_SECRET, SESSION_MAX_AGE_MS, API_KEY,

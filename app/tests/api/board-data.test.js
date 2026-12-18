@@ -404,6 +404,16 @@ describe('single-card writes', () => {
     expect(res.body.card.doneAt).toBeUndefined()
   })
 
+  it('D-25: PATCH card unread false → stored as false (key kept, never removed); non-boolean → 400', async () => {
+    mockDbCtx.db = twoCols()
+    let res = await request(app).patch(`/api/${BOARD}/card/k2`).set(AUTH).send({ unread: true })
+    expect(res.body.card.unread).toBe(true)
+    res = await request(app).patch(`/api/${BOARD}/card/k2`).set(AUTH).send({ unread: false })
+    expect(res.status).toBe(200)
+    expect(saved().columns[0].cards[1]).toHaveProperty('unread', false)
+    expect((await request(app).patch(`/api/${BOARD}/card/k2`).set(AUTH).send({ unread: 'no' })).status).toBe(400)
+  })
+
   it('D-20: PATCH card — unknown id → 404, invalid / empty body → 400, nothing saved', async () => {
     mockDbCtx.db = twoCols()
     expect((await request(app).patch(`/api/${BOARD}/card/nope`).set(AUTH).send({ text: 'x' })).status).toBe(404)

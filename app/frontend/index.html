@@ -1721,13 +1721,13 @@
           </div>
           <div class="settings-section-body api-doc">
             <p class="settings-item-desc">
-              AI assistants (Claude Desktop, Claude Code …) use the board data through the MCP server in <code>mcp/</code>;
+              AI assistants (Claude Desktop, Claude Code …) use the board data through the app's MCP endpoint;
               scripts and tools (n8n) call the REST API directly. Both send an access key as
               <code>x-api-key: &lt;key&gt;</code> or <code>Authorization: Bearer &lt;key&gt;</code>.
             </p>
 
-            <div class="api-doc-endpoint">
-              <div class="settings-item-label">Default key (<code>.env</code>)</div>
+            <details class="api-doc-endpoint api-doc-fold" data-testid="api-fold-envkey">
+              <summary class="settings-item-label">Default key (<code>.env</code>)</summary>
               <div class="settings-apikey-row">
                 <input id="apiKeyDisplay" class="new-board-input settings-apikey-input" type="text" readonly placeholder="not configured" data-testid="apikey-env-status">
               </div>
@@ -1735,12 +1735,14 @@
                 <code>API_KEY</code> in <code>.env</code> — full access to everything. Prefer an access key below for assistants and tools:
                 it is limited to the boards, data and access you choose.
               </p>
-            </div>
+            </details>
 
-            <div class="api-doc-endpoint">
-              <div class="settings-item-label">Access keys</div>
-              <div id="akList" data-testid="apikey-list"></div>
-              <button class="btn" id="akAddBtn" style="margin:8px 0 0" data-testid="apikey-add">+ Add access key</button>
+            <div class="api-doc-endpoint ak-block">
+              <div class="settings-section-title ak-head">
+                <span>Access keys</span>
+                <button type="button" class="btn btn--icon ak-add-btn" id="akAddBtn" title="Add access key" aria-label="Add access key" data-testid="apikey-add">+</button>
+              </div>
+              <div id="akList" class="settings-section-body ak-list" data-testid="apikey-list"></div>
               <div id="akNewKey" class="ak-newkey" style="display:none" data-testid="apikey-new">
                 <div class="settings-item-label">New key — copy it now, it is not shown again</div>
                 <div class="settings-apikey-row">
@@ -1771,7 +1773,10 @@
                 </div>
                 <div class="settings-field-row">
                   <span class="settings-field-label">Data</span>
-                  <div id="akScopes" class="ak-checks ak-checks--row"></div>
+                  <div class="ak-checks">
+                    <div id="akScopes" class="ak-checks ak-checks--row"></div>
+                    <span class="settings-item-desc">Stickies and Weather are not tied to boards. Weather is always read-only.</span>
+                  </div>
                 </div>
                 <div class="settings-field-row">
                   <span class="settings-field-label">Active</span>
@@ -1785,8 +1790,8 @@
               </div>
             </div>
 
-            <div class="api-doc-endpoint">
-              <div class="settings-item-label">MCP server over the network (recommended)</div>
+            <details class="api-doc-endpoint api-doc-fold" data-testid="api-fold-mcp-http">
+              <summary class="settings-item-label">MCP server over the network (recommended)</summary>
               <p class="settings-hint">
                 The app itself is an MCP server (Streamable HTTP) — nothing to install on the client machine. Clients send the
                 access key as <code>Authorization: Bearer &lt;key&gt;</code>; a browser login alone is not accepted. Outside your
@@ -1797,46 +1802,41 @@
                 <code class="prompt-url" id="mcpHttpUrl" data-testid="mcp-http-url"></code>
                 <button type="button" class="btn prompt-url-copy" id="mcpHttpUrlCopy">Copy</button>
               </div>
-              <div class="settings-item-label" style="margin-top:8px">Claude Code</div>
-              <pre id="mcpHttpCli" data-testid="mcp-http-cli"></pre>
-              <button type="button" class="btn" id="mcpHttpCliCopy">Copy</button>
-              <div class="settings-item-label" style="margin-top:8px">Claude Desktop and other clients without HTTP support</div>
+              <details class="api-doc-fold api-doc-subfold" data-testid="api-fold-mcp-http-cli">
+                <summary class="settings-item-label">Claude Code</summary>
+                <div class="code-box">
+                  <pre id="mcpHttpCli" data-testid="mcp-http-cli"></pre>
+                  <button type="button" class="code-box-copy" id="mcpHttpCliCopy" title="Copy" aria-label="Copy" data-testid="mcp-http-cli-copy"><span data-icon="duplicate" data-icon-w="14" data-icon-h="14"></span></button>
+                </div>
+              </details>
+              <details class="api-doc-fold api-doc-subfold" data-testid="api-fold-mcp-http-desktop">
+                <summary class="settings-item-label">Claude Desktop and other clients without HTTP support</summary>
+                <p class="settings-hint">
+                  Through the <code>mcp-remote</code> bridge (needs Node.js; <code>--allow-http</code> only for a plain-http address in your own network):
+                </p>
+                <div class="code-box">
+                  <pre id="mcpHttpDesktop" data-testid="mcp-http-desktop"></pre>
+                  <button type="button" class="code-box-copy" id="mcpHttpDesktopCopy" title="Copy" aria-label="Copy" data-testid="mcp-http-desktop-copy"><span data-icon="duplicate" data-icon-w="14" data-icon-h="14"></span></button>
+                </div>
+              </details>
               <p class="settings-hint">
-                Through the <code>mcp-remote</code> bridge (needs Node.js; <code>--allow-http</code> only for a plain-http address in your own network):
-              </p>
-              <pre id="mcpHttpDesktop" data-testid="mcp-http-desktop"></pre>
-              <button type="button" class="btn" id="mcpHttpDesktopCopy">Copy</button>
-            </div>
-
-            <div class="api-doc-endpoint">
-              <div class="settings-item-label">Alternative: local MCP server (stdio)</div>
-              <p class="settings-hint">
-                Install once: <code>cd mcp &amp;&amp; npm install</code>. Then add the server to the client's MCP configuration
-                (Claude Desktop: <code>claude_desktop_config.json</code>; Claude Code: <code>claude mcp add</code> or <code>.mcp.json</code>)
-                — with the path to <code>mcp/server.js</code> on the machine running the client and your access key.
-                <code>mcp/</code> is a folder of this repository (not part of the Docker image): check it out on that machine.
-              </p>
-              <div class="settings-field-row">
-                <label class="settings-field-label" for="mcpServerPath">Path to <code>mcp/server.js</code></label>
-                <input id="mcpServerPath" class="new-board-input" type="text" placeholder="/path/to/kanban/mcp/server.js" autocomplete="off" spellcheck="false" data-testid="mcp-path">
-              </div>
-              <pre id="mcpConfigExample" data-testid="mcp-config"></pre>
-              <button type="button" class="btn" id="mcpConfigCopy">Copy</button>
-              <p class="settings-hint">
-                Both variants offer only the tools the key's rights allow:
+                Only the tools the key's rights allow are offered:
                 cards — <code>list_boards</code>, <code>get_board</code> (overview, paged), <code>get_card</code>, <code>search_cards</code>,
-                <code>add_card</code>, <code>update_card</code>, <code>move_card</code>, <code>delete_card</code>;
-                notes — <code>get_notes</code>, <code>get_note</code>, <code>add_note</code>, <code>update_note</code>, <code>move_note</code>,
-                <code>delete_note</code>, <code>add_folder</code>, <code>delete_folder</code>.
+                <code>get_card_attachments</code>, <code>add_card</code>, <code>update_card</code>, <code>move_card</code>, <code>delete_card</code>;
+                notes — <code>get_notes</code>, <code>get_note</code>, <code>search_notes</code>, <code>get_note_attachments</code>, <code>add_note</code>, <code>update_note</code>, <code>move_note</code>,
+                <code>delete_note</code>, <code>add_folder</code>, <code>delete_folder</code>;
+                stickies — <code>get_stickies</code>, <code>add_sticky</code>, <code>update_sticky</code>, <code>delete_sticky</code>;
+                weather — <code>get_weather</code> (the Today widget's location or any place).
                 On WebDAV boards notes are read from and written to the WebDAV server; when it cannot be reached,
                 <code>get_notes</code> returns the app's last copy marked as possibly outdated.
-                Answers are kept small to save tokens: overviews list only ids and titles (details via <code>get_card</code> /
-                <code>get_note</code>), compact JSON without empty fields.
+                Answers are kept small to save tokens: the AI finds with <code>search_cards</code> / <code>search_notes</code>
+                (filters: priority, unread, dates, attachments, folder …), then reads or changes single items by id;
+                overviews list only ids and titles, compact JSON without empty fields.
               </p>
-            </div>
+            </details>
 
-            <div class="api-doc-endpoint">
-              <div class="settings-item-label">REST API</div>
+            <details class="api-doc-endpoint api-doc-fold" data-testid="api-fold-rest">
+              <summary class="settings-item-label">REST API</summary>
               <p class="settings-hint">
                 An access key reaches only the board data routes below <code>/api/&lt;board&gt;/</code> for its boards and data
                 (cards: <code>board</code>, <code>card/&lt;id&gt;</code>, <code>inbox</code>, <code>move-to</code>, card attachments;
@@ -1844,7 +1844,7 @@
                 (its boards only) and <code>GET /api/auth/key-info</code>. Everything else — mail, calendar, dashboard, settings — answers 403.
                 Read-only keys get 403 on every write.
               </p>
-            </div>
+            </details>
           </div>
         </div>
 

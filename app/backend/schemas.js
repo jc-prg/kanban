@@ -198,10 +198,12 @@ const validateCardUpdate = ajv.compile({
     endDate:     _nullable({ type: 'string' }),
     location:    _nullable({ type: 'string', maxLength: 500 }),
     done:        { type: 'boolean' },
+    unread:      { type: 'boolean' },   // false is stored, never removed (mergeStates needs the key)
   }
 });
 // Data kinds an access key can be granted (api-keys.js SCOPES) — extend here and in api-keys.js ROUTES
-const API_KEY_SCOPES = ['cards', 'notes'];
+// stickies / weather are global (not tied to boards — api-keys.js GLOBAL_ROUTES)
+const API_KEY_SCOPES = ['cards', 'notes', 'stickies', 'weather'];
 // POST / PUT /api/api-keys — scoped access keys (api-keys.js); create additionally needs label, boards, scopes
 const validateApiKey = ajv.compile({
   type: 'object', additionalProperties: false,

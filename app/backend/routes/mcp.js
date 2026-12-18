@@ -1,7 +1,7 @@
 'use strict';
 /**
  * MCP over the network: Streamable HTTP endpoint POST /api/mcp (stateless — a new McpServer + transport per
- * request, JSON responses). Same tools as the stdio server (mcp-tools.js).
+ * request, JSON responses). Tools in mcp-tools.js.
  *
  * - Auth: only API keys (`Authorization: Bearer <key>` or `x-api-key`) — the `.env` key (all tools) or an
  *   access key (tools per its rights). A browser session alone is refused (401), so a web page cannot use
@@ -10,12 +10,13 @@
  *   MCP_ALLOWED_ORIGINS (MCP spec: protects against DNS rebinding); MCP clients send none.
  * - The tools call the REST API over loopback with the caller's key, so the access key allowlist
  *   (api-keys.js — boards, data kind, read / write) is the only enforcement.
+ * - `instructions` (mcp-tools.js INSTRUCTIONS) tell the client the token-saving order: search → id → act.
  */
 const express = require('express');
 const { z } = require('zod');
 const { McpServer } = require('@modelcontextprotocol/sdk/server/mcp.js');
 const { StreamableHTTPServerTransport } = require('@modelcontextprotocol/sdk/server/streamableHttp.js');
-const { registerTools } = require('../mcp-tools');
+const { registerTools, INSTRUCTIONS, isTextType } = require('../mcp-tools');
 const { SCOPES } = require('../api-keys');
 const { BASE_PATH, MCP_ALLOWED_ORIGINS } = require('../config');
 const { secEvent } = require('../seclog');
@@ -45,7 +46,7 @@ function originAllowed(req) {
 function makeApi(req) {
   const base = `http://127.0.0.1:${req.socket.localPort}${BASE_PATH || ''}`;
   const key = presentedKey(req);
-  return async (method, path, body) => {
+  const api = async (method, path, body) => {
     const opts = { method, headers: { 'x-api-key': key, 'Content-Type': 'application/json' } };
     if (body !== undefined) opts.body = JSON.stringify(body);
     const r = await fetch(base + path, opts);
@@ -53,7 +54,25 @@ function makeApi(req) {
     if (!r.ok) throw new Error(data.error || `HTTP ${r.status}`);
     return data;
   };
+  // Attachment downloads: the text of text files (≤ MAX_TEXT_BYTES), else only type / size (body not read)
+  api.raw = async (method, path) => {
+    const r = await fetch(base + path, { method, headers: { 'x-api-key': key } });
+    if (!r.ok) {
+      const data = await r.json().catch(() => ({}));
+      throw new Error(data.error || `HTTP ${r.status}`);
+    }
+    const type = (r.headers.get('content-type') || '').split(';')[0].trim();
+    const size = Number(r.headers.get('content-length')) || undefined;
+    if (!isTextType(type, decodeURIComponent(path.split('/').pop())) || size > MAX_TEXT_BYTES) {
+      await r.body?.cancel().catch(() => {});
+      return { type, size, text: null };
+    }
+    return { type, size, text: await r.text() };
+  };
+  return api;
 }
+
+const MAX_TEXT_BYTES = 2 * 1024 * 1024;
 
 function jsonRpcError(res, status, message) {
   res.status(status).json({ jsonrpc: '2.0', error: { code: -32000, message }, id: null });
@@ -66,7 +85,7 @@ router.post('/mcp', async (req, res) => {
   }
   if (!req.authedByApiKey) return jsonRpcError(res, 401, 'MCP needs an API key (Authorization: Bearer <key>)');
 
-  const server = new McpServer({ name: 'kanban', version });
+  const server = new McpServer({ name: 'kanban', version }, { instructions: INSTRUCTIONS });
   registerTools(server, { z, api: makeApi(req), perms: permsOf(req) });
   const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
   res.on('close', () => { transport.close().catch(() => {}); server.close().catch(() => {}); });

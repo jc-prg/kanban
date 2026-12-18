@@ -1,7 +1,34 @@
+// The MCP tools (backend/mcp-tools.js) as POST /api/mcp serves them: a McpServer with registerTools and an
+// `api` that calls the REST API with the caller's key — here against a mocked fetch.
 import { describe, it, expect, vi, afterEach } from "vitest";
+import { createRequire }    from "node:module";
+import { z }                from "zod";
+import { McpServer }        from "@modelcontextprotocol/sdk/server/mcp.js";
 import { Client }           from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
-import { buildServer, toolAllowed, fetchPermissions, TOOL_RIGHTS } from "./server.js";
+
+const { registerTools, toolAllowed, TOOL_RIGHTS, INSTRUCTIONS, isTextType } = createRequire(import.meta.url)("../../backend/mcp-tools.js");
+
+function buildServer(base, key, perms = null) {
+  async function api(method, path, body) {
+    const opts = { method, headers: { "x-api-key": key, "Content-Type": "application/json" } };
+    if (body !== undefined) opts.body = JSON.stringify(body);
+    const r    = await fetch(`${base}${path}`, opts);
+    const data = await r.json();
+    if (!r.ok) throw new Error(data.error || `HTTP ${r.status}`);
+    return data;
+  }
+  // As routes/mcp.js: text of text files, else type only
+  api.raw = async (method, path) => {
+    const r = await fetch(`${base}${path}`, { method, headers: { "x-api-key": key } });
+    if (!r.ok) throw new Error((await r.json()).error || `HTTP ${r.status}`);
+    const type = r.headers.get("content-type") || "";
+    return { type, text: isTextType(type, path.split("/").pop()) ? await r.text() : null };
+  };
+  const server = new McpServer({ name: "kanban", version: "1.0.0" }, { instructions: INSTRUCTIONS });
+  registerTools(server, { z, api, perms });
+  return server;
+}
 
 const BASE = "http://localhost:3000";
 const KEY  = "test-key";
@@ -11,8 +38,9 @@ const KEY  = "test-key";
 function mockFetch(...responses) {
   let i = 0;
   vi.stubGlobal("fetch", vi.fn(async () => {
-    const { status = 200, body } = responses[i++] || { body: {} };
-    return { ok: status < 400, status, json: async () => body };
+    const { status = 200, body, type = "application/json", text } = responses[i++] || { body: {} };
+    return { ok: status < 400, status, json: async () => body, text: async () => text,
+      headers: { get: h => (h.toLowerCase() === "content-type" ? type : null) } };
   }));
 }
 
@@ -141,40 +169,140 @@ describe("get_board", () => {
 });
 
 describe("get_card", () => {
-  it("all fields of one card + its column, without internal flags; unknown → error", async () => {
-    mockFetch({ body: BIG }, { body: BIG });
+  it("all fields + column + attachments; unread kept; moves shortened; no internal flags; unknown → error", async () => {
+    const b = { columns: [{ id: "c1", title: "Inbox", cards: [{ ...BIG.columns[0].cards[0], unread: true, duplicate: true,
+      moves: [{ at: "2026-01-02T10:00:00Z", from: "A", to: "B" }, { at: "2026-01-03T10:00:00Z", from: "B", to: "C" }] }] }] };
+    mockFetch({ body: b }, { body: [{ name: "cv.pdf", size: 12 }] }, { body: BIG });
     const client = await createClient();
     const r = parse(await client.callTool({ name: "get_card", arguments: { board: "work", card_id: "k1" } }));
-    expect(r).toMatchObject({ column: "Inbox", id: "k1", description: "x".repeat(400), link: "https://a.b", moves: [{ from: "A" }] });
-    expect(r.unread).toBeUndefined();
+    expect(fetchMock().mock.calls[1][0]).toBe(`${BASE}/api/work/cards/attachments/k1`);
+    expect(r).toMatchObject({ column: "Inbox", id: "k1", description: "x".repeat(400), link: "https://a.b", unread: true,
+      attachments: [{ name: "cv.pdf", size: 12 }], moves: { count: 2, last: { to: "C" } } });
+    expect(r.duplicate).toBeUndefined();
     expect((await client.callTool({ name: "get_card", arguments: { board: "work", card_id: "nope" } })).isError).toBe(true);
+    expect(fetchMock()).toHaveBeenCalledTimes(3);   // no attachments call for an unknown card
+  });
+
+  it("read cards are not marked unread; fields limits the answer (full moves on request, no attachments call)", async () => {
+    mockFetch({ body: BIG }, { body: BIG });
+    const client = await createClient();
+    const r = parse(await client.callTool({ name: "get_card", arguments: { board: "work", card_id: "k1", fields: ["moves", "text"] } }));
+    expect(r).toEqual({ column: "Inbox", id: "k1", text: "Fix bug", moves: [{ at: "t", from: "A", to: "B" }] });
+    expect(fetchMock()).toHaveBeenCalledTimes(1);
+    const d = parse(await client.callTool({ name: "get_card", arguments: { board: "work", card_id: "k1", fields: ["description"] } }));
+    expect(d.unread).toBeUndefined();
   });
 });
 
+// Cards for the search filters
+const SEARCH = {
+  columns: [
+    { id: "c1", title: "Inbox", cards: [
+      { id: "s1", text: "Café meeting", priority: 1, unread: true, endDate: "2026-12-20", created: "2026-12-01", description: "Agenda with Müller" },
+      { id: "s2", text: "# Section" },
+      { id: "s3", text: "Write report", priority: 3, unread: false, endDate: "2026-12-10", created: "2026-12-05",
+        description: "Long intro " + "y".repeat(60) + " then the cafe budget part and more text after it " + "z".repeat(100), moves: [{ at: "2026-12-15T08:00:00Z", from: "Later", to: "Inbox" }] },
+      { id: "s4", text: "Old cafe", done: true, priority: 1, startDate: "2026-11-01" },
+    ] },
+    { id: "c2", title: "Later", cards: [{ id: "s5", text: "Plan trip", priority: 2, created: "2026-12-10" }] },
+  ],
+};
+const ids = r => r.hits.map(h => h.id);
+
 describe("search_cards", () => {
-  it("searches the non-archived boards in title / description / link; hits brief with snippet", async () => {
-    const other = { columns: [{ id: "x", title: "Todo", cards: [{ id: "o1", text: "Bug in docs", priority: 1 }] }] };
-    mockFetch({ body: BOARDS }, { body: BIG });
+  it("non-archived boards; all words, case- and accent-insensitive; section headers skipped; brief hits", async () => {
+    mockFetch({ body: BOARDS }, { body: SEARCH });
     const client = await createClient();
-    const r = parse(await client.callTool({ name: "search_cards", arguments: { query: "SHORT" } }));
+    const r = parse(await client.callTool({ name: "search_cards", arguments: { query: "CAFE meeting" } }));
     expect(fetchMock().mock.calls.map(c => c[0])).toEqual([`${BASE}/api/boards`, `${BASE}/api/work/board`]);
-    expect(r.hits).toEqual([{ board: "work", column: "Inbox", id: "k3", text: "Write docs", snippet: "short…" }]);
-
-    mockFetch({ body: BIG });
-    const done = parse(await client.callTool({ name: "search_cards", arguments: { query: "thing", board: "work", include_done: true } }));
-    expect(done.hits.map(h => h.id)).toEqual(["k2"]);
-
-    mockFetch({ body: other });
-    const lim = parse(await client.callTool({ name: "search_cards", arguments: { query: "bug", board: "other", priority: 1, limit: 1 } }));
-    expect(lim.hits.map(h => h.id)).toEqual(["o1"]);
+    expect(r).toEqual({ hits: [{ board: "work", column: "Inbox", id: "s1", text: "Café meeting", p: 1, due: "2026-12-20", unread: true }], total: 1 });
   });
 
-  it("limit reached → more: true", async () => {
-    mockFetch({ body: BIG });
+  it("match full finds description with a snippet around the word; match title does not", async () => {
+    mockFetch({ body: SEARCH }, { body: SEARCH });
     const client = await createClient();
-    const r = parse(await client.callTool({ name: "search_cards", arguments: { query: "i", board: "work", limit: 1 } }));
-    expect(r.hits).toHaveLength(1);
-    expect(r.more).toBe(true);
+    const full = parse(await client.callTool({ name: "search_cards", arguments: { query: "budget", board: "work" } }));
+    expect(ids(full)).toEqual(["s3"]);
+    expect(full.hits[0].snippet).toMatch(/^….*cafe budget part.*…$/);
+    const title = parse(await client.callTool({ name: "search_cards", arguments: { query: "müller", board: "work", match: "title" } }));
+    expect(title).toEqual({ total: 0 });   // empty hits list left out
+  });
+
+  it("status, priority list, unread", async () => {
+    mockFetch({ body: SEARCH }, { body: SEARCH }, { body: SEARCH }, { body: SEARCH });
+    const client = await createClient();
+    const q = a => client.callTool({ name: "search_cards", arguments: { board: "work", ...a } }).then(parse);
+    expect(ids(await q({ status: "done" }))).toEqual(["s4"]);
+    expect(ids(await q({ priority: [1, 2] }))).toEqual(["s1", "s5"]);
+    expect(ids(await q({ priority: [1], status: "all" }))).toEqual(["s1", "s4"]);
+    expect(ids(await q({ unread: false }))).toEqual(["s3", "s5"]);
+  });
+
+  it("date range on due / start / created / moved", async () => {
+    mockFetch(...Array(4).fill({ body: SEARCH }));
+    const client = await createClient();
+    const q = date => client.callTool({ name: "search_cards", arguments: { board: "work", status: "all", date } }).then(parse);
+    expect(ids(await q({ field: "due", to: "2026-12-15" }))).toEqual(["s3"]);
+    expect(ids(await q({ field: "start", from: "2026-11-01", to: "2026-11-01" }))).toEqual(["s4"]);
+    expect(ids(await q({ field: "created", from: "2026-12-05" }))).toEqual(["s3", "s5"]);
+    expect(ids(await q({ field: "moved", from: "2026-12-15" }))).toEqual(["s3"]);
+  });
+
+  it("has_attachments: one attachments call per board, count in the hits; no call without the filter", async () => {
+    const att = [{ id: "s3", count: 2 }];
+    mockFetch({ body: SEARCH }, { body: att }, { body: SEARCH }, { body: att }, { body: SEARCH });
+    const client = await createClient();
+    const yes = parse(await client.callTool({ name: "search_cards", arguments: { board: "work", has_attachments: true } }));
+    expect(fetchMock().mock.calls[1][0]).toBe(`${BASE}/api/work/cards/attachments`);
+    expect(yes.hits).toEqual([expect.objectContaining({ id: "s3", att: 2 })]);
+    const no = parse(await client.callTool({ name: "search_cards", arguments: { board: "work", has_attachments: false } }));
+    expect(ids(no)).toEqual(["s1", "s5"]);
+    await client.callTool({ name: "search_cards", arguments: { board: "work", query: "x" } });
+    expect(fetchMock()).toHaveBeenCalledTimes(5);
+  });
+
+  it("sort due / priority / created; paging with total + next_offset", async () => {
+    mockFetch(...Array(5).fill({ body: SEARCH }));
+    const client = await createClient();
+    const q = a => client.callTool({ name: "search_cards", arguments: { board: "work", ...a } }).then(parse);
+    expect(ids(await q({ sort: "due" }))).toEqual(["s3", "s1", "s5"]);
+    expect(ids(await q({ sort: "priority" }))).toEqual(["s1", "s5", "s3"]);
+    expect(ids(await q({ sort: "created" }))).toEqual(["s5", "s3", "s1"]);
+    const p1 = await q({ limit: 2 });
+    expect(p1).toMatchObject({ total: 3, next_offset: 2 });
+    expect(ids(p1)).toEqual(["s1", "s3"]);
+    const p2 = await q({ limit: 2, offset: 2 });
+    expect(ids(p2)).toEqual(["s5"]);
+    expect(p2.next_offset).toBeUndefined();
+  });
+
+  it("without query and filter → error, no request", async () => {
+    mockFetch();
+    const client = await createClient();
+    expect((await client.callTool({ name: "search_cards", arguments: {} })).isError).toBe(true);
+    expect(fetchMock()).not.toHaveBeenCalled();
+  });
+});
+
+describe("get_card_attachments", () => {
+  it("lists files; reads a text file paged; binary → type only; unknown name → error", async () => {
+    const list = [{ name: "a.md", size: 10 }, { name: "b.pdf", size: 99 }];
+    mockFetch(
+      { body: list },
+      { body: list }, { type: "text/markdown", text: "0123456789".repeat(30) },
+      { body: list }, { type: "application/pdf" },
+      { body: list },
+    );
+    const client = await createClient();
+    const call = a => client.callTool({ name: "get_card_attachments", arguments: { board: "work", card_id: "k1", ...a } });
+    expect(parse(await call({}))).toEqual({ attachments: list });
+    expect(fetchMock().mock.calls[0][0]).toBe(`${BASE}/api/work/cards/attachments/k1`);
+    const t = parse(await call({ name: "a.md", max_chars: 100, offset: 100 }));
+    expect(fetchMock().mock.calls[2][0]).toBe(`${BASE}/api/work/cards/attachments/k1/a.md`);
+    expect(t).toMatchObject({ name: "a.md", total_chars: 300, next_offset: 200 });
+    expect(t.content).toHaveLength(100);
+    expect(parse(await call({ name: "b.pdf" }))).toEqual({ name: "b.pdf", size: 99, type: "application/pdf", binary: true });
+    expect((await call({ name: "nope.txt" })).isError).toBe(true);
   });
 });
 
@@ -269,6 +397,13 @@ describe("update_card", () => {
     expect(url).toBe(`${BASE}/api/work/card/id-abc123`);
     expect(opts.method).toBe("PATCH");
     expect(JSON.parse(opts.body)).toEqual({ text: "Fixed bug", priority: 1 });
+  });
+
+  it("unread:false marks the card as read (sent as false, not null)", async () => {
+    mockFetch({ body: { success: true, card: { id: "k1" }, column: "Inbox" } });
+    const client = await createClient();
+    parse(await client.callTool({ name: "update_card", arguments: { board: "work", card_id: "k1", unread: false } }));
+    expect(JSON.parse(fetchMock().mock.calls[0][1].body)).toEqual({ unread: false });
   });
 
   it("clears priority (0) and color / link (empty string) with null", async () => {
@@ -432,6 +567,88 @@ describe("get_note", () => {
   });
 });
 
+// Notes for search_notes: a DB board and a WebDAV board
+const NOTES_DB = {
+  schemaVersion: 2,
+  items: [
+    { type: "folder", id: "f-1", title: "Projekte", children: [
+      { type: "page", id: "n-1", title: "Plan", description: "Budget für Q1", lastModified: "2026-12-10T09:00:00Z", hasAttachments: true },
+      { type: "folder", id: "f-2", title: "Archiv", children: [
+        { type: "page", id: "n-2", title: "Old plan", description: "nothing", lastModified: "2026-01-05T09:00:00Z", linkedCards: ["k1"] },
+      ] },
+    ] },
+    { type: "page", id: "n-3", title: "Ideas", description: "plan a trip", lastModified: "2026-12-12T09:00:00Z" },
+  ],
+};
+const NOTES_WD = { schemaVersion: 2, source: "webdav", error: "ETIMEDOUT", items: [
+  { type: "page", id: "n-w1", title: "Plan B", lastModified: "2026-12-01T00:00:00Z" },
+  { type: "page", id: "n-w2", title: "Unread file", lastModified: "2026-12-02T00:00:00Z" },   // text not indexed
+] };
+
+describe("search_notes", () => {
+  it("all non-archived boards with ?wait=1; title + folder path + text; newest first; stale WebDAV board and unindexed pages reported", async () => {
+    mockFetch({ body: BOARDS.concat({ name: "dav" }) }, { body: NOTES_DB }, { body: NOTES_WD });
+    const client = await createClient();
+    const r = parse(await client.callTool({ name: "search_notes", arguments: { query: "plan" } }));
+    expect(fetchMock().mock.calls.map(c => c[0])).toEqual([`${BASE}/api/boards`, `${BASE}/api/work/notes?wait=1`, `${BASE}/api/dav/notes?wait=1`]);
+    expect(r.hits).toEqual([
+      { board: "work", id: "n-3", title: "Ideas", modified: "2026-12-12", snippet: "plan a trip" },
+      { board: "work", id: "n-1", title: "Plan", path: "Projekte", modified: "2026-12-10", att: true },
+      { board: "dav", id: "n-w1", title: "Plan B", modified: "2026-12-01" },
+      { board: "work", id: "n-2", title: "Old plan", path: "Projekte/Archiv", modified: "2026-01-05" },
+    ]);
+    expect(r).toMatchObject({ total: 4, stale: ["dav"], unindexed: 1 });
+    expect(r.warning).toMatch(/MAY BE OUTDATED/);
+  });
+
+  it("match title: folder names count, text does not; accents ignored", async () => {
+    mockFetch({ body: NOTES_DB }, { body: NOTES_DB });
+    const client = await createClient();
+    const q = a => client.callTool({ name: "search_notes", arguments: { board: "work", ...a } }).then(parse);
+    expect(ids(await q({ query: "projekte plan", match: "title" }))).toEqual(["n-1", "n-2"]);
+    expect(ids(await q({ query: "budget fur" }))).toEqual(["n-1"]);
+  });
+
+  it("filters: folder_id with subfolders, date range, has_attachments, linked_card; sort title; paging", async () => {
+    mockFetch(...Array(6).fill({ body: NOTES_DB }));
+    const client = await createClient();
+    const q = a => client.callTool({ name: "search_notes", arguments: { board: "work", ...a } }).then(parse);
+    expect(ids(await q({ folder_id: "f-1" }))).toEqual(["n-1", "n-2"]);
+    expect(ids(await q({ date: { from: "2026-12-01", to: "2026-12-11" } }))).toEqual(["n-1"]);
+    expect(ids(await q({ has_attachments: false }))).toEqual(["n-3", "n-2"]);
+    expect(ids(await q({ linked_card: "k1" }))).toEqual(["n-2"]);
+    expect(ids(await q({ sort: "title" }))).toEqual(["n-3", "n-2", "n-1"]);
+    expect(await q({ limit: 1, offset: 1 })).toMatchObject({ hits: [{ id: "n-1" }], total: 3, next_offset: 2 });
+  });
+
+  it("without query and filter → error, no request", async () => {
+    mockFetch();
+    const client = await createClient();
+    expect((await client.callTool({ name: "search_notes", arguments: {} })).isError).toBe(true);
+    expect(fetchMock()).not.toHaveBeenCalled();
+  });
+});
+
+describe("get_note_attachments", () => {
+  it("lists files with scope folder; reads a text file", async () => {
+    const list = [{ name: "a.csv", size: 5, link: "_attachments/a.csv", scope: "page" }, { name: "b.txt", size: 3, scope: "folder" }];
+    mockFetch({ body: list }, { body: list }, { type: "text/csv", text: "x,y\n1,2" });
+    const client = await createClient();
+    const call = a => client.callTool({ name: "get_note_attachments", arguments: { board: "work", page_id: "n-1", ...a } });
+    expect(parse(await call({}))).toEqual({ attachments: [{ name: "a.csv", size: 5 }, { name: "b.txt", size: 3, scope: "folder" }] });
+    expect(fetchMock().mock.calls[0][0]).toBe(`${BASE}/api/work/notes/attachments/n-1`);
+    expect(parse(await call({ name: "a.csv" }))).toEqual({ name: "a.csv", size: 5, type: "text/csv", total_chars: 7, content: "x,y\n1,2" });
+  });
+
+  it("isTextType: MIME type, or a generic type with a text extension", () => {
+    expect(isTextType("text/markdown")).toBe(true);
+    expect(isTextType("application/json")).toBe(true);
+    expect(isTextType("application/octet-stream", "notes.md")).toBe(true);
+    expect(isTextType("application/pdf", "x.md")).toBe(false);
+    expect(isTextType("image/png", "a.png")).toBe(false);
+  });
+});
+
 describe("note writes", () => {
   it("add_note: POST pages with a generated id, content as description, folder as parentId; short answer", async () => {
     mockFetch({ body: { ok: true, notes: DB_TREE, rev: "2" } });
@@ -514,6 +731,124 @@ describe("note writes", () => {
   });
 });
 
+// ---- weather ----
+
+const WEATHER = {
+  label: "Home",
+  current: { time: "2026-12-18T09:00", temp: 3.2, code: 2, isDay: true },
+  today:    { date: "2026-12-18", min: 1, max: 5, code: 61, precipMax: 80, sunrise: "2026-12-18T08:30", sunset: "2026-12-18T16:05" },
+  tomorrow: { date: "2026-12-19", min: -1, max: 2, code: 71, precipMax: 40, sunrise: "x", sunset: "y" },
+  days: [{ date: "2026-12-18", min: 1, max: 5, code: 61, precipMax: 80 }, { date: "2026-12-19", min: -1, max: 2, code: 0, precipMax: 0 }],
+  hours: [
+    { time: "2026-12-18T09:00", temp: 3, precip: 10, code: 3 },
+    { time: "2026-12-18T10:00", temp: 4, precip: 60, code: 61 },
+  ],
+};
+
+describe("get_weather", () => {
+  it("summary: widget location, sky as text instead of codes, times HH:MM, next rainy hour", async () => {
+    mockFetch({ body: WEATHER });
+    const client = await createClient();
+    const r = parse(await client.callTool({ name: "get_weather", arguments: {} }));
+    expect(fetchMock().mock.calls[0][0]).toBe(`${BASE}/api/today/weather`);
+    expect(r).toEqual({
+      location: "Home", time: "2026-12-18T09:00",
+      now: { temp: 3.2, sky: "Partly cloudy" },
+      today: { date: "2026-12-18", min: 1, max: 5, sky: "Rain", rain: 80, sunrise: "08:30", sunset: "16:05" },
+      tomorrow: { date: "2026-12-19", min: -1, max: 2, sky: "Snow", rain: 40 },
+      next_rain: { time: "10:00", rain: 60 },
+    });
+  });
+
+  it("place / lat+lon as query; views hours and week", async () => {
+    mockFetch({ body: WEATHER }, { body: WEATHER }, { body: WEATHER });
+    const client = await createClient();
+    const h = parse(await client.callTool({ name: "get_weather", arguments: { place: "Bad Tölz", view: "hours" } }));
+    expect(fetchMock().mock.calls[0][0]).toBe(`${BASE}/api/today/weather?place=Bad+T%C3%B6lz`);
+    expect(h.hours).toEqual([{ time: "09:00", temp: 3, rain: 10, sky: "Overcast" }, { time: "10:00", temp: 4, rain: 60, sky: "Rain" }]);
+    expect(h.now).toBeUndefined();
+    const w = parse(await client.callTool({ name: "get_weather", arguments: { lat: 53.5, lon: 10, view: "week" } }));
+    expect(fetchMock().mock.calls[1][0]).toBe(`${BASE}/api/today/weather?lat=53.5&lon=10`);
+    expect(w.days[1]).toEqual({ date: "2026-12-19", min: -1, max: 2, sky: "Clear", rain: 0 });
+    expect((await client.callTool({ name: "get_weather", arguments: { lat: 1 } })).isError).toBe(true);
+    expect(fetchMock()).toHaveBeenCalledTimes(2);
+  });
+});
+
+// ---- stickies ----
+
+const STICKIES = {
+  categories: [{ id: "note", label: "Note" }, { id: "quote", label: "Quote" }],
+  items: [
+    { id: "s-000000000001", text: "Buy café beans", category: "note", color: "#fde68a", created: "2026-12-01T10:00:00Z", updated: "2026-12-10T10:00:00Z", pos: 5 },
+    { id: "s-000000000002", text: "Q".repeat(400), source: "Seneca", category: "quote", created: "2026-12-05T10:00:00Z", updated: "2026-12-06T10:00:00Z", pos: 1 },
+    { id: "s-000000000003", text: "Call mum", created: "2026-12-07T10:00:00Z", updated: "2026-12-15T10:00:00Z" },
+  ],
+};
+
+describe("get_stickies", () => {
+  it("newest first, text shortened, no colour, categories on the first page", async () => {
+    mockFetch({ body: STICKIES });
+    const client = await createClient();
+    const r = parse(await client.callTool({ name: "get_stickies", arguments: {} }));
+    expect(fetchMock().mock.calls[0][0]).toBe(`${BASE}/api/stickies`);
+    expect(ids(r)).toEqual(["s-000000000003", "s-000000000001", "s-000000000002"]);
+    expect(r.hits[0]).toEqual({ id: "s-000000000003", text: "Call mum", category: "note", updated: "2026-12-15" });
+    expect(r.hits[2].text).toHaveLength(301);
+    expect(r.hits[2].source).toBe("Seneca");
+    expect(r.categories).toEqual(STICKIES.categories);
+    expect(r.total).toBe(3);
+  });
+
+  it("query (accents, source), category, updated range, sort order, full, paging", async () => {
+    mockFetch(...Array(6).fill({ body: STICKIES }));
+    const client = await createClient();
+    const q = a => client.callTool({ name: "get_stickies", arguments: a }).then(parse);
+    expect(ids(await q({ query: "CAFE" }))).toEqual(["s-000000000001"]);
+    expect(ids(await q({ query: "seneca" }))).toEqual(["s-000000000002"]);
+    expect(ids(await q({ category: "note" }))).toEqual(["s-000000000003", "s-000000000001"]);
+    expect(ids(await q({ updated: { from: "2026-12-06", to: "2026-12-10" } }))).toEqual(["s-000000000001", "s-000000000002"]);
+    const o = await q({ sort: "order", full: true });
+    expect(ids(o)).toEqual(["s-000000000003", "s-000000000002", "s-000000000001"]);   // no pos → -created (before all)
+    expect(o.hits[1].text).toHaveLength(400);
+    const p2 = await q({ limit: 1, offset: 1 });
+    expect(p2).toMatchObject({ total: 3, next_offset: 2 });
+    expect(p2.categories).toBeUndefined();
+  });
+});
+
+describe("sticky writes", () => {
+  it("add_sticky: POST with the given fields only; answers the new id", async () => {
+    mockFetch({ status: 201, body: { item: { id: "s-00000000000a", text: "x" } } });
+    const client = await createClient();
+    const r = parse(await client.callTool({ name: "add_sticky", arguments: { text: "x", category: "quote" } }));
+    const [url, opts] = fetchMock().mock.calls[0];
+    expect([opts.method, url]).toEqual(["POST", `${BASE}/api/stickies`]);
+    expect(JSON.parse(opts.body)).toEqual({ text: "x", category: "quote" });
+    expect(r).toEqual({ ok: true, sticky_id: "s-00000000000a" });
+  });
+
+  it("update_sticky: PUT changed fields; without fields → error, no request; delete_sticky: DELETE", async () => {
+    mockFetch({ body: { item: {} } }, { body: { ok: true } });
+    const client = await createClient();
+    expect((await client.callTool({ name: "update_sticky", arguments: { sticky_id: "s-000000000001" } })).isError).toBe(true);
+    expect(fetchMock()).not.toHaveBeenCalled();
+    parse(await client.callTool({ name: "update_sticky", arguments: { sticky_id: "s-000000000001", source: "", color: "#86efac" } }));
+    expect(JSON.parse(fetchMock().mock.calls[0][1].body)).toEqual({ source: "", color: "#86efac" });
+    expect(fetchMock().mock.calls[0][0]).toBe(`${BASE}/api/stickies/s-000000000001`);
+    expect(parse(await client.callTool({ name: "delete_sticky", arguments: { sticky_id: "s-000000000001" } }))).toEqual({ ok: true });
+    expect(fetchMock().mock.calls[1][1].method).toBe("DELETE");
+  });
+
+  it("unknown category: the route's 400 is passed on", async () => {
+    mockFetch({ status: 400, body: { error: "Unknown category" } });
+    const client = await createClient();
+    const r = await client.callTool({ name: "add_sticky", arguments: { text: "x", category: "nope" } });
+    expect(r.isError).toBe(true);
+    expect(r.content[0].text).toContain("Unknown category");
+  });
+});
+
 // ---- tools offered per key permissions ----
 
 describe("tools per key permissions", () => {
@@ -524,21 +859,29 @@ describe("tools per key permissions", () => {
   });
 
   it("read-only cards key → list_boards and the card read tools only", async () => {
-    expect(await names({ type: "scoped", access: "read", scopes: ["cards"] })).toEqual(["get_board", "get_card", "list_boards", "search_cards"]);
+    expect(await names({ type: "scoped", access: "read", scopes: ["cards"] })).toEqual(["get_board", "get_card", "get_card_attachments", "list_boards", "search_cards"]);
   });
 
   it("read-write notes key → list_boards and all note tools, no card tools", async () => {
     const n = await names({ type: "scoped", access: "readwrite", scopes: ["notes"] });
-    expect(n).toEqual(["add_folder", "add_note", "delete_folder", "delete_note", "get_note", "get_notes", "list_boards", "move_note", "update_note"]);
+    expect(n).toEqual(["add_folder", "add_note", "delete_folder", "delete_note", "get_note", "get_note_attachments", "get_notes",
+      "list_boards", "move_note", "search_notes", "update_note"]);
   });
 
-  it("toolAllowed / fetchPermissions", async () => {
+  it("initialize carries the token-saving instructions", async () => {
+    const client = await createClient();
+    expect(client.getInstructions()).toBe(INSTRUCTIONS);
+    expect(INSTRUCTIONS).toMatch(/search_cards.*search_notes/);
+  });
+
+  it("stickies read-write + weather key → sticky tools and get_weather; no list_boards (not tied to boards)", async () => {
+    expect(await names({ type: "scoped", access: "readwrite", scopes: ["stickies", "weather"] }))
+      .toEqual(["add_sticky", "delete_sticky", "get_stickies", "get_weather", "update_sticky"]);
+    expect(await names({ type: "scoped", access: "read", scopes: ["stickies"] })).toEqual(["get_stickies"]);
+  });
+
+  it("toolAllowed", () => {
     expect(toolAllowed("add_card", { access: "read", scopes: ["cards"] })).toBe(false);
     expect(toolAllowed("get_note", { access: "read", scopes: ["notes"] })).toBe(true);
-    mockFetch({ body: { type: "env", access: "readwrite", scopes: ["cards", "notes"] } });
-    expect(await fetchPermissions(BASE, KEY)).toMatchObject({ type: "env" });
-    expect(fetchMock().mock.calls[0][0]).toBe(`${BASE}/api/auth/key-info`);
-    mockFetch({ status: 401, body: { error: "Unauthorized" } });
-    expect(await fetchPermissions(BASE, KEY)).toBeNull();
   });
 });

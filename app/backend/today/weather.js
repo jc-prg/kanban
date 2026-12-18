@@ -53,6 +53,24 @@ function normaliseForecast(raw, label) {
   };
 }
 
+/** WMO weather code → short text (same table as _todayWeatherKind in frontend/today.js). */
+function weatherLabel(code) {
+  if (code === null || code === undefined) return '';
+  const c = Number(code);
+  if (c === 0) return 'Clear';
+  if (c === 1) return 'Mostly clear';
+  if (c === 2) return 'Partly cloudy';
+  if (c === 3) return 'Overcast';
+  if (c === 45 || c === 48) return 'Fog';
+  if (c >= 51 && c <= 57) return 'Drizzle';
+  if (c >= 61 && c <= 67) return 'Rain';
+  if (c >= 71 && c <= 77) return 'Snow';
+  if (c >= 80 && c <= 82) return 'Showers';
+  if (c === 85 || c === 86) return 'Snow showers';
+  if (c >= 95) return 'Thunderstorm';
+  return '';
+}
+
 async function fetchWeather(settings = {}) {
   const lat = Number(settings.lat), lon = Number(settings.lon);
   if (!Number.isFinite(lat) || !Number.isFinite(lon)) {
@@ -82,4 +100,4 @@ async function geocode(q) {
   }));
 }
 
-module.exports = { fetchWeather, geocode, normaliseForecast, _clearCache };
+module.exports = { fetchWeather, geocode, normaliseForecast, weatherLabel, _clearCache };

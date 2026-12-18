@@ -18,7 +18,6 @@ All configuration is via `.env` (forwarded to both containers by `docker-compose
 | `APP_PASSWORD` | `kanban-pwd` | Password for the web UI login — change it with `./change-password.sh` in the project root (asks twice or `--stdin`; min. 8 characters, no `'`; writes it single-quoted into `.env` / `--env-file`, revokes all sessions via `data/session-revocation.json`, recreates the `kanban` container unless `--no-restart`) |
 | `API_KEY` | _(empty)_ | Static key for external API access; if unset, only session tokens are accepted |
 | `MCP_ALLOWED_ORIGINS` | _(empty)_ | Comma-separated browser origins allowed to call `POST /api/mcp` besides the app's own (MCP clients send no `Origin`; other origins → 403) |
-| `MCP_SERVER_PATH` | _(empty)_ | Path of `mcp/server.js` on the machine running the MCP client (Claude Desktop / Code); only fills the client config example in Settings → MCP & API (`GET /api/settings` → `mcpServerPath`). A path typed in there (browser, `localStorage` `mcp-server-path`) takes precedence; neither → placeholder. API AK-15, E2E E-B-26 |
 | `PORT` | `3000` | HTTP port the server listens on |
 | `HOST` | `localhost` | Bind address logged on startup |
 | `COUCHDB_USER` | `kanban` | CouchDB admin username |

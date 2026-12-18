@@ -37,7 +37,7 @@ location /folder/ {
 }
 ```
 
-The app is then reachable at `https://subdomain.domain.de/folder/`. Note that the MCP server (`mcp/`) needs the full URL including the prefix in `KANBAN_URL`.
+The app is then reachable at `https://subdomain.domain.de/folder/`. The MCP endpoint is then `https://subdomain.domain.de/folder/api/mcp`.
 
 ## Features
 

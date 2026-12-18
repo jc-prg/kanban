@@ -115,6 +115,7 @@ All tests use supertest against a running Express app wired to an in-memory or i
 | D-19 | `PATCH /api/:board/card/:id` — `done` true / false | `doneAt` set / removed |
 | D-20 | `PATCH /api/:board/card/:id` — unknown id, empty / invalid body | 404 / 400, nothing saved |
 | D-21 | `PATCH /api/:board/card/:id` — CouchDB 409 on save | Re-read + re-applied; the concurrent change survives |
+| D-25 | `PATCH /api/:board/card/:id` — `unread` true / false / non-boolean | Stored (false kept as key, never removed) / 400 |
 | D-22 | `DELETE /api/:board/card/:id` | Only that card removed; unknown → 404 |
 | D-23 | `POST /api/:board/card/:id/move` — `position: bottom` | Moved, move history, `markDone` action applied |
 | D-24 | `POST /api/:board/card/:id/move` — unknown column / card, no column | 404 / 404 / 400, nothing saved |
@@ -270,13 +271,18 @@ the correct WebDAV primitive is called.
 | AK-12 | `GET /api/auth/key-info` | Scoped key → its rights; `.env` key → full rights |
 | AK-13 | Board rename / delete | Keys' board lists follow |
 | AK-14 | `notes/sync` with a read-only notes key | Allowed (counts as read) |
-| AK-15 | `GET /api/settings` with `MCP_SERVER_PATH` set | `mcpServerPath` = the trimmed path |
+| AK-15 | `GET /api/settings` | no `mcpServerPath` (local stdio server removed) |
 | AK-16 | MCP over HTTP (`POST /api/mcp`, SDK client) with the `.env` key | 16 tools; `get_board` returns the board overview |
 | AK-17 | MCP over HTTP with a read-only cards key for one board | Only `list_boards` / `get_board`; `list_boards` filtered; other board → tool error |
 | AK-18 | MCP over HTTP with a read-write notes key | Note tools, no card tools |
 | AK-19 | `/api/mcp` without key, with session cookie only, invalid key, foreign `Origin`, own `Origin`, GET | 401 / 401 / 401 / 403 / 200 / 405 |
+| AK-21 | Stickies key with `boards: []` (read-write): list / add / change / delete; categories, import, export; a board route | 200 / 201 / 200 / 200; 403 ×3; 403 |
+| AK-22 | Read-only stickies key writes; cards key on stickies / weather | 403; 403 / 403 |
+| AK-23 | Weather key (read-write): `GET /today/weather`, other Today routes, PUT config | 200; 403; 403 |
+| AK-24 | Stickies + weather key over `/api/mcp` | Exactly the 5 tools (no `list_boards`); `add_sticky` → `get_stickies` finds it |
+| AK-20 | `get_card_attachments` over HTTP with a read cards key (real files in a temp `BACKUP_DIR`) | List; text file content; PDF only `binary` + type (`api.raw` in routes/mcp.js) |
 
-MCP server (`mcp/server.test.js`, run `cd mcp && npx vitest run`): every tool's URL / method / body, small answers (compact JSON, `get_board` overview / filters / paging, `get_card`, `search_cards`, `list_boards`, short write answers, notes tree without texts), `get_notes` / `get_note` in DB and WebDAV mode (stale copy marked), tools offered per `key-info` (read-only / per data kind). E2E E-B-26 (board.spec.js): create a key in Settings → MCP & API, shown once, limited to board / data / read; edit to read & write; delete → 401.
+MCP tools (`tests/api/mcp-tools.test.js`, `mcp-tools.js` with a mocked `fetch`): every tool's URL / method / body, small answers (compact JSON, `get_board` overview / filters / paging, `get_card` (unread, attachments, `fields`, moves shortened), `search_cards` (all words / accents, `match`, every filter: priority list, status, unread, date fields due / start / created / moved, has_attachments → one attachments call per board; sort, paging, query-or-filter required), `search_notes` (folder path, `match`, folder_id subtree, date, has_attachments, linked_card, WebDAV stale + `unindexed`, sort, paging), `get_card_attachments` / `get_note_attachments` (list, text paged, binary type only, `isTextType`), `update_card unread:false`, `instructions` on initialize, `get_weather` (summary / hours / week, sky text, place / lat+lon params), `get_stickies` (query on text + source, category, updated range, sort incl. grid order, shortened text / `full`, categories on the first page, paging), sticky writes (bodies, short answers, no-fields error, 400 passed on), tools per key incl. stickies / weather keys (no `list_boards`), `list_boards`, short write answers, notes tree without texts), `get_notes` / `get_note` in DB and WebDAV mode (stale copy marked), tools offered per permissions (read-only / per data kind). E2E E-B-26 (board.spec.js): the three info blocks (and the two client variants under MCP over the network) start collapsed and open singly, Access keys stays visible; create a key in Settings → MCP & API, shown once, limited to board / data / read; edit to read & write; delete → 401; a Stickies-only key saves without a board (row lists no boards), reads `/api/stickies`, board route 403. Today route (`tests/api/today.test.js`): TD-24 `/today/weather` widget location / none 400 / lat+lon / invalid 400, TD-25 `place` geocoded (place + label) / unknown 404 / too short 400, TD-26 `weatherLabel` table.
 
 ---
 

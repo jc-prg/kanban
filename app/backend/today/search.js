@@ -10,28 +10,13 @@ const { fetchApplicationList, applicationItem, publicBase } = require('./cvapp')
 const { fetchRawEvents, filterRange }     = require('../dashboard/calendar');
 const { searchMailAccount }               = require('../dashboard/mail');
 const { freshenWebdavNotes }              = require('../../notes-webdav/backend/webdav-handlers');
+// Matching rules shared with the MCP search tools (mcp-tools.js)
+const { fold, queryWords, matchesAll, isSectionHeader, cardFields, noteFields, walkNotes } = require('../text-match');
 
 const LIMIT       = 50;
 const CAL_DAYS    = 365;              // events today − 1 year … today + 1 year
 const CAL_CACHE_MS = 5 * 60 * 1000;
 const CAL_MAX_DAYS = 3 * 366;          // longest window a date range may ask for (recurrences are expanded)
-const MAX_DEPTH   = 8;
-
-/** Lower-case, accents removed (same rule as frontend/search.js). */
-function fold(str) {
-  return String(str ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
-}
-
-/** Search words of a query (folded, deduplicated, empty dropped). */
-function queryWords(q) {
-  return [...new Set(fold(q).split(/\s+/).filter(Boolean))];
-}
-
-/** True when every word occurs in at least one of `fields`. */
-function matchesAll(fields, words) {
-  const hay = fields.map(fold).join('\n');
-  return words.every(w => hay.includes(w));
-}
 
 async function _boardNames() {
   const couch = getCouch();
@@ -53,10 +38,8 @@ async function searchCards(q, { full = false } = {}) {
     if (doc.settings?.archived) return;
     for (const col of doc.columns || []) {
       for (const card of col.cards || []) {
-        if ((card.text || '').startsWith('#')) continue;   // section headers
-        const fields = [card.text, col.title];
-        if (full) fields.push(card.description, card.link, card.location);
-        if (matchesAll(fields, words)) out.push(cardItem(board, col, card));
+        if (isSectionHeader(card)) continue;
+        if (matchesAll(cardFields(card, col, full), words)) out.push(cardItem(board, col, card));
       }
     }
   }));
@@ -68,14 +51,6 @@ async function searchCards(q, { full = false } = {}) {
 }
 
 // ---- Notes ----
-
-function _walkNotes(items, path, fn, depth = 0) {
-  for (const it of Array.isArray(items) ? items : []) {
-    if (!it || typeof it.id !== 'string') continue;
-    if (it.type === 'folder' && depth < MAX_DEPTH) _walkNotes(it.children, [...path, it.title || ''], fn, depth + 1);
-    else if (it.type === 'page') fn(it, path);
-  }
-}
 
 async function searchNotes(q, { full = false } = {}) {
   const words = queryWords(q);
@@ -90,10 +65,8 @@ async function searchNotes(q, { full = false } = {}) {
     const [boardRes, notesRes] = await Promise.allSettled([db.get(DOC_ID), db.get(NOTES_DOC_ID)]);
     if (boardRes.status !== 'fulfilled' || boardRes.value.settings?.archived) return;
     if (notesRes.status !== 'fulfilled') return;
-    _walkNotes(notesRes.value.items, [], (page, path) => {
-      const fields = [page.title, ...path];
-      if (full) fields.push(page.description, page.link);
-      if (matchesAll(fields, words)) {
+    walkNotes(notesRes.value.items, (page, path) => {
+      if (matchesAll(noteFields(page, path, full), words)) {
         out.push({ board, id: page.id, title: page.title || '', path,
           ...(page.lastModified ? { lastModified: page.lastModified } : {}) });
       }

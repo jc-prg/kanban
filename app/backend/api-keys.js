@@ -8,6 +8,8 @@
  * - `authorize(key, req)` is an allowlist: only the board-data routes in `ROUTES` (plus `GET /boards` and
  *   `GET /auth/key-info`) are open to scoped keys — every other route (mail, calendar, Today, settings,
  *   WebDAV config, notes export, key management …) is refused. A new board-data route must be added here.
+ * - Global data kinds (stickies, weather — `GLOBAL_ROUTES`) are not tied to boards: the key's board list does
+ *   not apply to them, only the data kind and read / read-write.
  */
 const crypto = require('crypto');
 const gdb    = require('./global-db');
@@ -32,6 +34,12 @@ const ROUTES = [
   [new RegExp(`^/${B}/notes$`),                    'notes'],
   [new RegExp(`^/${B}/notes/sync$`),               'notes', false],   // checks the WebDAV server, changes nothing
   [new RegExp(`^/${B}/notes/(?:pages|folders|attachments)(?:/.*)?$`), 'notes'],
+];
+// Global data kinds: [regex on req.path, scope, write override]. Sticky categories, import and export stay closed.
+const GLOBAL_ROUTES = [
+  [/^\/stickies$/,                    'stickies'],          // list, create
+  [/^\/stickies\/s-[0-9a-f]{12}$/,      'stickies'],          // update, delete
+  [/^\/today\/weather$/,              'weather', false],    // forecast (widget location / any place) — read only
 ];
 
 const validBoardName = n => typeof n === 'string' && /^[a-z0-9][a-z0-9-]*$/.test(n) && n.length <= 64 && n !== 'inbox';
@@ -75,13 +83,16 @@ function generateKey() {
   return { plain, hash: sha256(plain), prefix: plain.slice(0, KEY_PREFIX.length + 6) };
 }
 
-/** What a request touches: { global } for the allowed global routes, { board, scope, write }, or null. */
+/** What a request touches: { global } for the open global routes, { board?, scope, write } (no board = global data kind), or null. */
 function classify(req) {
   const p = req.path;
   const write = req.method !== 'GET' && req.method !== 'HEAD';
   if (p === '/boards' && !write)       return { global: 'boards' };
   if (p === '/auth/key-info' && !write) return { global: 'key-info' };
   if (p === '/mcp') return { global: 'mcp' };   // tools re-call the REST API with the same key — checked there
+  for (const [re, scope, w] of GLOBAL_ROUTES) {
+    if (re.test(p)) return { scope, write: w === undefined ? write : w };
+  }
   for (const [re, scope, w] of ROUTES) {
     const m = re.exec(p);
     if (m && validBoardName(m[1])) return { board: m[1], scope, write: w === undefined ? write : w };
@@ -98,7 +109,7 @@ function authorize(key, req) {
   const c = classify(req);
   if (!c) return { reason: 'route not available to access keys' };
   if (c.global) return null;
-  if (!allowsBoard(key, c.board))            return { reason: `no access to board "${c.board}"`, ...c };
+  if (c.board && !allowsBoard(key, c.board)) return { reason: `no access to board "${c.board}"`, ...c };
   if (!(key.scopes || []).includes(c.scope)) return { reason: `no access to ${c.scope}`, ...c };
   if (c.write && key.access !== 'readwrite') return { reason: 'read-only key', ...c };
   return null;
@@ -120,6 +131,6 @@ async function renameBoardInKeys(oldName, newName) {
 }
 
 module.exports = {
-  SCOPES, ACCESS, KEY_PREFIX, ROUTES,
+  SCOPES, ACCESS, KEY_PREFIX, ROUTES, GLOBAL_ROUTES,
   reloadApiKeys, findKey, generateKey, classify, authorize, allowsBoard, publicKey, renameBoardInKeys, sha256,
 };
