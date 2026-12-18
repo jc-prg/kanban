@@ -19,7 +19,8 @@
   --chat-border: var(--border);
   --chat-surface: var(--surface2);
   --chat-surface-2: color-mix(in srgb, var(--surface2) 70%, var(--border));
-  --chat-assistant-bg: var(--surface2);
+  --chat-assistant-bg: color-mix(in srgb, var(--surface2) 88%, #fff);   /* answers: lighter than the message area */
+  --chat-messages-bg: color-mix(in srgb, var(--surface2) 80%, var(--surface));   /* message area: a bit lighter than the panel */
   --chat-input-bg: var(--surface);
   --chat-link: var(--link);
   --chat-code-fg: #e8e8f2;
@@ -47,6 +48,8 @@
     --chat-code-fg: #f2f2fa;
     --chat-shadow: 0 12px 36px rgba(0, 0, 0, 0.16);
     --chat-warn-fg: #92400e;
+    --chat-assistant-bg: var(--surface2);
+    --chat-messages-bg: var(--surface);   /* white: the grey answer bubbles stand out */
   }
 }
 
@@ -73,12 +76,27 @@
 .cv-chat-fs-menu button { color: var(--text); }
 .cv-chat-fs-menu button:hover { background: var(--surface2); color: var(--text); }
 .cv-chat-fs-menu button.active { color: var(--accent); }
+/* Questions and answers (and the input field) in sans-serif like card texts; code stays DM Mono (--chat-mono) */
+#cv-chat-panel :is(.cv-msg.user, .cv-msg.assistant, #cv-chat-input) {
+  font-family: system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+}
 #cv-chat-input { color: var(--text); }
 #cv-chat-input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-glow); }
+
+/* Message area: own, lighter background, so the answer bubbles stand out */
+#cv-chat-messages { background: var(--chat-messages-bg); }
 
 /* Docked column: the app shrinks by the column's width (the widget sets --chat-dock-r / -l on <body>) */
 body.cv-chat-docked { padding-right: var(--chat-dock-r, 0px); padding-left: var(--chat-dock-l, 0px); }
 #cv-chat-panel.cv-docked { z-index: 250; }   /* above the card / note modals (200), below dialogs (300) */
+/* …and every modal centres in the window width without the chat column: overlays (.modal-backdrop — card / note
+   editors, detail panel, settings, dialogs, attachment viewer) get the column as extra padding, native <dialog>s
+   (appointment dialog) end at it */
+body.cv-chat-docked .modal-backdrop {
+  padding-right: calc(var(--safe-right, 0px) + var(--chat-dock-r, 0px));
+  padding-left: calc(var(--safe-left, 0px) + var(--chat-dock-l, 0px));
+}
+body.cv-chat-docked dialog[open] { right: var(--chat-dock-r, 0px); left: var(--chat-dock-l, 0px); }
 
 /* Login dialog open (not signed in): no chat (chatbot-host.js) */
 body.kb-chat-hidden :is(#cv-chat-bubble, #cv-chat-panel, #cv-chat-side, #cv-chat-offline-tip) { display: none !important; }
