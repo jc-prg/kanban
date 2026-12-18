@@ -5,9 +5,9 @@
  * Imported by server.js (for router mounting)
  * (for resolveWebdavCfg calls).
  */
-const { CouchDbAdapter } = require('../notes-webdav/backend');
-const db       = require('./db');
-const globalDb = require('./global-db');
+const { CouchDbAdapter } = require('.');
+const db       = require('../../../backend/db');
+const globalDb = require('../../../backend/global-db');
 
 // Pass all DB accessors as functions so that test mocks of global-db / db are respected.
 module.exports = new CouchDbAdapter({

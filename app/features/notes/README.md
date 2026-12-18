@@ -21,8 +21,8 @@ A self-contained notes + WebDAV sync module for Express apps. Drop the folder in
 ### 1. Create the adapter
 
 ```js
-// app/backend/notes-adapter.js
-const { CouchDbAdapter } = require('./notes-webdav/backend');
+// app/features/notes/backend/notes-adapter.js
+const { CouchDbAdapter } = require('./features/notes/backend');
 const db       = require('./db');
 const globalDb = require('./global-db');
 
@@ -38,7 +38,7 @@ module.exports = new CouchDbAdapter({
 ### 2. Mount the routers
 
 ```js
-const { createNotesRouter, createAccountsRouter } = require('./notes-webdav/backend');
+const { createNotesRouter, createAccountsRouter } = require('./features/notes/backend');
 const notesAdapter = require('./notes-adapter');
 const { withBoard, withExistingBoard, writeRateLimit, uploadRateLimit } = require('./db');
 const { ATTACHMENTS_DIR } = require('./config');

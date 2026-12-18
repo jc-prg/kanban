@@ -78,3 +78,11 @@ One folder per feature (backend code under `backend/`); paths are relative to `a
 | `features/boards/backend/recurring.js` | Recurring tasks and scheduled cards: date rules (`computeNextDueDate`, `getDueDates`), `createDueCards`, `runRecurringCheck` / `runScheduledChecks` (daily at midnight via `initRecurring`) |
 | `features/boards/backend/recurring-router.js` | `GET/PUT /api/:board/recurring-tasks`, `POST …/recurring-tasks/:id/run`, `POST /api/:board/scheduled/run` |
 | `features/boards/backend/templates-router.js` | `GET/PUT /api/templates` — card templates |
+
+### Notes (DB and WebDAV boards)
+
+| File | Contents |
+|---|---|
+| `features/notes/backend/` | Notes module (router factory `createNotesRouter({ adapter, withBoard, withExistingBoard, writeRateLimit })`, `createAccountsRouter` for `/api/webdav-accounts`, WebDAV store / index / front matter, migration) — files and behaviour in [data-model.md](data-model.md#notes-on-webdav-appfeaturesnotesbackend) |
+| `features/notes/backend/notes-adapter.js` | The app's CouchDB adapter instance for the notes module (`CouchDbAdapter` bound to the app's databases; `resolveWebdavCfg`) |
+| `features/notes/frontend/notes.js` | Notes frontend (`initNotes(cfg)`), served as `/notes-webdav/notes.js` — see [frontend-js.md](frontend-js.md) |

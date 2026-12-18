@@ -7,7 +7,6 @@ RUN npm ci --omit=dev
 
 COPY backend/ ./backend/
 COPY frontend/ ./frontend/
-COPY notes-webdav/ ./notes-webdav/
 COPY integrations/ ./integrations/
 COPY features/ ./features/
 # Git branch for Settings → About: the repository's HEAD file from the named build context `git`

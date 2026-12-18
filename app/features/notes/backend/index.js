@@ -4,7 +4,7 @@
  * notes-webdav — self-contained WebDAV-backed notes module for Express apps.
  *
  * Usage:
- *   const { createNotesRouter, createAccountsRouter, CouchDbAdapter } = require('./notes-webdav/backend');
+ *   const { createNotesRouter, createAccountsRouter, CouchDbAdapter } = require('./features/notes/backend');
  *
  *   const adapter = new CouchDbAdapter({ getCouch });
  *

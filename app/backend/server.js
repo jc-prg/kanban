@@ -18,8 +18,8 @@ const { runBackup, runPromptsBackup, runStickiesBackup, checkDataDirectories, re
 const { initRecurring } = require('../features/boards/backend/recurring');
 const { invalidateAttachStats } = require('../features/boards/backend/attach-stats');
 
-const { createNotesRouter, createAccountsRouter } = require('../notes-webdav/backend');
-const notesAdapter = require('./notes-adapter');
+const { createNotesRouter, createAccountsRouter } = require('../features/notes/backend');
+const notesAdapter = require('../features/notes/backend/notes-adapter');
 
 async function resolveCards(boardName) {
   try {
@@ -83,7 +83,7 @@ const APP_VERSION = require('../package.json').version;
 // TEST_INSTANCE=1 adds a "Test" label (with the app version, hidden on small screens) to the header and "[TEST] " to the page title
 // (<meta name="test-instance"> — state.js keeps the prefix when the frontend changes the title).
 const FRONTEND_DIR = path.join(__dirname, '..', 'frontend');
-const NOTES_FRONTEND_DIR = path.join(__dirname, '..', 'notes-webdav', 'frontend');
+const NOTES_FRONTEND_DIR = path.join(__dirname, '..', 'features', 'notes', 'frontend');   // served as /notes-webdav/
 
 // Cache busting: every local .js / .css / image URL in index.html gets `?v=<content hash>`, and
 // such versioned requests are served `immutable` for a year — a changed file gets a new URL.

@@ -67,8 +67,8 @@ async function createPerfApp({ latencyMs = 0, msPerKb = 0, set } = {}) {
   couch.resetStats()
 
   const { writeRateLimit } = require('../../backend/auth')
-  const { createNotesRouter } = require('../../notes-webdav/backend')
-  const notesAdapter = require('../../backend/notes-adapter')
+  const { createNotesRouter } = require('../../features/notes/backend')
+  const notesAdapter = require('../../features/notes/backend/notes-adapter')
 
   const app = express()
   app.use(compression())

@@ -15,7 +15,7 @@ const vm   = require('vm')
 const { JSDOM } = require('jsdom')
 
 const FRONTEND = path.resolve(__dirname, '../../frontend')
-const NOTES_FRONTEND = path.resolve(__dirname, '../../notes-webdav/frontend')
+const NOTES_FRONTEND = path.resolve(__dirname, '../../features/notes/frontend')
 
 const SCRIPTS = [
   'vendor-libs/marked.min.js', 'vendor-libs/purify.min.js', 'footnotes.js', 'attach-list.js',

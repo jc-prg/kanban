@@ -1,5 +1,5 @@
 /**
- * notes-webdav/frontend/notes.js
+ * features/notes/frontend/notes.js
  *
  * Self-contained notes + WebDAV frontend module.
  * Call initNotes(cfg) once after the DOM is ready and auth is complete.

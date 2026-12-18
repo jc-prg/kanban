@@ -226,7 +226,7 @@ function _enhanceCheckboxes(entry) {
 // load: put in with innerHTML they show the broken-image icon until a resolver swaps in a blob URL. They are inserted
 // with a loading placeholder instead (`data-att-src`, class att-img--loading); loadAttachmentImage fetches each file
 // once and keeps its blob URL, so switching between editing and preview shows them at once. Used by the card / note
-// editors (cards.js, notes-webdav/frontend/notes.js) and the detail panel (dashboard.js) via window.attachImg.
+// editors (cards.js, features/notes/frontend/notes.js) and the detail panel (dashboard.js) via window.attachImg.
 const _ATT_SRC_RE    = /^(?:_attachments\/|attachment:)/;
 const _ATT_PIXEL     = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
 const _ATT_CACHE_MAX = 200;

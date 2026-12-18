@@ -7,7 +7,7 @@ const { writeRateLimit, uploadRateLimit } = require('../../../backend/auth');
 const { validBoardName, getBoardDb }      = require('../../../backend/db');
 const { ATTACHMENTS_DIR, NOTES_DOC_ID }   = require('../../../backend/config');
 const { getDbSizeBytes }                  = require('../../../backend/backup');
-const { _titleToSlug } = require('../../../notes-webdav/backend/webdav-core');
+const { _titleToSlug } = require('../../notes/backend/webdav-core');
 const { secEvent } = require('../../../backend/seclog');
 
 // Rejected ids / file names (path traversal, injection attempts) — security log input.rejected,

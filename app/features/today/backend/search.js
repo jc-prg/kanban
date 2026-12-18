@@ -9,7 +9,7 @@ const { cardItem }                        = require('./cards');
 const { fetchApplicationList, applicationItem, publicBase } = require('./cvapp');
 const { fetchRawEvents, filterRange }     = require('../../calendar/backend/calendar');
 const { searchMailAccount }               = require('../../mail/backend/mail');
-const { freshenWebdavNotes }              = require('../../../notes-webdav/backend/webdav-handlers');
+const { freshenWebdavNotes }              = require('../../notes/backend/webdav-handlers');
 // Matching rules shared with the MCP search tools (integrations/tools/)
 const { fold, queryWords, matchesAll, isSectionHeader, cardFields, noteFields, walkNotes } = require('../../../backend/text-match');
 

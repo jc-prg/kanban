@@ -5,7 +5,7 @@ const { getCouch }                        = require('../../../backend/db');
 const { getWebdavDb, getWebdavAccounts }  = require('../../../backend/global-db');
 const { DB_PREFIX, DOC_ID, NOTES_DOC_ID } = require('../../../backend/config');
 const { cachedGet, sharedDbList } = require('../../../backend/shared-reads');
-const { freshenWebdavNotes }              = require('../../../notes-webdav/backend/webdav-handlers');
+const { freshenWebdavNotes }              = require('../../notes/backend/webdav-handlers');
 
 const MAX_DEPTH = 8;
 

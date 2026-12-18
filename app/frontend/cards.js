@@ -357,7 +357,7 @@ async function _openInNewTab(url) {
 }
 
 // ---- Fallback attachment viewer / download ----
-// initNotes() (notes-webdav/frontend/notes.js) replaces both via window.* on board pages;
+// initNotes() (features/notes/frontend/notes.js) replaces both via window.* on board pages;
 // pages without the notes module (Today: detail panel, mail view) use these.
 
 async function _downloadAttachment(url, name) {

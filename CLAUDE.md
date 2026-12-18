@@ -36,10 +36,11 @@ No build step, no linter. Perf setup: Vitest project `perf` (in-memory CouchDB `
 
 ## Architecture
 
-- **`app/backend/`** — Express 5 (`server.js` entry, routers in `routes/`), CouchDB via `nano`: one `jc-kanban-<name>` database per board (docs `board`, `notes`), global `jc-config-<name>` databases. Mail (IMAP / SMTP), CalDAV, weather, routing, CV-App and WebDAV notes are server-side; **credentials never reach the browser** (passwords stripped on GET, kept on PUT when omitted).
+- **`app/backend/`** — the **core**: Express 5 (`server.js` entry, mounts core routers from `routes/` and the feature routers), auth, `db.js` / `global-db.js` (CouchDB via `nano`: one `jc-kanban-<name>` database per board with docs `board`, `notes`; global `jc-config-<name>` databases), config, security log, access keys, schemas, shared reads, backup. **Credentials never reach the browser** (passwords stripped on GET, kept on PUT when omitted).
+- **`app/features/<name>/`** — one folder per feature, backend under `backend/` (routers named `*router.js`, mounted in `server.js`; tests mount them in `tests/setup/createApp.js` / `perfApp.js`): `boards` (cards, columns, attachments, recurring tasks, templates, link icons), `notes` (DB + WebDAV notes, also its frontend), `mail` (IMAP / SMTP), `calendar` (CalDAV / iCal), `stickies`, `today` (Today page config + widget providers: cards, weather, CV-App, quick access, route, search). A new feature = a new folder + one `site.use` line in `server.js` (+ the test apps); the Dockerfile copies `features/` as a whole. Mail + calendar accounts config stays in core (`routes/dashboard.js`).
 - **`app/frontend/`** — vanilla JS, classic scripts in `index.html` order (no bundler, globals shared across files; only `editor.js` is an ES module). Pages: `/today` (start page: widget grid, calendar / mail views as overlays) and `/board/<name>`.
 - **`app/integrations/`** — clients of the REST API: `tools/` = tool registry (`registerTools`, `toolsFor`); new tools go into the file of their data kind with `scope` / `write`, a new data kind also needs `API_KEY_SCOPES` + access-key routes. Copied into the image by the Dockerfile.
-- **`app/notes-webdav/`** — the notes feature: frontend module (`app/notes-webdav/frontend/notes.js`, `initNotes(cfg)`, created by `_createNotesModule` in settings.js) and backend (notes router for DB and WebDAV boards). On WebDAV boards the files on the server are the only source of truth.
+- **`app/features/notes/`** — the notes feature: frontend module (`app/features/notes/frontend/notes.js`, `initNotes(cfg)`, created by `_createNotesModule` in settings.js) and backend (notes router for DB and WebDAV boards). On WebDAV boards the files on the server are the only source of truth.
 
 ## Rules and pitfalls
 

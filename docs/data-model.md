@@ -113,7 +113,7 @@ Stored as a separate CouchDB document per board. Schema version 2 — older v1 d
 }
 ```
 
-## Notes on WebDAV (`app/notes-webdav/backend/`)
+## Notes on WebDAV (`app/features/notes/backend/`)
 
 **The files on the server are the only source of truth.** The board's notes document is a cache of them (`notes-index.js`), rebuilt from the file listing — nothing is matched by heuristics, so there are no orphans. Before the first index is written, an old DB tree is kept as `notes-legacy` for the migration.
 
@@ -147,7 +147,7 @@ tags: [any, obsidian, property]   # kept as is
 Markdown body … ![picture](_attachments/picture.png)
 ```
 
-The frontend (`notes-webdav/frontend/notes.js`) sends the ETag a note was loaded with as `If-Match`; on 412 it shows a conflict dialog with a line diff (overwrite / load theirs / save mine as a copy). `submitNote` / `_submitNote` return whether the note was saved: Save closes the dialog only then (also crumb / page-link navigation); errors use the `showMessage` hook (OK only — `_showMessage`, `_saveErrorText`: 423 adds "Locked since" in local time). Uploading to a WebDAV page not saved yet asks "Save now" first (`_handleAttachUpload`). Upload buttons (notes + cards) while uploading: `btn-accent` + `.loading-dots` (layout.css) (E2E E-AT-10..E-AT-12). Tests: `tests/api/notes-ops.test.js` against an in-memory WebDAV server (`tests/setup/fakeDav.js`, optional Nextcloud-style ETag propagation).
+The frontend (`features/notes/frontend/notes.js`) sends the ETag a note was loaded with as `If-Match`; on 412 it shows a conflict dialog with a line diff (overwrite / load theirs / save mine as a copy). `submitNote` / `_submitNote` return whether the note was saved: Save closes the dialog only then (also crumb / page-link navigation); errors use the `showMessage` hook (OK only — `_showMessage`, `_saveErrorText`: 423 adds "Locked since" in local time). Uploading to a WebDAV page not saved yet asks "Save now" first (`_handleAttachUpload`). Upload buttons (notes + cards) while uploading: `btn-accent` + `.loading-dots` (layout.css) (E2E E-AT-10..E-AT-12). Tests: `tests/api/notes-ops.test.js` against an in-memory WebDAV server (`tests/setup/fakeDav.js`, optional Nextcloud-style ETag propagation).
 
 ## WebDAV config document
 

@@ -1009,7 +1009,7 @@ async function _resolveDashCardAttachments(container, board, cardId) {
 }
 
 /** Note pages reference their files as `_attachments/<name>` (WebDAV, URL-encoded) or `_attachments/<pageId>_<name>`
- *  (local / legacy) — notes-webdav/frontend/notes.js#resolveAttachments. */
+ *  (local / legacy) — features/notes/frontend/notes.js#resolveAttachments. */
 async function _resolveDashNoteAttachments(container, board, pageId) {
   return _resolveDashAttachments(container, `/api/${encodeURIComponent(board)}/notes/attachments/${encodeURIComponent(pageId)}`, '_attachments/', `${pageId}_`);
 }

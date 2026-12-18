@@ -2,7 +2,7 @@
 /**
  * Notes tree unit tests — section 2.4 (NT-1 … NT-9)
  *
- * Tests the notes module the app loads: notes-webdav/frontend/notes.js (index.html → /notes-webdav/notes.js).
+ * Tests the notes module the app loads: features/notes/frontend/notes.js (index.html → /notes-webdav/notes.js).
  * It is one closure, initNotes(cfg); its internals are reached through the `_test` handle of the returned API.
  * Runs in the real board page in JSDOM (tests/setup/boardDom.js); no apiBase → database mode without network.
  */

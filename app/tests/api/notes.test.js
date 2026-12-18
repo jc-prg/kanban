@@ -494,8 +494,8 @@ describe('notes writes under concurrent changes', () => {
   it('N-21: page delete removes its attachments once, only after the save succeeded; lasting conflicts → 500, files kept', async () => {
     // createApp mounts the notes router without attachmentsDir — this one deletes local attachment files
     const express = require('express')
-    const { createNotesRouter } = require('../../notes-webdav/backend')
-    const notesAdapter = require('../../backend/notes-adapter')
+    const { createNotesRouter } = require('../../features/notes/backend')
+    const notesAdapter = require('../../features/notes/backend/notes-adapter')
     const fileApp = express()
     fileApp.use(express.json())
     fileApp.use('/api', createNotesRouter({ adapter: notesAdapter, withBoard: dbMock.withBoard, withExistingBoard: dbMock.withExistingBoard, attachmentsDir: ATTACH_DIR }))

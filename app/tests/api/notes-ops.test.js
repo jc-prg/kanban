@@ -176,7 +176,7 @@ const AUTH = { 'x-api-key': 'test-api-key-that-is-32chars-long!' }
 const B    = 'test-board'
 
 afterAll(() => { try { fs.rmSync(TEST_DIR, { recursive: true, force: true }) } catch (_) {} })
-const { _resetIndexes } = require('../../notes-webdav/backend/webdav-handlers')
+const { _resetIndexes } = require('../../features/notes/backend/webdav-handlers')
 
 beforeEach(() => {
   mockFetch.mockReset()
@@ -425,7 +425,7 @@ describe('DELETE /:board/notes/pages/:id', () => {
   })
 
   it('NP-8b: 423 Locked on save → retried; still locked after the retries → readable error', async () => {
-    const store = require('../../notes-webdav/backend/store')
+    const store = require('../../features/notes/backend/store')
     const pauses = store.LOCK_RETRY_MS
     store.LOCK_RETRY_MS = [1, 1, 1]
     try {
@@ -444,7 +444,7 @@ describe('DELETE /:board/notes/pages/:id', () => {
   })
 
   it('NP-8c: file locked by an app (stale Nextcloud Text lock) → 423 names the owner, the time and what to do', async () => {
-    const store = require('../../notes-webdav/backend/store')
+    const store = require('../../features/notes/backend/store')
     const pauses = store.LOCK_RETRY_MS
     store.LOCK_RETRY_MS = [1]
     try {
@@ -652,7 +652,7 @@ describe('index follows the server', () => {
 
 describe('freshenWebdavNotes (Today widgets)', () => {
   it('NS-9: a note added outside the app reaches the stored index (Notes / Find widgets) without opening the board', async () => {
-    const { freshenWebdavNotes } = require('../../notes-webdav/backend/webdav-handlers')
+    const { freshenWebdavNotes } = require('../../features/notes/backend/webdav-handlers')
     await wdBoard({ 'One.md': NOTE_1 })
     activeDav.write('Folder/From Obsidian.md', 'Klient Auszug\n')
     const now = Date.now()
