@@ -27,7 +27,7 @@ if (!require.cache[GLOBAL_DB_MODULE]) {
 }
 
 const { stripPasswords, mergePasswords } = require('../../backend/routes/dashboard')
-const { filterEvents } = require('../../backend/dashboard/calendar')
+const { filterEvents } = require('../../features/calendar/backend/calendar')
 
 // ---------------------------------------------------------------------------
 // stripPasswords

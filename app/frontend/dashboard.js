@@ -525,7 +525,7 @@ function _mailLoadTrusted() {
 
 // ---- Calendar invitations: ICS attachments → "Add to calendar" (mail view reader, mail detail panel) ----
 
-/** Calendar attachment — same rule as _isIcsAttachment in backend/routes/dashboard.js. */
+/** Calendar attachment — same rule as _isIcsAttachment in features/mail/backend/router.js. */
 function _mailIsIcs(att) {
   return /^(text\/calendar|application\/(ics|x-ics|calendar))$/i.test(att?.type || '') || /\.(ics|ical|ifb|vcs)$/i.test(att?.name || '');
 }
@@ -1861,7 +1861,7 @@ function _closeDetail() {
 
 // ---- Mail flags (shared with the mail view) ----
 // Apple Mail colours: \Flagged + colour index in $MailFlagBit0..2 — the server maps the colour id
-// (backend dashboard/mail.js MAIL_FLAG_COLORS; same order here).
+// (backend features/mail/backend/mail.js MAIL_FLAG_COLORS; same order here).
 
 const _MAIL_FLAGS = [
   { id: 'red',    label: 'Red',    color: '#ff3b30' },

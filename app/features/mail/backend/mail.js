@@ -4,7 +4,7 @@ const { ImapFlow } = require('imapflow');
 const nodemailer   = require('nodemailer');
 const MailComposer = require('nodemailer/lib/mail-composer');
 const addressparser = require('nodemailer/lib/addressparser');
-const { decodeText } = require('../charset');
+const { decodeText } = require('../../../backend/charset');
 
 const TIMEOUT_MS = 10_000;
 

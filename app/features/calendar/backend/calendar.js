@@ -1,7 +1,7 @@
 'use strict';
 const ICAL = require('ical.js');
 const { randomUUID } = require('crypto');
-const { responseText } = require('../charset');
+const { responseText } = require('../../../backend/charset');
 
 const FETCH_TIMEOUT_MS = 10_000;
 const TEST_TIMEOUT_MS  =  8_000;

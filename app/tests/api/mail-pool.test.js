@@ -1,6 +1,6 @@
 'use strict'
 /**
- * IMAP connection pool + overview cache — MPL-1 … MPL-6 (backend/dashboard/mail.js)
+ * IMAP connection pool + overview cache — MPL-1 … MPL-6 (features/mail/backend/mail.js)
  *
  * imapflow is replaced by a mock that behaves like a real connection: `usable` after connect,
  * a selected mailbox, SELECT / EXAMINE / CLOSE recorded per connection.
@@ -49,7 +49,7 @@ require.cache[IMAPFLOW_MODULE] = {
   exports: { ImapFlow: MockImapFlow },
 }
 
-const mail = require('../../backend/dashboard/mail')
+const mail = require('../../features/mail/backend/mail')
 const ACC = { id: 'ma-p', host: 'imap.ex', port: 993, user: 'u', password: 'p', folder: 'INBOX' }
 const tick = () => new Promise(r => setTimeout(r, 5))
 

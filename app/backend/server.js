@@ -210,7 +210,9 @@ site.use('/api', require('./routes/board'));
 site.use('/api', createNotesRouter({ adapter: notesAdapter, withBoard, withExistingBoard, writeRateLimit, attachmentsDir: ATTACHMENTS_DIR, resolveCards,
   baseUrl: req => `${req.protocol}://${req.get('host')}${BASE_PATH}/board` }));
 site.use('/api', require('./routes/attachments'));
-site.use('/api', require('./routes/dashboard'));
+site.use('/api', require('./routes/dashboard'));   // accounts config shared by mail + calendar
+site.use('/api', require('../features/mail/backend/router'));
+site.use('/api', require('../features/calendar/backend/router'));
 site.use('/api', require('./routes/appearance'));
 site.use('/api', require('../features/today/backend/router'));
 site.use('/api', require('../features/stickies/backend/router'));

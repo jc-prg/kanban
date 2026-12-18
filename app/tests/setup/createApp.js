@@ -7,8 +7,10 @@ const BACKUP_MODULE      = path.resolve(__dirname, '../../backend/backup.js')
 const GLOBAL_DB_MODULE   = path.resolve(__dirname, '../../backend/global-db.js')
 const NOTES_ADAPTER_MODULE = path.resolve(__dirname, '../../backend/notes-adapter.js')
 const DASHBOARD_ROUTE    = path.resolve(__dirname, '../../backend/routes/dashboard.js')
-const CALENDAR_MODULE    = path.resolve(__dirname, '../../backend/dashboard/calendar.js')
-const MAIL_MODULE        = path.resolve(__dirname, '../../backend/dashboard/mail.js')
+const MAIL_ROUTE         = path.resolve(__dirname, '../../features/mail/backend/router.js')
+const CALENDAR_ROUTE     = path.resolve(__dirname, '../../features/calendar/backend/router.js')
+const CALENDAR_MODULE    = path.resolve(__dirname, '../../features/calendar/backend/calendar.js')
+const MAIL_MODULE        = path.resolve(__dirname, '../../features/mail/backend/mail.js')
 const RECURRING_MODULE   = path.resolve(__dirname, '../../backend/recurring.js')
 const RECURRING_ROUTE    = path.resolve(__dirname, '../../backend/routes/recurring.js')
 
@@ -97,6 +99,8 @@ function createApp(dbMock, opts = {}) {
   app.use('/api', createAccountsRouter({ adapter: notesAdapter, writeRateLimit }))
   app.use('/api', require('../../backend/routes/attachments'))
   app.use('/api', require('../../backend/routes/dashboard'))
+  app.use('/api', require('../../features/mail/backend/router'))
+  app.use('/api', require('../../features/calendar/backend/router'))
   app.use('/api', require('../../backend/routes/recurring'))
 
   return app
@@ -123,6 +127,8 @@ function clearAppCache() {
     path.resolve(__dirname, '../../backend/seclog-admin.js'),
     GLOBAL_DB_MODULE,
     DASHBOARD_ROUTE,
+    MAIL_ROUTE,
+    CALENDAR_ROUTE,
     CALENDAR_MODULE,
     MAIL_MODULE,
     RECURRING_MODULE,

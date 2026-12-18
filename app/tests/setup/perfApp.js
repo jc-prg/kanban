@@ -78,6 +78,8 @@ async function createPerfApp({ latencyMs = 0, msPerKb = 0, set } = {}) {
   app.use('/api', createNotesRouter({ adapter: notesAdapter, withBoard: db.withBoard, withExistingBoard: db.withExistingBoard, writeRateLimit }))
   app.use('/api', require('../../backend/routes/attachments'))
   app.use('/api', require('../../backend/routes/dashboard'))
+  app.use('/api', require('../../features/mail/backend/router'))
+  app.use('/api', require('../../features/calendar/backend/router'))
   app.use('/api', require('../../features/today/backend/router'))
 
   return { app, couch, set: seeded, attachmentsDir: cfg.ATTACHMENTS_DIR, tmp }

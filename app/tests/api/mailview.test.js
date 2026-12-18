@@ -709,7 +709,7 @@ test('MVA-27 GET message/:uid/source — raw source as plain text in the given f
 })
 
 test('MVA-32 findDuplicateUids — without Message-ID: same sender, To, subject, date / time and size; lowest UID kept', () => {
-  const { findDuplicateUids } = require('../../backend/dashboard/mail')
+  const { findDuplicateUids } = require('../../features/mail/backend/mail')
   const m = (uid, env = {}, size = 100) => ({
     uid, size,
     envelope: { from: [{ address: 'Jane@Ex.com' }], to: [{ address: 'me@ex.com' }], subject: 'Hi',
@@ -731,7 +731,7 @@ test('MVA-32 findDuplicateUids — without Message-ID: same sender, To, subject,
 })
 
 test('MVA-32b findDuplicateUids — with Message-ID: size ignored, the largest copy is kept', () => {
-  const { findDuplicateUids } = require('../../backend/dashboard/mail')
+  const { findDuplicateUids } = require('../../features/mail/backend/mail')
   const m = (uid, size, env = {}) => ({
     uid, size,
     envelope: { from: [{ address: 'jane@ex.com' }], to: [{ address: 'me@ex.com' }], subject: 'Report',
@@ -772,7 +772,7 @@ test('MVA-34 GET messages — sorted by date / time, latest first (not by arriva
   expect(q.body.messages.map(m => m.id)).toEqual(['1', '2'])
   expect(q.body.total).toBe(2)
 
-  const { sortUidsByDate } = require('../../backend/dashboard/mail')
+  const { sortUidsByDate } = require('../../features/mail/backend/mail')
   expect(sortUidsByDate([{ uid: 1, envelope: { date: new Date('2026-01-01') } }, { uid: 2, envelope: { date: new Date('2026-01-01') } }])).toEqual([2, 1])
 })
 
@@ -850,7 +850,7 @@ test('MVA-37 GET message — body parts decoded in their charset (QP ISO-8859-1,
 // ---------------------------------------------------------------------------
 
 test('MVA-38 flagColor / flagChanges — Apple Mail bit encoding both ways', () => {
-  const { flagColor, flagChanges, MAIL_FLAG_COLORS } = require('../../backend/dashboard/mail')
+  const { flagColor, flagChanges, MAIL_FLAG_COLORS } = require('../../features/mail/backend/mail')
   expect(flagColor(new Set(['\\Seen']))).toBe(null)
   expect(flagColor(['$MailFlagBit0'])).toBe(null)   // bits without \Flagged = not flagged
   expect(flagColor(['\\Flagged'])).toBe('red')
@@ -1028,7 +1028,7 @@ test('MVA-44 GET attachment/:part/event — ICS attachment parsed; nameless text
 // Conversations (threads across folders)
 // ---------------------------------------------------------------------------
 
-const { buildThreads } = require('../../backend/dashboard/mail.js')
+const { buildThreads } = require('../../features/mail/backend/mail.js')
 
 test('MVA-45 buildThreads — reply chain, own headers win, missing ancestors, cycles, copies, no Message-ID', () => {
   const t = buildThreads([

@@ -8,12 +8,12 @@ const _MV_NO_ROLLUP     = new Set(['\\Trash', '\\Junk']);   // unread counts not
 const _MV_WIDTHS_KEY    = 'mail-view-widths';
 const _MV_SORT_KEY      = 'mail-view-sort';
 const _MV_LIGHT_KEY     = 'mail-view-light';   // '1': the reader shows mails on white also in dark mode
-const _MV_SORTS         = ['date', 'date-asc', 'from'];   // = MAIL_SORTS in backend/dashboard/mail.js
+const _MV_SORTS         = ['date', 'date-asc', 'from'];   // = MAIL_SORTS in features/mail/backend/mail.js
 const _MV_READ_DELAY_MS = 5000;   // an unread message counts as read once it stayed open this long (alone)
 const _MV_THREADS_KEY   = 'mail-view-threads';       // '1': the list groups conversations
 const _MV_TSTRIP_KEY    = 'mail-view-thread-open';   // '1': the reader's conversation tree is expanded
 const _MV_MAX_DEPTH     = 6;      // deeper replies are indented like this level
-// Trash / spam folders offering "Empty folder" (same rules as isEmptyableFolder in backend/dashboard/mail.js)
+// Trash / spam folders offering "Empty folder" (same rules as isEmptyableFolder in features/mail/backend/mail.js)
 const _MV_EMPTYABLE_USES  = new Set(['\\Trash', '\\Junk']);
 const _MV_EMPTYABLE_NAMES = new Set([
   'trash', 'spam', 'junk', 'junk-e-mail', 'junk e-mail', 'junk-mail', 'gelöschte elemente',
@@ -2171,7 +2171,7 @@ function _mvAddrKey(str) {
 
 /**
  * Duplicates among the loaded messages — the rules of the folder menu's "Delete duplicates" (findDuplicateUids
- * in backend/dashboard/mail.js): same sender, To, subject, exact date / time and Message-ID (size when there is
+ * in features/mail/backend/mail.js): same sender, To, subject, exact date / time and Message-ID (size when there is
  * none). The largest copy of each group is the original (ties: lowest UID); returns the ids of the others. Pure.
  */
 function _mvDuplicateIds(msgs) {

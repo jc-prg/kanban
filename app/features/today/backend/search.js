@@ -2,13 +2,13 @@
 // "Today" search widget: one function per source. Title mode matches the title + subtitle of an
 // element (card text / column, note title / folders, event title / location, application job
 // title / company); full text adds every text field (never attachments). All words must match,
-// case- and accent-insensitive. Mail searches IMAP server-side (dashboard/mail.js#searchMailAccount).
+// case- and accent-insensitive. Mail searches IMAP server-side (features/mail/backend/mail.js#searchMailAccount).
 const { getCouch }                        = require('../../../backend/db');
 const { DB_PREFIX, DOC_ID, NOTES_DOC_ID } = require('../../../backend/config');
 const { cardItem }                        = require('./cards');
 const { fetchApplicationList, applicationItem, publicBase } = require('./cvapp');
-const { fetchRawEvents, filterRange }     = require('../../../backend/dashboard/calendar');
-const { searchMailAccount }               = require('../../../backend/dashboard/mail');
+const { fetchRawEvents, filterRange }     = require('../../calendar/backend/calendar');
+const { searchMailAccount }               = require('../../mail/backend/mail');
 const { freshenWebdavNotes }              = require('../../../notes-webdav/backend/webdav-handlers');
 // Matching rules shared with the MCP search tools (integrations/tools/)
 const { fold, queryWords, matchesAll, isSectionHeader, cardFields, noteFields, walkNotes } = require('../../../backend/text-match');

@@ -744,7 +744,7 @@ test('DB-43 PUT /api/dashboard/calendar/:id/event/:uid — rebuilt ICS keeps car
 })
 
 test('DB-44 calendar helpers — series patch and occurrence override keep the card reference', () => {
-  const { patchMasterIcs, buildOccurrenceOverrideIcs, parseEvents } = require('../../backend/dashboard/calendar')
+  const { patchMasterIcs, buildOccurrenceOverrideIcs, parseEvents } = require('../../features/calendar/backend/calendar')
   const master = makeIcs('uid-ser@ex', '20261102T090000Z', '20261102T100000Z', 'Weekly',
     'RRULE:FREQ=WEEKLY;COUNT=4\r\nX-JC-KANBAN-CARD:cards/id-abc123')
 
@@ -789,7 +789,7 @@ function _tzSeriesIcs() {
 }
 
 test('DB-47 patchMasterIcs — dialog wall-clock times + UNTIL on a TZID series (was: invalid date-time value)', () => {
-  const { patchMasterIcs } = require('../../backend/dashboard/calendar')
+  const { patchMasterIcs } = require('../../features/calendar/backend/calendar')
   const out = patchMasterIcs(_tzSeriesIcs(), {
     title: 'Weekly', allDay: false, timezone: 'Europe/Berlin',
     start: '2026-01-20T18:30:00', end: '2026-01-20T19:30:00',
@@ -801,7 +801,7 @@ test('DB-47 patchMasterIcs — dialog wall-clock times + UNTIL on a TZID series 
 })
 
 test('DB-48 patchMasterIcs — UTC instants (calendar-view drag) converted into the master timezone', () => {
-  const { patchMasterIcs } = require('../../backend/dashboard/calendar')
+  const { patchMasterIcs } = require('../../features/calendar/backend/calendar')
   const out = patchMasterIcs(_tzSeriesIcs(), {
     title: 'Weekly', allDay: false, timezone: 'Europe/Berlin',
     start: '2026-01-21T16:30:00.000Z', end: '2026-01-21T17:30:00.000Z',
@@ -811,7 +811,7 @@ test('DB-48 patchMasterIcs — UTC instants (calendar-view drag) converted into 
 })
 
 test('DB-49 patchMasterIcs — UTC series edited with a dialog timezone gets TZID + VTIMEZONE', () => {
-  const { patchMasterIcs, parseEvents } = require('../../backend/dashboard/calendar')
+  const { patchMasterIcs, parseEvents } = require('../../features/calendar/backend/calendar')
   const master = makeIcs('uid-utc@ex', '20260120T173000Z', '20260120T183000Z', 'Weekly', 'RRULE:FREQ=WEEKLY;COUNT=3')
   const out = patchMasterIcs(master, {
     title: 'Weekly', allDay: false, timezone: 'Europe/Berlin',
@@ -826,7 +826,7 @@ test('DB-49 patchMasterIcs — UTC series edited with a dialog timezone gets TZI
 })
 
 test('DB-50 _buildVTimezone — yearly RRULEs from 1970 (northern + southern hemisphere, no DST)', () => {
-  const { _buildVTimezone } = require('../../backend/dashboard/calendar')
+  const { _buildVTimezone } = require('../../features/calendar/backend/calendar')
   const berlin = _buildVTimezone('Europe/Berlin')
   expect(berlin).toMatch(/BEGIN:DAYLIGHT\r\nDTSTART:19700329T020000\r\nRRULE:FREQ=YEARLY;BYMONTH=3;BYDAY=-1SU\r\nTZOFFSETFROM:\+0100\r\nTZOFFSETTO:\+0200/)
   expect(berlin).toMatch(/BEGIN:STANDARD\r\nDTSTART:19701025T030000\r\nRRULE:FREQ=YEARLY;BYMONTH=10;BYDAY=-1SU\r\nTZOFFSETFROM:\+0200\r\nTZOFFSETTO:\+0100/)
@@ -841,7 +841,7 @@ test('DB-50 _buildVTimezone — yearly RRULEs from 1970 (northern + southern hem
 })
 
 test('DB-51 parseEvents — TZID without VTIMEZONE resolves independently of the server timezone', () => {
-  const { parseEvents } = require('../../backend/dashboard/calendar')
+  const { parseEvents } = require('../../features/calendar/backend/calendar')
   const ics = tz => [
     'BEGIN:VCALENDAR', 'VERSION:2.0', 'BEGIN:VEVENT', 'UID:uid-notz@ex',
     `DTSTART;TZID=${tz}:20260120T183000`, `DTEND;TZID=${tz}:20260120T193000`, 'SUMMARY:x',
@@ -860,7 +860,7 @@ test('DB-51 parseEvents — TZID without VTIMEZONE resolves independently of the
 })
 
 test('DB-52 parseEvents — embedded VTIMEZONE from the server wins over the generated one', () => {
-  const { parseEvents } = require('../../backend/dashboard/calendar')
+  const { parseEvents } = require('../../features/calendar/backend/calendar')
   // Fictitious fixed +0300 zone under a real IANA name: the file's definition must be used
   const ics = [
     'BEGIN:VCALENDAR', 'VERSION:2.0',
@@ -893,7 +893,7 @@ test('DB-53 calendar feeds in a legacy charset: Content-Type charset honoured, i
 // ---- Recurrence: aligned iterator start for long-running series (performance) ----
 
 test('DB-54 parseEvents — old DAILY / WEEKLY series: same occurrences as a full walk, override and EXDATE kept', () => {
-  const { parseEvents } = require('../../backend/dashboard/calendar')
+  const { parseEvents } = require('../../features/calendar/backend/calendar')
   const ics = (dtstart, rrule, extra = '') => `BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VEVENT\r\nUID:s@x\r\n` +
     `DTSTART;TZID=Europe/Berlin:${dtstart}\r\nDTEND;TZID=Europe/Berlin:${dtstart.slice(0, 9)}235900\r\n` +
     `RRULE:${rrule}\r\nSUMMARY:S\r\n${extra}END:VEVENT\r\nEND:VCALENDAR\r\n`
@@ -925,7 +925,7 @@ test('DB-54 parseEvents — old DAILY / WEEKLY series: same occurrences as a ful
 })
 
 test('DB-55 calendar cache: servers with a ctag are answered from the cache (≤ 60 s without a request, then a tag check); writes clear it', async () => {
-  const { clearCalendarEventCache } = require('../../backend/dashboard/calendar')
+  const { clearCalendarEventCache } = require('../../features/calendar/backend/calendar')
   clearCalendarEventCache()
   _storedConfig = { mailAccounts: [], calendarAccounts: [_calAccount({ id: 'ca-tag' })] }
   const ics = makeIcs('uid-tag@ex', '20260304T090000Z', '20260304T100000Z', 'Tagged')
@@ -963,7 +963,7 @@ test('DB-55 calendar cache: servers with a ctag are answered from the cache (≤
 })
 
 test('DB-56 calendar cache: ?fresh=1 (Refresh button) skips the 60 s window — tag checked, REPORT only when it changed', async () => {
-  const { clearCalendarEventCache } = require('../../backend/dashboard/calendar')
+  const { clearCalendarEventCache } = require('../../features/calendar/backend/calendar')
   clearCalendarEventCache()
   _storedConfig = { mailAccounts: [], calendarAccounts: [_calAccount({ id: 'ca-fr' })] }
   const ics = makeIcs('uid-fr@ex', '20260304T090000Z', '20260304T100000Z', 'Fresh')
