@@ -2,8 +2,8 @@
 /**
  * Today "Quick access" widget — QA-1 … QA-11
  *
- * Icon discovery / ranking (pure helpers of backend/today/quickaccess.js), the icon routes of
- * routes/today.js (fetch with a stubbed global fetch, upload, serve) and orphan pruning.
+ * Icon discovery / ranking (pure helpers of features/today/backend/quickaccess.js), the icon routes of
+ * features/today/backend/router.js (fetch with a stubbed global fetch, upload, serve) and orphan pruning.
  * TODAY_ICONS_DIR points to a temp dir (config.js replaced via require.cache); db.js /
  * global-db.js are mocked as in today.test.js.
  */
@@ -46,8 +46,8 @@ require.cache[GLOBAL_DB_MODULE] = {
 
 const app = express()
 app.use(express.json())
-app.use('/api', require('../../backend/routes/today'))
-const qa = require('../../backend/today/quickaccess')
+app.use('/api', require('../../features/today/backend/router'))
+const qa = require('../../features/today/backend/quickaccess')
 
 const PNG  = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.from('fake-png-body')])
 const PNG2 = Buffer.concat([PNG, Buffer.from('-other')])

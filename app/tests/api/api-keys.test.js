@@ -76,7 +76,7 @@ app.use('/api', require('../../backend/routes/api-keys'))
 app.use('/api', require('../../backend/routes/prompts'))
 app.use('/api', require('../../backend/routes/mcp'))
 app.use('/api', require('../../features/stickies/backend/router'))
-app.use('/api', require('../../backend/routes/today'))
+app.use('/api', require('../../features/today/backend/router'))
 const ENV = { 'x-api-key': process.env.API_KEY }
 
 async function createKey(body) {

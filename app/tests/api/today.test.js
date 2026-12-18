@@ -2,7 +2,7 @@
 /**
  * Today page API tests — TD-1 … TD-22
  *
- * routes/today.js is mounted on its own with db.js / global-db.js replaced via require.cache;
+ * features/today/backend/router.js is mounted on its own with db.js / global-db.js replaced via require.cache;
  * Open-Meteo and the CV-App are mocked with vi.stubGlobal('fetch').
  */
 
@@ -56,9 +56,9 @@ require.cache[GLOBAL_DB_MODULE] = {
 
 const app = express()
 app.use(express.json())
-app.use('/api', require('../../backend/routes/today'))
-const { _clearCache: clearWeather }  = require('../../backend/today/weather')
-const { _clearCache: clearCvApp }    = require('../../backend/today/cvapp')
+app.use('/api', require('../../features/today/backend/router'))
+const { _clearCache: clearWeather }  = require('../../features/today/backend/weather')
+const { _clearCache: clearCvApp }    = require('../../features/today/backend/cvapp')
 
 const card = (id, extra = {}) => ({ id, text: `Card ${id}`, ...extra })
 
@@ -286,7 +286,7 @@ test('TD-25 /today/weather?place: first geocoding hit → its forecast with plac
 })
 
 test('TD-26 weatherLabel: WMO codes → text', () => {
-  const { weatherLabel } = require('../../backend/today/weather')
+  const { weatherLabel } = require('../../features/today/backend/weather')
   expect([0, 1, 2, 3, 45, 53, 63, 75, 81, 86, 95].map(weatherLabel)).toEqual(
     ['Clear', 'Mostly clear', 'Partly cloudy', 'Overcast', 'Fog', 'Drizzle', 'Rain', 'Snow', 'Showers', 'Snow showers', 'Thunderstorm'])
   expect(weatherLabel(null)).toBe('')

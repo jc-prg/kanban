@@ -1,11 +1,11 @@
 'use strict';
 // "Today" provider: note page trees (titles only) of all active (non-archived) boards, from the
 // CouchDB copy (WebDAV boards: the index of the files, checked against the server first), with a `webdav` flag per board.
-const { getCouch }                        = require('../db');
-const { getWebdavDb, getWebdavAccounts }  = require('../global-db');
-const { DB_PREFIX, DOC_ID, NOTES_DOC_ID } = require('../config');
-const { cachedGet, sharedDbList } = require('../shared-reads');
-const { freshenWebdavNotes }              = require('../../notes-webdav/backend/webdav-handlers');
+const { getCouch }                        = require('../../../backend/db');
+const { getWebdavDb, getWebdavAccounts }  = require('../../../backend/global-db');
+const { DB_PREFIX, DOC_ID, NOTES_DOC_ID } = require('../../../backend/config');
+const { cachedGet, sharedDbList } = require('../../../backend/shared-reads');
+const { freshenWebdavNotes }              = require('../../../notes-webdav/backend/webdav-handlers');
 
 const MAX_DEPTH = 8;
 

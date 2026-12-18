@@ -370,7 +370,7 @@ function _todayWeather() {
 // { title, desc, settings? (block [data-wset=<id>] in Settings → Today), load() → data, render(body, data),
 //   actions?() → [{ icon, title, run }], scales? (content scales to the tile height instead of scrolling:
 //   an "available" tile takes the column's remaining space, its content never makes the column overflow) }
-// A new source = an optional backend provider (routes/today.js PROVIDERS) + one entry here.
+// A new source = an optional backend provider (features/today/backend/router.js PROVIDERS) + one entry here.
 
 const TODAY_TILES = {
   agenda: {
@@ -2205,7 +2205,7 @@ function _todayFitBoards(body) {
 
 // ---- Quick access ----
 // Entries live in the Today config (`widgets.quickaccess`); fetched icons are stored on the server
-// (routes/today.js, content-addressed → cached by the browser for good).
+// (features/today/backend/router.js, content-addressed → cached by the browser for good).
 
 const _TODAY_QA_SIZES = ['s', 'm', 'l'];
 

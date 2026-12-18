@@ -405,7 +405,7 @@ const validateStickyUpdate = ajv.compile({
 });
 
 // ---- Today page config (/today) ----
-// Stored Quick access icon: content-addressed name (today/quickaccess.js)
+// Stored Quick access icon: content-addressed name (features/today/backend/quickaccess.js)
 const QA_ICON_FILE = /^qa-[a-f0-9]{16}\.(png|ico|svg|jpg|webp|gif)$/;
 const _todayLayoutSchema = {
   type: 'object', required: ['columns', 'tiles'], additionalProperties: false,

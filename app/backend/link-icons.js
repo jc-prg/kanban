@@ -9,7 +9,7 @@ const fs     = require('fs');
 const path   = require('path');
 const crypto = require('crypto');
 const { LINK_ICONS_DIR } = require('./config');
-const { findIcon }       = require('./today/quickaccess');
+const { findIcon }       = require('../features/today/backend/quickaccess');
 
 const HIT_TTL      = 30 * 24 * 60 * 60 * 1000;   // refetched in the background afterwards
 const MISS_TTL     = 24 * 60 * 60 * 1000;        // hosts without icon asked again after a day

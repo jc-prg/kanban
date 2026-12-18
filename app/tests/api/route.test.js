@@ -2,8 +2,8 @@
 /**
  * Today "Map" widget (place search + routes) — RT-1 … RT-8
  *
- * backend/today/route.js (Nominatim geocoding / reverse, FOSSGIS OSRM, Transitous) through the
- * routes of routes/today.js, with a stubbed global fetch. db.js / global-db.js mocked as in
+ * features/today/backend/route.js (Nominatim geocoding / reverse, FOSSGIS OSRM, Transitous) through the
+ * routes of features/today/backend/router.js, with a stubbed global fetch. db.js / global-db.js mocked as in
  * quickaccess.test.js.
  */
 
@@ -36,8 +36,8 @@ require.cache[GLOBAL_DB_MODULE] = {
 
 const app = express()
 app.use(express.json())
-app.use('/api', require('../../backend/routes/today'))
-const rt = require('../../backend/today/route')
+app.use('/api', require('../../features/today/backend/router'))
+const rt = require('../../features/today/backend/route')
 
 /** Stub fetch: handler(url) → { status?, body }; records URL + headers. */
 function stubFetch(handler) {

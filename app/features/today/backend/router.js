@@ -3,19 +3,19 @@
 const express = require('express');
 const multer  = require('multer');
 const router  = express.Router();
-const { writeRateLimit, uploadRateLimit }  = require('../auth');
-const { withHandler }                      = require('../db');
-const { getTodayConfig, saveTodayConfig, getDashboardConfig } = require('../global-db');
-const { validateTodayConfig, QA_ICON_FILE, schemaError } = require('../schemas');
-const { TODAY_ICONS_DIR }                  = require('../config');
-const { defaultTodayConfig, BREAKPOINTS }  = require('../today/defaults');
-const { fetchTodayCards }                  = require('../today/cards');
-const { fetchWeather, geocode }            = require('../today/weather');
-const { fetchApplications }                = require('../today/cvapp');
-const { fetchNoteTrees }                   = require('../today/notes');
-const { fetchIcon, saveIcon, pruneIcons, MAX_ICON } = require('../today/quickaccess');
-const search                               = require('../today/search');
-const routeGeo                             = require('../today/route');
+const { writeRateLimit, uploadRateLimit }  = require('../../../backend/auth');
+const { withHandler }                      = require('../../../backend/db');
+const { getTodayConfig, saveTodayConfig, getDashboardConfig } = require('../../../backend/global-db');
+const { validateTodayConfig, QA_ICON_FILE, schemaError } = require('../../../backend/schemas');
+const { TODAY_ICONS_DIR }                  = require('../../../backend/config');
+const { defaultTodayConfig, BREAKPOINTS }  = require('./defaults');
+const { fetchTodayCards }                  = require('./cards');
+const { fetchWeather, geocode }            = require('./weather');
+const { fetchApplications }                = require('./cvapp');
+const { fetchNoteTrees }                   = require('./notes');
+const { fetchIcon, saveIcon, pruneIcons, MAX_ICON } = require('./quickaccess');
+const search                               = require('./search');
+const routeGeo                             = require('./route');
 
 const _ISO_DAY = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -306,7 +306,7 @@ router.get('/today/geocode', withHandler(async (req, res) => {
   }
 }));
 
-// ---- Route widget: place search, reverse lookup, routes (today/route.js) ----
+// ---- Route widget: place search, reverse lookup, routes (features/today/backend/route.js) ----
 
 const _num = v => (typeof v === 'string' && v.trim() !== '' ? Number(v) : NaN);
 const _validLatLon = (lat, lon) => Number.isFinite(lat) && Number.isFinite(lon) && Math.abs(lat) <= 90 && Math.abs(lon) <= 180;

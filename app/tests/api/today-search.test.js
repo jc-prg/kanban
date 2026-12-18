@@ -2,7 +2,7 @@
 /**
  * Today search widget / Find dialog API — TS-1 … TS-13
  *
- * routes/today.js mounted on its own; db.js / global-db.js and imapflow replaced via require.cache.
+ * features/today/backend/router.js mounted on its own; db.js / global-db.js and imapflow replaced via require.cache.
  * The calendar (iCal URL) and the CV-App are served by a stubbed global fetch.
  */
 
@@ -89,9 +89,9 @@ require.cache[IMAPFLOW_MODULE] = {
 
 const app = express()
 app.use(express.json())
-app.use('/api', require('../../backend/routes/today'))
-const search = require('../../backend/today/search')
-const { _clearCache: clearCvApp } = require('../../backend/today/cvapp')
+app.use('/api', require('../../features/today/backend/router'))
+const search = require('../../features/today/backend/search')
+const { _clearCache: clearCvApp } = require('../../features/today/backend/cvapp')
 
 const get = (type, q, extra = '') => request(app).get(`/api/today/search/${type}?q=${encodeURIComponent(q)}${extra}`)
 

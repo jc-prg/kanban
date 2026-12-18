@@ -6,8 +6,8 @@
 const fs     = require('fs');
 const path   = require('path');
 const crypto = require('crypto');
-const { TODAY_ICONS_DIR } = require('../config');
-const { QA_ICON_FILE }    = require('../schemas');
+const { TODAY_ICONS_DIR } = require('../../../backend/config');
+const { QA_ICON_FILE }    = require('../../../backend/schemas');
 
 const TIMEOUT_MS   = 10_000;
 const MAX_HTML     = 1024 * 1024;

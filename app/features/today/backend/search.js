@@ -3,15 +3,15 @@
 // element (card text / column, note title / folders, event title / location, application job
 // title / company); full text adds every text field (never attachments). All words must match,
 // case- and accent-insensitive. Mail searches IMAP server-side (dashboard/mail.js#searchMailAccount).
-const { getCouch }                        = require('../db');
-const { DB_PREFIX, DOC_ID, NOTES_DOC_ID } = require('../config');
+const { getCouch }                        = require('../../../backend/db');
+const { DB_PREFIX, DOC_ID, NOTES_DOC_ID } = require('../../../backend/config');
 const { cardItem }                        = require('./cards');
 const { fetchApplicationList, applicationItem, publicBase } = require('./cvapp');
-const { fetchRawEvents, filterRange }     = require('../dashboard/calendar');
-const { searchMailAccount }               = require('../dashboard/mail');
-const { freshenWebdavNotes }              = require('../../notes-webdav/backend/webdav-handlers');
+const { fetchRawEvents, filterRange }     = require('../../../backend/dashboard/calendar');
+const { searchMailAccount }               = require('../../../backend/dashboard/mail');
+const { freshenWebdavNotes }              = require('../../../notes-webdav/backend/webdav-handlers');
 // Matching rules shared with the MCP search tools (integrations/tools/)
-const { fold, queryWords, matchesAll, isSectionHeader, cardFields, noteFields, walkNotes } = require('../text-match');
+const { fold, queryWords, matchesAll, isSectionHeader, cardFields, noteFields, walkNotes } = require('../../../backend/text-match');
 
 const LIMIT       = 50;
 const CAL_DAYS    = 365;              // events today − 1 year … today + 1 year

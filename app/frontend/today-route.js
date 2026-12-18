@@ -2,7 +2,7 @@
 // Map widget (TODAY_TILES.map): square OpenStreetMap map, below it "Place" (search a place / address)
 // and "Route" (by car, on foot, by bike or by public transport). Same approach as the CV-App's Suchradius view: the server
 // proxies Nominatim (search / reverse), FOSSGIS OSRM (car / bike / foot) and Transitous (transit) —
-// /api/today/route*, backend/today/route.js. Leaflet is loaded on first use (vendor-libs/leaflet).
+// /api/today/route*, features/today/backend/route.js. Leaflet is loaded on first use (vendor-libs/leaflet).
 //
 // One planner (_rtCreate) per container: the tile body, and the full-screen panel #routeView that
 // event locations open (openRouteTo — event detail panel, agenda rows; also on board pages).

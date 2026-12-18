@@ -212,7 +212,7 @@ site.use('/api', createNotesRouter({ adapter: notesAdapter, withBoard, withExist
 site.use('/api', require('./routes/attachments'));
 site.use('/api', require('./routes/dashboard'));
 site.use('/api', require('./routes/appearance'));
-site.use('/api', require('./routes/today'));
+site.use('/api', require('../features/today/backend/router'));
 site.use('/api', require('../features/stickies/backend/router'));
 site.use('/api', createAccountsRouter({ adapter: notesAdapter, writeRateLimit }));
 site.use('/api', require('./routes/recurring'));

@@ -1,9 +1,9 @@
 'use strict';
 /** Weather tool (data kind `weather`, global, read only): Today widget location or any place. */
-const { weatherLabel } = require('../../backend/today/weather');
+const { weatherLabel } = require('../../features/today/backend/weather');
 const { ok } = require('./answer');
 
-// WMO code → text (today/weather.js; empty → left out)
+// WMO code → text (features/today/backend/weather.js; empty → left out)
 const sky = code => weatherLabel(code) || undefined;
 const hhmm = t => (typeof t === "string" && t.length >= 16 ? t.slice(11, 16) : undefined);
 const dayBrief = d => d && { date: d.date, min: d.min, max: d.max, sky: sky(d.code), rain: d.precipMax };

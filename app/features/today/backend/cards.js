@@ -1,8 +1,8 @@
 'use strict';
 // "Today" provider: date-relevant cards across all active (non-archived) boards.
-const { getCouch }         = require('../db');
-const { DB_PREFIX, DOC_ID } = require('../config');
-const { cachedGet, sharedDbList } = require('../shared-reads');
+const { getCouch }         = require('../../../backend/db');
+const { DB_PREFIX, DOC_ID } = require('../../../backend/config');
+const { cachedGet, sharedDbList } = require('../../../backend/shared-reads');
 
 const MAX_PER_LIST = 50;
 
