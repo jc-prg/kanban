@@ -28,7 +28,7 @@ module.exports = (z, { api }) => {
     description:
       "Notes tree of a board: folders and pages with id and title (texts: get_note; finding pages: search_notes). On WebDAV boards the " +
       "server is checked first; if unreachable the app's last copy is returned marked stale.",
-    input: { board: z.string().describe("Board name") },
+    input: { board: z.string().describe("Board name as in list_boards (lowercase, e.g. \"jobs\")") },
     run: async ({ board }) => {
       const notes = await api("GET", `/api/${b(board)}/notes?wait=1`);
       if (notes.source !== "webdav") return ok({ source: "database", stale: false, items: noteTree(notes.items) });
@@ -65,7 +65,7 @@ module.exports = (z, { api }) => {
     description:
       "Get the full text of one note page (id from get_notes). On WebDAV boards the file is read from the server.",
     input: {
-      board:   z.string().describe("Board name"),
+      board:   z.string().describe("Board name as in list_boards (lowercase, e.g. \"jobs\")"),
       page_id: z.string().describe("Page id, e.g. n-abc123"),
     },
     run: async ({ board, page_id }) => {
@@ -93,7 +93,7 @@ module.exports = (z, { api }) => {
     input: {
       query:           z.string().optional().describe("Search words"),
       match:           z.enum(["title", "full"]).optional().describe("title = title + folders; full (default) adds text and link"),
-      board:           z.string().optional().describe("Only this board"),
+      board:           z.string().optional().describe("Only this board (name as in list_boards)"),
       folder_id:       z.string().optional().describe("Only pages in this folder (and its subfolders)"),
       date:            z.object({
         from: z.string().regex(DAY).optional().describe("YYYY-MM-DD, inclusive"),
@@ -151,7 +151,7 @@ module.exports = (z, { api }) => {
       "Files attached to a note page as {name, size, scope} (scope folder = other files of its folder); with name: " +
       "that file's text (text files, max_chars per call, next_offset to continue) or only its type for binary files.",
     input: {
-      board:     z.string().describe("Board name"),
+      board:     z.string().describe("Board name as in list_boards (lowercase, e.g. \"jobs\")"),
       page_id:   z.string().describe("Page id"),
       name:      z.string().optional().describe("File name to read"),
       max_chars: z.number().int().min(100).max(50000).optional().describe("Characters per call (default 4000)"),
@@ -165,7 +165,7 @@ module.exports = (z, { api }) => {
     description:
       "Create a note page (Markdown). Without folder_id it is created at the top level.",
     input: {
-      board:     z.string().describe("Board name"),
+      board:     z.string().describe("Board name as in list_boards (lowercase, e.g. \"jobs\")"),
       title:     z.string().min(1).describe("Page title (on WebDAV boards also the file name)"),
       content:   z.string().optional().describe("Markdown text"),
       link:      z.string().optional().describe("URL to attach to the page"),
@@ -184,7 +184,7 @@ module.exports = (z, { api }) => {
     description:
       "Change a note page: title (renames it), content (replaces the whole Markdown text) and / or link.",
     input: {
-      board:   z.string().describe("Board name"),
+      board:   z.string().describe("Board name as in list_boards (lowercase, e.g. \"jobs\")"),
       page_id: z.string().describe("Page id"),
       title:   z.string().min(1).optional().describe("New title"),
       content: z.string().optional().describe("New full Markdown text"),
@@ -205,7 +205,7 @@ module.exports = (z, { api }) => {
     description:
       "Move a note page into another folder (folder_id from get_notes; omit for the top level).",
     input: {
-      board:     z.string().describe("Board name"),
+      board:     z.string().describe("Board name as in list_boards (lowercase, e.g. \"jobs\")"),
       page_id:   z.string().describe("Page id"),
       folder_id: z.string().optional().describe("Target folder id; omit for the top level"),
     },
@@ -219,7 +219,7 @@ module.exports = (z, { api }) => {
     description:
       "Delete a note page (on WebDAV boards the file and attachments only it uses are deleted on the server).",
     input: {
-      board:   z.string().describe("Board name"),
+      board:   z.string().describe("Board name as in list_boards (lowercase, e.g. \"jobs\")"),
       page_id: z.string().describe("Page id"),
     },
     run: async ({ board, page_id }) => {
@@ -232,7 +232,7 @@ module.exports = (z, { api }) => {
     description:
       "Create a notes folder. Without parent_id it is created at the top level.",
     input: {
-      board:     z.string().describe("Board name"),
+      board:     z.string().describe("Board name as in list_boards (lowercase, e.g. \"jobs\")"),
       title:     z.string().min(1).describe("Folder name"),
       parent_id: z.string().optional().describe("Parent folder id"),
     },
@@ -247,7 +247,7 @@ module.exports = (z, { api }) => {
     description:
       "Delete a notes folder with everything in it.",
     input: {
-      board:     z.string().describe("Board name"),
+      board:     z.string().describe("Board name as in list_boards (lowercase, e.g. \"jobs\")"),
       folder_id: z.string().describe("Folder id"),
     },
     run: async ({ board, folder_id }) => {

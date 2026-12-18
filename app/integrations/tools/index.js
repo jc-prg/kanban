@@ -15,9 +15,31 @@ const { prune, isTextType } = require('./answer');
 
 const GROUPS = [require('./cards'), require('./notes'), require('./stickies'), require('./weather')];
 
-/** All tool definitions, bound to `ctx` ({ api }). */
+const BOARD_NAME = /^[a-z0-9][a-z0-9-]*$/;
+
+/**
+ * Board argument → the board's name. Clients (AI assistants) often pass a display spelling ("Jobs", "My Board",
+ * "my_board"); board names are lowercase letters, digits and "-". A valid name passes unchanged without a request;
+ * anything else is matched case-insensitively ("-" for spaces / "_") against GET /api/boards, else the tool fails
+ * with the list of names — instead of the access key check's "route not available" (api-keys.js).
+ */
+async function resolveBoard(api, board) {
+  if (board === undefined || board === null) return board;
+  const raw = String(board).trim();
+  if (BOARD_NAME.test(raw)) return raw;
+  const names = ((await api("GET", "/api/boards")) || []).map(x => x.name);
+  const want = raw.toLowerCase();
+  const hit = names.find(n => n === want) || names.find(n => n === want.replace(/[\s_]+/g, "-"));
+  if (hit) return hit;
+  throw new Error(`Unknown board "${raw}". Board names: ${names.join(", ") || "(none)"}`);
+}
+
+/** All tool definitions, bound to `ctx` ({ api }); a `board` argument is resolved first (resolveBoard). */
 function allTools(z, ctx) {
-  return GROUPS.flatMap(g => g(z, ctx));
+  return GROUPS.flatMap(g => g(z, ctx)).map(t => ({
+    ...t,
+    run: async args => t.run(args && args.board !== undefined ? { ...args, board: await resolveBoard(ctx.api, args.board) } : args),
+  }));
 }
 
 // Data kind and write flag per tool — tools a key may not use are not offered (GET /api/auth/key-info)
@@ -58,6 +80,7 @@ const INSTRUCTIONS = [
 ].join("\n");
 
 module.exports = {
+  resolveBoard,
   TOOL_RIGHTS, INSTRUCTIONS, toolAllowed, toolsFor, registerTools, isTextType, prune,
   cardBrief: require('./cards').cardBrief, noteTree: require('./notes').noteTree,
 };

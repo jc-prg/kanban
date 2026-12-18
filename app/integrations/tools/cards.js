@@ -57,7 +57,7 @@ module.exports = (z, { api }) => {
       "unless include_done. Paged: limit (default 100) / offset over all returned cards; next_offset when more. " +
       "Details of one card: get_card. Finding cards: search_cards.",
     input: {
-      board:        z.string().describe("Board name"),
+      board:        z.string().describe("Board name as in list_boards (lowercase, e.g. \"jobs\")"),
       column:       z.string().optional().describe("Only this column (title, case-insensitive)"),
       include_done: z.boolean().optional().describe("Include done cards"),
       fields:       z.array(z.enum(CARD_EXTRA)).optional().describe("Extra card fields (description is shortened)"),
@@ -93,7 +93,7 @@ module.exports = (z, { api }) => {
       "One card: all fields (description, link, dates, location, unread, attachments as {name, size}) and its " +
       "column; the move history as {count, last} unless fields includes \"moves\". fields limits the answer.",
     input: {
-      board:   z.string().describe("Board name"),
+      board:   z.string().describe("Board name as in list_boards (lowercase, e.g. \"jobs\")"),
       card_id: z.string().describe("Card id"),
       fields:  z.array(z.string()).optional().describe("Only these fields, e.g. [\"description\",\"attachments\",\"moves\"]"),
     },
@@ -124,7 +124,7 @@ module.exports = (z, { api }) => {
     input: {
       query:           z.string().optional().describe("Search words"),
       match:           z.enum(["title", "full"]).optional().describe("title = title + column; full (default) adds description, link, location"),
-      board:           z.string().optional().describe("Only this board"),
+      board:           z.string().optional().describe("Only this board (name as in list_boards)"),
       column:          z.string().optional().describe("Only this column (title, case-insensitive)"),
       priority:        z.array(z.number().int().min(1).max(5)).optional().describe("Only these priorities, e.g. [1,2]"),
       status:          z.enum(["open", "done", "all"]).optional().describe("Default open"),
@@ -184,7 +184,7 @@ module.exports = (z, { api }) => {
       "Files attached to a card as {name, size}; with name: that file's text (text files, max_chars per call, " +
       "next_offset to continue) or only its type for binary files.",
     input: {
-      board:     z.string().describe("Board name"),
+      board:     z.string().describe("Board name as in list_boards (lowercase, e.g. \"jobs\")"),
       card_id:   z.string().describe("Card id"),
       name:      z.string().optional().describe("File name to read"),
       max_chars: z.number().int().min(100).max(50000).optional().describe("Characters per call (default 4000)"),
@@ -198,7 +198,7 @@ module.exports = (z, { api }) => {
     description:
       "Add a card at the top of the board's Inbox column. Returns its id.",
     input: {
-      board:       z.string().describe("Board name"),
+      board:       z.string().describe("Board name as in list_boards (lowercase, e.g. \"jobs\")"),
       text:        z.string().min(1).describe("Card title"),
       description: z.string().optional().describe("Markdown description"),
       priority:    z.number().int().min(1).max(5).optional().describe("1 (highest) – 5 (lowest)"),
@@ -221,7 +221,7 @@ module.exports = (z, { api }) => {
     description:
       "Move a card to another column (by card_id; card_text = exact title as fallback).",
     input: {
-      board:     z.string().describe("Board name"),
+      board:     z.string().describe("Board name as in list_boards (lowercase, e.g. \"jobs\")"),
       card_id:   z.string().optional().describe("Card id (preferred)"),
       card_text: z.string().optional().describe("Exact card title (when no card_id)"),
       to_column: z.string().describe("Target column (case-insensitive)"),
@@ -245,7 +245,7 @@ module.exports = (z, { api }) => {
     description:
       "Change fields of a card; only the given fields change (\"\" clears, priority 0 clears).",
     input: {
-      board:       z.string().describe("Board name"),
+      board:       z.string().describe("Board name as in list_boards (lowercase, e.g. \"jobs\")"),
       card_id:     z.string().describe("Card id"),
       text:        z.string().min(1).optional().describe("Title"),
       description: z.string().optional().describe("Markdown description"),
@@ -273,7 +273,7 @@ module.exports = (z, { api }) => {
     description:
       "Delete a card.",
     input: {
-      board:   z.string().describe("Board name"),
+      board:   z.string().describe("Board name as in list_boards (lowercase, e.g. \"jobs\")"),
       card_id: z.string().describe("Card id"),
     },
     run: async ({ board, card_id }) => {

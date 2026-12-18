@@ -160,11 +160,60 @@ describe("get_board", () => {
     expect(p2.columns[0].count).toBe(2);   // counts stay complete
   });
 
-  it("URL-encodes board name", async () => {
+  it("a valid board name is used as is — no extra request", async () => {
     mockFetch({ body: BOARD });
     const client = await createClient();
-    await client.callTool({ name: "get_board", arguments: { board: "my board" } });
-    expect(fetchMock().mock.calls[0][0]).toBe(`${BASE}/api/my%20board/board`);
+    parse(await client.callTool({ name: "get_board", arguments: { board: "work" } }));
+    expect(fetchMock().mock.calls.map(c => c[0])).toEqual([`${BASE}/api/work/board`]);
+  });
+});
+
+describe("board names (resolveBoard)", () => {
+  const LIST = [{ name: "work" }, { name: "my-board" }, { name: "old" }];
+
+  it("display spellings resolve to the board name: case, spaces, underscores", async () => {
+    for (const given of ["Work", " WORK ", "My Board", "my_board", "MY-BOARD"]) {
+      mockFetch({ body: LIST }, { body: BOARD });
+      const client = await createClient();
+      parse(await client.callTool({ name: "get_board", arguments: { board: given } }));
+      const urls = fetchMock().mock.calls.map(c => c[0]);
+      expect(urls[0]).toBe(`${BASE}/api/boards`);
+      expect(urls[1]).toMatch(given.toLowerCase().includes("work") ? `${BASE}/api/work/board` : `${BASE}/api/my-board/board`);
+    }
+  });
+
+  it("unknown board → tool error with the board names, no board request", async () => {
+    mockFetch({ body: LIST });
+    const client = await createClient();
+    const r = await client.callTool({ name: "get_board", arguments: { board: "Jobs" } });
+    expect(r.isError).toBe(true);
+    expect(r.content[0].text).toContain('Unknown board "Jobs". Board names: work, my-board, old');
+    expect(fetchMock().mock.calls).toHaveLength(1);
+  });
+
+  it("every tool with a board argument resolves it (search filter, notes, writes)", async () => {
+    mockFetch({ body: LIST }, { body: BOARD });
+    let client = await createClient();
+    await client.callTool({ name: "search_cards", arguments: { board: "Work", query: "bug" } });
+    expect(fetchMock().mock.calls[1][0]).toBe(`${BASE}/api/work/board`);
+
+    mockFetch({ body: LIST }, { body: NOTES });
+    client = await createClient();
+    await client.callTool({ name: "get_notes", arguments: { board: "My Board" } });
+    expect(fetchMock().mock.calls[1][0]).toBe(`${BASE}/api/my-board/notes?wait=1`);
+
+    mockFetch({ body: LIST }, { body: { ok: true } });
+    client = await createClient();
+    await client.callTool({ name: "delete_card", arguments: { board: "WORK", card_id: "id-abc123" } });
+    expect(fetchMock().mock.calls[1][0]).toBe(`${BASE}/api/work/card/id-abc123`);
+  });
+
+  it("resolveBoard: valid names untouched without a request; undefined stays undefined", async () => {
+    const { resolveBoard } = createRequire(import.meta.url)("../../integrations/tools/index.js");
+    const api = vi.fn();
+    expect(await resolveBoard(api, "work")).toBe("work");
+    expect(await resolveBoard(api, undefined)).toBeUndefined();
+    expect(api).not.toHaveBeenCalled();
   });
 });
 
