@@ -259,7 +259,7 @@ document.getElementById('twoFactorForm').addEventListener('submit', async () => 
   const BOARD_SECTIONS  = ['boardRenameSection', 'importSection', 'webdavSection', 'webhookSection', 'boardApiSection', 'recurringSection',
                            'boardExportSection', 'archiveSection', 'boardDeleteSection'];
   const GLOBAL_SECTIONS = ['dbSection', 'appearanceSection', 'todaySection', 'templatesSection', 'accountsSection',
-                           'apiKeySection', 'colorPaletteSection', 'iconLibrarySection', 'promptsSection', 'aboutSection'];
+                           'apiKeySection', 'chatbotSection', 'colorPaletteSection', 'iconLibrarySection', 'promptsSection', 'aboutSection'];
   let _settingsScope = _isBoard ? 'board' : 'global';
 
   if (_isBoard) {
@@ -724,6 +724,7 @@ document.getElementById('twoFactorForm').addEventListener('submit', async () => 
       if (typeof renderRecurringList === 'function') renderRecurringList();
     } else {
       loadApiKey();
+      window.loadChatbotSettings?.();   // chatbot-host.js
       syncSkinOptions();
       loadPrompts(); renderColorPalette(); renderIconLibrary(); loadWebdavAccountsSettings(); loadMailSettings(); loadCalendarSettings(); _loadTodaySettingsSection();
       if (typeof renderTemplatesList === 'function') renderTemplatesList();

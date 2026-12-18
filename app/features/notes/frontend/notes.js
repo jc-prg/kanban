@@ -2338,6 +2338,7 @@ function initNotes(cfg) {
     findNotePage,
     findNoteItem,
     getNotesState: () => notesState,
+    getOpenNoteId: () => noteModalPageId,   // page in the note dialog (chat bot view context, chatbot-host.js)
     // Internals for unit tests (tests/unit/notes.test.js) — not for the host app
     _test: {
       buildNotesPatch, addNoteFolder, deleteNoteItem, deleteNotePage, insertPage: _insertPage,

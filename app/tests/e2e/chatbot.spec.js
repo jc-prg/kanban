@@ -1,0 +1,136 @@
+'use strict';
+/**
+ * E2E — chat bot widget (features/chatbot): the shared widget from the chatbot repo in the Kanban app.
+ *
+ * The widget files come from the chatbot repo checkout (CHATBOT_SRC, default ../../../../chatbot next to the
+ * kanban checkout) and every /api/chat/* call is mocked with page.route — no chatbot container, no Claude.
+ * Skipped when the chatbot repo is not checked out.
+ *
+ * Scenarios: E-CB-1 … E-CB-4
+ */
+const { test, expect } = require('@playwright/test');
+const fs   = require('fs');
+const path = require('path');
+
+const AUTH_STATE  = path.join(__dirname, '.auth-state.json');
+const CHATBOT_SRC = process.env.CHATBOT_SRC || path.resolve(__dirname, '../../../../chatbot');
+const WIDGET_JS   = path.join(CHATBOT_SRC, 'widget', 'chat-widget.js');
+const WIDGET_CSS  = path.join(CHATBOT_SRC, 'widget', 'chat-widget.css');
+
+test.skip(!fs.existsSync(WIDGET_JS), `chatbot repo not found at ${CHATBOT_SRC} (set CHATBOT_SRC)`);
+
+/** Mocks the chatbot service behind /api/chat/*; `state` collects the requests and holds the history. */
+async function mockChat(page, state) {
+  state.history = state.history || [];
+  state.rev = state.rev || 1;
+  state.sent = [];
+  await page.route('**/api/chat/**', async r => {
+    const url = new URL(r.request().url());
+    const p = url.pathname.replace(/^.*\/api\/chat\//, '');
+    const json = body => r.fulfill({ json: body });
+    if (p === 'widget.js')  return r.fulfill({ body: fs.readFileSync(WIDGET_JS),  contentType: 'text/javascript' });
+    if (p === 'widget.css') return r.fulfill({ body: fs.readFileSync(WIDGET_CSS), contentType: 'text/css' });
+    if (p === 'config')     return json({ enabled: true, proxy: '', timeout: 180, mcp_url: '', mcp: true, profile: 'kanban' });
+    if (p === 'status')     return json({ enabled: true, ok: true, checks: [] });
+    if (p === 'model')      return json({ model: 'sonnet' });
+    if (p === 'history') {
+      const rev = url.searchParams.get('rev');
+      if (rev && Number(rev) === state.rev) return json({ rev: state.rev, unchanged: true });
+      return json({ rev: state.rev, session_id: state.history.length ? 's-1' : null, history: state.history, usage: null,
+                    idle_ms: state.history.length ? 1000 : null, pending: null, timeout_s: 1800 });
+    }
+    if (p === 'message') {
+      const body = JSON.parse(r.request().postData());
+      state.sent.push(body);
+      // answered at once: the next history sync shows question + answer
+      state.history.push({ role: 'user', text: body.message, ts: 1 });
+      state.history.push({ role: 'assistant', text: state.answer || 'Done.', ts: 2, meta: { session_id: 's-1', elapsed_ms: 1200, total_tokens: 2000 } });
+      state.rev += 1;
+      return json({ job_id: 'j-1', session_id: 's-1' });
+    }
+    if (p === 'reset') { state.history = []; state.rev += 1; return json({ rev: state.rev, history: [], pending: null, timeout_s: 1800 }); }
+    if (p === 'log') return json({ entries: [] });
+    return r.fulfill({ status: 404, json: { detail: 'not mocked' } });
+  });
+}
+
+test.describe('chat bot widget', () => {
+  test.use({ storageState: AUTH_STATE });
+
+  test('E-CB-1 widget in the Kanban look: app panel classes, English texts, theme tokens, own storage prefix', async ({ page }) => {
+    const state = {};
+    await mockChat(page, state);
+    await page.goto('/today');
+    const bubble = page.locator('#cv-chat-bubble');
+    await expect(bubble).toBeVisible();
+    await expect(bubble).toHaveAttribute('title', 'Open assistant');
+    await bubble.click();
+    const panel = page.locator('#cv-chat-panel');
+    await expect(panel).toHaveClass(/\bpanel\b/);
+    await expect(panel).toHaveClass(/\bopen\b/);
+    await expect(page.locator('#cv-chat-header')).toHaveClass(/\bpanel-hdr\b/);
+    await expect(page.locator('#cv-chat-send')).toHaveText('Send');
+    await expect(page.locator('#cv-chat-input')).toHaveAttribute('placeholder', 'Type a message…');
+    await expect(page.locator('#cv-chat-header .cv-chat-brand')).toHaveText('Assistant');
+    const look = await page.evaluate(() => {
+      const cs = getComputedStyle(document.getElementById('cv-chat-panel'));
+      const root = getComputedStyle(document.documentElement);
+      return {
+        primary: root.getPropertyValue('--chat-primary').trim(),
+        accent: root.getPropertyValue('--accent').trim(),
+        font: cs.fontFamily,
+        ui: localStorage.getItem('kb_chat_ui'),
+        cvUi: localStorage.getItem('cv_chat_ui'),
+      };
+    });
+    expect(look.primary).toBe(look.accent);   // styles/chatbot.css maps the widget tokens to the app's
+    expect(look.primary).not.toBe('#1B3A5C'); // not the CV-App default
+    expect(look.font).toMatch(/DM Mono/);
+    expect(JSON.parse(look.ui)).toMatchObject({ open: true });
+    expect(look.cvUi).toBeNull();
+  });
+
+  test('E-CB-2 send: context + app URL go along, the answer is rendered as Markdown with a link into the app', async ({ page }) => {
+    const state = { answer: 'You have **2** boards: [jobs](http://localhost/board/jobs).' };
+    await mockChat(page, state);
+    await page.goto('/today');
+    await page.locator('#cv-chat-bubble').click();
+    await page.locator('#cv-chat-input').fill('How many boards?');
+    await page.locator('#cv-chat-send').click();
+    await expect(page.locator('.cv-msg.assistant')).toContainText('You have 2 boards');
+    await expect(page.locator('.cv-msg.assistant strong')).toHaveText('2');
+    expect(state.sent).toHaveLength(1);
+    expect(state.sent[0]).toMatchObject({ message: 'How many boards?', context: { view: 'today', area: 'Today' } });
+    expect(state.sent[0].app_url).toMatch(/^http:\/\/localhost:\d+\/$/);
+    // "New" clears the conversation for everyone (POST /reset)
+    await page.locator('#cv-chat-clear').click();
+    await expect(page.locator('.cv-msg.assistant')).toHaveCount(0);
+  });
+
+  test('E-CB-3 docked column (wide window): the page makes room via --chat-dock-r', async ({ page }) => {
+    await page.setViewportSize({ width: 1600, height: 900 });
+    await mockChat(page, {});
+    await page.addInitScript(() => localStorage.setItem('kb_chat_ui', JSON.stringify({ open: true, dock: true })));
+    await page.goto('/today');
+    await expect(page.locator('#cv-chat-panel')).toHaveClass(/cv-docked/);
+    const r = await page.evaluate(() => ({
+      pad: parseFloat(getComputedStyle(document.body).paddingRight),
+      w: document.getElementById('cv-chat-panel').getBoundingClientRect().width,
+      top: document.getElementById('cv-chat-panel').getBoundingClientRect().top,
+    }));
+    expect(Math.round(r.pad)).toBe(Math.round(r.w));
+    expect(r.top).toBe(0);
+  });
+});
+
+test.describe('chat bot widget — signed out', () => {
+  test.use({ storageState: { cookies: [], origins: [] } });
+
+  test('E-CB-4 not logged in: no chat over the login dialog', async ({ page }) => {
+    await mockChat(page, {});
+    await page.goto('/today');
+    await expect(page.locator('#loginBackdrop')).toBeVisible();
+    await expect(page.locator('body')).toHaveClass(/kb-chat-hidden/);
+    await expect(page.locator('#cv-chat-bubble')).toBeHidden();
+  });
+});

@@ -91,6 +91,7 @@ function createApp(dbMock, opts = {}) {
   const { createNotesRouter, createAccountsRouter } = require('../../features/notes/backend')
   const notesAdapter = require('../../features/notes/backend/notes-adapter')
 
+  app.use('/api', require('../../features/chatbot/backend/router').widgetRouter)
   app.use('/api', authenticate)
   app.use('/api', require('../../backend/routes/auth'))
   app.use('/api', require('../../features/boards/backend/boards-router'))
@@ -102,6 +103,7 @@ function createApp(dbMock, opts = {}) {
   app.use('/api', require('../../features/mail/backend/router'))
   app.use('/api', require('../../features/calendar/backend/router'))
   app.use('/api', require('../../features/boards/backend/recurring-router'))
+  app.use('/api', require('../../features/chatbot/backend/router').chatRouter)
 
   return app
 }

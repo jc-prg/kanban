@@ -282,6 +282,23 @@ the correct WebDAV primitive is called.
 | AK-24 | Stickies + weather key over `/api/mcp` | Exactly the 5 tools (no `list_boards`); `add_sticky` → `get_stickies` finds it |
 | AK-20 | `get_card_attachments` over HTTP with a read cards key (real files in a temp `BACKUP_DIR`) | List; text file content; PDF only `binary` + type (`api.raw` in routes/mcp.js) |
 
+### 1.10 Chat bot — auth bridge to the chatbot service (`chatbot.test.js`)
+
+A local HTTP server plays the chatbot service (records method, URL, headers, body). The service itself (profiles, MCP hand-over, widget delivery) and the Claude proxy are tested in the chatbot repo (`service/tests/`).
+
+| # | Test | Expected |
+|---|---|---|
+| CB-1 | No `CHATBOT_URL` | `widget.js` 404, `/api/chat/config` 503 (`CHATBOT_URL` in detail), service not called |
+| CB-2 | Widget files without login | 200 from the service, no `X-Api-Key` / `X-Chat-Mcp-Key` sent, ETag / Cache-Control passed, 304 on `If-None-Match`; other chat routes 401 |
+| CB-3 | Chat request with app key + forged `X-Chat-Mcp-Key` / `Authorization` | Service gets `CHATBOT_API_KEY` and the real `internalKey()`; no Authorization / cookie; query kept |
+| CB-4 | `POST /chat/message` | JSON body forwarded; service status + JSON (409) passed back |
+| CB-5 | `DELETE /chat/job/:id`, `PUT /chat/config` | Same method + path at the service, DELETE without body |
+| CB-6 | Not logged in | 401, nothing reaches the service |
+| CB-7 | Access key (the internal one) on `/api/chat/*` | 403 "route not available" |
+| CB-8 | Service unreachable | 502 `{ detail }` |
+| CB-9 | `internalKey()` | `jck_…`, stable, all boards / scopes, read-write, survives `reloadApiKeys`, not listed, authorised for `/mcp` and board writes |
+| CB-10 | `PUT /api/chat/config` | `admin.change` row "chat bot config changed" |
+
 MCP tools (`tests/api/mcp-tools.test.js`, `integrations/tools/` with a mocked `fetch`): every tool's URL / method / body, small answers (compact JSON, `get_board` overview / filters / paging, `get_card` (unread, attachments, `fields`, moves shortened), `search_cards` (all words / accents, `match`, every filter: priority list, status, unread, date fields due / start / created / moved, has_attachments → one attachments call per board; sort, paging, query-or-filter required), `search_notes` (folder path, `match`, folder_id subtree, date, has_attachments, linked_card, WebDAV stale + `unindexed`, sort, paging), `get_card_attachments` / `get_note_attachments` (list, text paged, binary type only, `isTextType`), `update_card unread:false`, `instructions` on initialize, `get_weather` (summary / hours / week, sky text, place / lat+lon params), `get_stickies` (query on text + source, category, updated range, sort incl. grid order, shortened text / `full`, categories on the first page, paging), sticky writes (bodies, short answers, no-fields error, 400 passed on), tools per key incl. stickies / weather keys (no `list_boards`), `list_boards`, short write answers, notes tree without texts), `get_notes` / `get_note` in DB and WebDAV mode (stale copy marked), tools offered per permissions (read-only / per data kind). E2E E-B-26 (board.spec.js): the three info blocks (and the two client variants under MCP over the network) start collapsed and open singly, Access keys stays visible; create a key in Settings → MCP & API, shown once, limited to board / data / read; edit to read & write; delete → 401; a Stickies-only key saves without a board (row lists no boards), reads `/api/stickies`, board route 403. Today route (`tests/api/today.test.js`): TD-24 `/today/weather` widget location / none 400 / lat+lon / invalid 400, TD-25 `place` geocoded (place + label) / unknown 404 / too short 400, TD-26 `weatherLabel` table.
 
 ---

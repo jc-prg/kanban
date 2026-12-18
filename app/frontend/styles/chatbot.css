@@ -1,0 +1,105 @@
+/* Chat bot widget — Kanban look (features/chatbot). The widget itself (#cv-chat-*, chatbot repo widget/chat-widget.css,
+   served as /api/chat/widget.css and linked right before this file) takes its colours, radii and fonts from --chat-*
+   tokens; here they point at the app's tokens, so dark / light mode follow automatically. The panel also carries the
+   app's .panel / .panel-hdr / .panel-hdr-title classes (chatbot-host.js), so panel.css and the skins style its box
+   and header. */
+
+:root {
+  --chat-primary: var(--accent);
+  --chat-primary-hover: color-mix(in srgb, var(--accent) 82%, #000);
+  --chat-on-primary: #fff;
+  --chat-header-fg: var(--text);
+  --chat-brand-accent: var(--accent);
+  --chat-accent: var(--accent);
+  --chat-accent-hover: color-mix(in srgb, var(--accent) 82%, #000);
+  --chat-on-accent: #fff;
+  --chat-bg: var(--panel-bg);
+  --chat-fg: var(--text);
+  --chat-muted: var(--text-muted);
+  --chat-border: var(--border);
+  --chat-surface: var(--surface2);
+  --chat-surface-2: color-mix(in srgb, var(--surface2) 70%, var(--border));
+  --chat-assistant-bg: var(--surface2);
+  --chat-input-bg: var(--surface);
+  --chat-link: var(--link);
+  --chat-code-fg: #e8e8f2;
+  --chat-disabled: var(--border);
+  --chat-error-bg: color-mix(in srgb, var(--danger) 14%, var(--surface));
+  --chat-error-fg: var(--danger);
+  --chat-warn-bg: color-mix(in srgb, #f59e0b 14%, var(--surface));
+  --chat-warn-fg: color-mix(in srgb, #b45309 60%, var(--text));
+  --chat-warn-accent: #f59e0b;
+  --chat-hint-bg: color-mix(in srgb, var(--accent) 10%, var(--surface));
+  --chat-hint-fg: var(--text);
+  --chat-ok-bg: color-mix(in srgb, var(--unread) 14%, var(--surface));
+  --chat-ok-fg: var(--text);
+  --chat-ok-border: var(--unread);
+  --chat-info-bg: color-mix(in srgb, var(--accent) 12%, var(--surface));
+  --chat-info-fg: var(--text);
+  --chat-radius: var(--radius);
+  --chat-font: 'DM Mono', monospace;
+  --chat-mono: 'DM Mono', monospace;
+  --chat-shadow: 0 16px 48px rgba(0, 0, 0, 0.45);
+  --chat-dock-top: 0px;          /* docked column: full height next to the app (the header moves aside) */
+}
+@media (prefers-color-scheme: light) {
+  :root {
+    --chat-code-fg: #f2f2fa;
+    --chat-shadow: 0 12px 36px rgba(0, 0, 0, 0.16);
+    --chat-warn-fg: #92400e;
+  }
+}
+
+/* Header: panel.css's tinted bar (.panel-hdr sets --hdr-bg on the element itself) */
+#cv-chat-header.panel-hdr { --chat-header-bg: var(--hdr-bg); padding: 8px 10px 8px 14px; min-height: 40px; }
+#cv-chat-header .cv-chat-brand { font-family: 'Syne', sans-serif; font-weight: 800; font-size: 14px; letter-spacing: -0.02em; color: var(--text); }
+#cv-chat-header .panel-hdr-title { color: var(--text); }
+#cv-chat-header #cv-chat-model { border-bottom-color: color-mix(in srgb, var(--text-muted) 50%, transparent); }
+
+/* Round button in the accent colour, like the app's own primary actions */
+#cv-chat-bubble { box-shadow: 0 4px 16px var(--accent-glow), 0 4px 12px rgba(0, 0, 0, 0.3); }
+
+/* Code blocks / table heads on the accent tone would be too loud in Kanban: neutral dark surface */
+#cv-chat-panel .cv-msg.assistant pre,
+#cv-chat-panel .cv-log-section pre.cli { background: color-mix(in srgb, var(--bg) 85%, #000); color: var(--chat-code-fg); }
+#cv-chat-panel .cv-msg.assistant code { background: color-mix(in srgb, var(--accent) 14%, transparent); }
+#cv-chat-panel .cv-msg.assistant th { background: color-mix(in srgb, var(--accent) 22%, var(--surface2)); color: var(--text); }
+#cv-chat-panel .cv-msg.assistant tr:nth-child(even) td { background: color-mix(in srgb, var(--surface2) 50%, transparent); }
+#cv-chat-panel .cv-msg.assistant a:hover { color: var(--accent); }
+#cv-chat-log-header { background: var(--surface2); color: var(--text); }
+#cv-chat-log-close { color: var(--text-muted); }
+#cv-chat-log-close:hover { color: var(--text); }
+#cv-chat-panel .cv-msg-tooltip { background: var(--surface2); color: var(--text); border: 1px solid var(--border); }
+.cv-chat-fs-menu button { color: var(--text); }
+.cv-chat-fs-menu button:hover { background: var(--surface2); color: var(--text); }
+.cv-chat-fs-menu button.active { color: var(--accent); }
+#cv-chat-input { color: var(--text); }
+#cv-chat-input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-glow); }
+
+/* Docked column: the app shrinks by the column's width (the widget sets --chat-dock-r / -l on <body>) */
+body.cv-chat-docked { padding-right: var(--chat-dock-r, 0px); padding-left: var(--chat-dock-l, 0px); }
+#cv-chat-panel.cv-docked { z-index: 250; }   /* above the card / note modals (200), below dialogs (300) */
+
+/* Login dialog open (not signed in): no chat (chatbot-host.js) */
+body.kb-chat-hidden :is(#cv-chat-bubble, #cv-chat-panel, #cv-chat-side, #cv-chat-offline-tip) { display: none !important; }
+
+/* Phones: the bubble stays clear of the iOS home indicator */
+@media (max-width: 600px) {
+  #cv-chat-bubble { bottom: calc(16px + env(safe-area-inset-bottom, 0px)); right: 16px; }
+}
+
+/* Print: no chat */
+@media print {
+  #cv-chat-bubble, #cv-chat-panel, #cv-chat-side, #cv-chat-offline-tip { display: none !important; }
+}
+
+/* Settings → Chat bot: diagnosis stages and the read-only system prompt */
+.chatbot-checks { display: flex; flex-direction: column; gap: 6px; }
+.chatbot-check { display: grid; grid-template-columns: 1.2em 9em 1fr; gap: 2px 8px; align-items: baseline; color: var(--text); }
+.chatbot-check--ok  .chatbot-check-icon { color: var(--unread); }
+.chatbot-check--err .chatbot-check-icon { color: var(--danger); }
+.chatbot-check--na  .chatbot-check-icon,
+.chatbot-check-detail { color: var(--text-muted); overflow-wrap: anywhere; }
+.chatbot-check-hint { grid-column: 2 / -1; font-size: 12px; color: var(--text); }
+.chatbot-check-msg { font-weight: 600; }
+.chatbot-prompt { width: 100%; margin-top: 8px; font-size: 12px; line-height: 1.45; resize: vertical; }

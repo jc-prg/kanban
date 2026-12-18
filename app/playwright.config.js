@@ -39,7 +39,8 @@ module.exports = defineConfig({
     url: process.env.E2E_BASE_URL,
     reuseExistingServer: false,
     timeout: 30_000,
-    env: { PORT: E2E_PORT, TWO_FA_EMAIL: '' },
+    // CHATBOT_URL empty: no chatbot service behind the test server (chatbot.spec.js mocks /api/chat/*)
+    env: { PORT: E2E_PORT, TWO_FA_EMAIL: '', CHATBOT_URL: '' },
   },
 
   projects: [

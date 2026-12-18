@@ -47,6 +47,21 @@ const sha256 = s => crypto.createHash('sha256').update(String(s)).digest('hex');
 
 let _byHash = new Map();   // hash → key (without hash)
 
+// Internal key of the chat bot (features/chatbot): Claude calls POST /api/mcp with it. Minted on first use, all
+// boards / data kinds / read-write, only its hash kept in memory — never stored, listed or logged; a server
+// restart mints a new one. Separate from _byHash, so reloadApiKeys() keeps it.
+let _internal = null;   // { plain, hash, key }
+function internalKey() {
+  if (!_internal) {
+    const { plain, hash, prefix } = generateKey();
+    _internal = { plain, hash, key: {
+      id: 'internal-chatbot', label: 'Chat bot (internal)', prefix, boards: '*', scopes: [...SCOPES],
+      access: 'readwrite', enabled: true, internal: true,
+    } };
+  }
+  return _internal.plain;
+}
+
 /** Public form of a stored key: never the hash. */
 function publicKey({ hash, ...k }) { return k; }
 
@@ -59,7 +74,9 @@ async function reloadApiKeys() {
 /** Active key for a presented plain key, or null. */
 function findKey(plain) {
   if (!plain || !String(plain).startsWith(KEY_PREFIX)) return null;
-  const k = _byHash.get(sha256(plain));
+  const h = sha256(plain);
+  if (_internal && h === _internal.hash) return _internal.key;
+  const k = _byHash.get(h);
   if (!k || k.enabled === false) return null;
   _touch(k);
   return k;
@@ -133,4 +150,5 @@ async function renameBoardInKeys(oldName, newName) {
 module.exports = {
   SCOPES, ACCESS, KEY_PREFIX, ROUTES, GLOBAL_ROUTES,
   reloadApiKeys, findKey, generateKey, classify, authorize, allowsBoard, publicKey, renameBoardInKeys, sha256,
+  internalKey,
 };

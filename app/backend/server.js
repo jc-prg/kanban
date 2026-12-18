@@ -179,6 +179,9 @@ if (LOG_API_RESPONSES) {
   });
 }
 
+// Chat bot widget code + stylesheet (features/chatbot) — static, no data, needed before login too
+site.use('/api', require('../features/chatbot/backend/router').widgetRouter);
+
 site.use('/api', authenticate);
 
 // 2FA middleware — skips auth routes; enforces device-token cookie for external IPs.
@@ -221,6 +224,7 @@ site.use('/api', require('../features/boards/backend/recurring-router'));
 site.use('/api', require('../features/boards/backend/templates-router'));
 site.use('/api', require('./routes/api-keys'));
 site.use('/api', require('./routes/mcp'));   // MCP over HTTP (Streamable HTTP, POST /api/mcp)
+site.use('/api', require('../features/chatbot/backend/router').chatRouter);   // /api/chat/* → chatbot service
 
 site.get('/today',              sendSpa);
 site.get(['/focus', '/dashboard'], toToday());

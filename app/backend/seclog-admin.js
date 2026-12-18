@@ -28,6 +28,7 @@ const ADMIN_ACTIONS = [
   ['DELETE', /\/api\/api-keys\/(ak-[a-f0-9]+)$/,          'access key deleted', 'medium', m => ({ key: m[1] })],
   ['GET',    /\/api\/stickies\/export$/,                  'stickies exported', 'medium'],
   ['POST',   /\/api\/stickies\/import$/,                  'stickies imported', 'info'],
+  ['PUT',    /\/api\/chat\/config$/,                      'chat bot config changed', 'medium'],
 ]
 
 function matchAdminAction(method, urlPath) {

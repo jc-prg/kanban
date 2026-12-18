@@ -27,7 +27,7 @@ module.exports = defineConfig({
     url: process.env.E2E_BASE_URL,
     reuseExistingServer: false,
     timeout: 30_000,
-    env: { PORT: PERF_PORT, TWO_FA_EMAIL: '' },
+    env: { PORT: PERF_PORT, TWO_FA_EMAIL: '', CHATBOT_URL: '' },   // no chatbot service: widget files 404
   },
   projects: [{
     name: 'chrome',

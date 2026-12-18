@@ -38,8 +38,25 @@ All configuration is via `.env` (forwarded to both containers by `docker-compose
 | `DOCKER_SUBNET` | `10.10.3.0/24` | docker-compose only: subnet of the compose network (fixed so `INTRANET_CIDR` stays valid); must not overlap between instances |
 | `DATA_DIR` | `./data` | docker-compose only: host data directory (app data, `couchdb/`, default `seclog/`) |
 | `COUCHDB_DEV_PORT` | `5984` | `docker-compose.override.yml` only: host port of Fauxton (127.0.0.1) |
+| `CHATBOT_URL` | _(empty = off)_ | Chat bot: address of the chatbot service for the app (`http://chatbot:3032` in compose). Empty → no widget, `/api/chat/*` 503 |
+| `CHATBOT_API_KEY` | _(empty)_ | Chat bot: shared secret app → service (`X-Api-Key`); set a random value (`python3 -c "import secrets; print(secrets.token_hex(32))"`) |
+| `COMPOSE_PROFILES` | _(unset)_ | docker-compose only: `chatbot` starts the `chatbot` service with the app |
+| `CHATBOT_SRC` | `../chatbot` | docker-compose only: checkout of the chatbot repo (build context of the `chatbot` service) |
+| `CLAUDE_PROXY_SOCKET_DIR` | `/tmp/claude-sockets` | docker-compose only: host directory of the Claude proxy's socket, mounted into the `chatbot` container (must match `CLAUDE_PROXY_SOCKET` in `~/.config/claude-proxy/env`) |
+| `CHATBOT_MCP_URL` | `http://127.0.0.1:${KANBAN_PORT}${BASE_PATH}/api/mcp` | docker-compose only: where Claude **on the host** reaches this app's MCP endpoint (Settings → Chat bot can override it) |
+| `SESSION_TIMEOUT_MINUTES` | `30` | docker-compose only: minutes without a message until a chat conversation ends |
 
 The Fauxton admin UI is available at `http://localhost:5984/_utils`.
+
+## Chat bot
+
+Optional assistant at the bottom right (`features/chatbot`): the shared chatbot service from the separate repo `chatbot` (also used by the CV-App, profile `kanban` here) runs as compose service `chatbot` (profile `chatbot`); Claude runs on the host through the Claude proxy and uses this app only through `POST /api/mcp` with an internal access key (memory only), no shell, no files.
+
+1. Claude proxy on the host (once per host, shared with the CV-App): `proxy/install.sh` in the chatbot repo; check `curl --unix-socket /tmp/claude-sockets/proxy.sock "http://proxy/health?deep=1"`.
+2. `.env`: `COMPOSE_PROFILES=chatbot`, `CHATBOT_URL=http://chatbot:3032`, `CHATBOT_API_KEY=<random>`, `CHATBOT_SRC` if the chatbot repo is not at `../chatbot`.
+3. `docker compose up -d --build`, then Settings → Chat bot → Test connection (all four stages green).
+
+After a change in the chatbot repo: `docker compose up -d --build chatbot`. Several instances: each gets its own `chatbot` container (own conversation); `CHATBOT_MCP_URL` follows `KANBAN_PORT` / `BASE_PATH`.
 
 ## Several instances on one host
 

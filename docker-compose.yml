@@ -40,6 +40,30 @@ services:
     group_add:
       - "${SECLOG_GID:-1500}"   # group seclog — may write into SECLOG_DIR
 
+  # Chat bot (optional): the shared chatbot service from the chatbot repo (profile "kanban"); Express forwards
+  # /api/chat/* to it (features/chatbot). Opt-in: COMPOSE_PROFILES=chatbot and CHATBOT_URL / CHATBOT_API_KEY in .env,
+  # plus the Claude proxy on the host (chatbot repo proxy/install.sh) — docs/configuration.md.
+  chatbot:
+    profiles: ["chatbot"]
+    build:
+      context: ${CHATBOT_SRC:-../chatbot}   # checkout of the chatbot repo
+      dockerfile: service/Dockerfile
+    restart: unless-stopped
+    volumes:
+      - ${CLAUDE_PROXY_SOCKET_DIR:-/tmp/claude-sockets}:/tmp/claude-sockets
+      - ${DATA_DIR:-./data}/chatbot:/data
+    environment:
+      CHATBOT_PROFILE: kanban
+      CHATBOT_PORT: "3032"
+      CHATBOT_API_KEY: ${CHATBOT_API_KEY:-}
+      CHATBOT_DATA_DIR: /data
+      CLAUDE_PROXY_SOCKET: /tmp/claude-sockets/proxy.sock
+      SESSION_TIMEOUT_MINUTES: ${SESSION_TIMEOUT_MINUTES:-30}
+      # Where Claude (on the host) reaches this app's MCP endpoint, and where the service checks it (compose network)
+      CHATBOT_MCP_URL: ${CHATBOT_MCP_URL:-http://127.0.0.1:${KANBAN_PORT:-3000}${BASE_PATH:-}/api/mcp}
+      CHATBOT_MCP_URL_INTERNAL: http://kanban:3000${BASE_PATH:-}/api/mcp
+      APP_PUBLIC_URL: ${CHATBOT_APP_URL:-}
+
 # Fixed subnet so INTRANET_CIDR in .env (2FA bypass) stays valid — each instance needs its own (no overlap)
 networks:
   default:
