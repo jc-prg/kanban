@@ -172,8 +172,8 @@ All tests use supertest against a running Express app wired to an in-memory or i
 
 ### 1.7 Notes per-operation API — v2 endpoints (`notes-ops.test.js`)
 
-These endpoints were added in the v2 implementation (all routes live in
-`routes/notes.js`). WebDAV is mocked; the tests verify CouchDB mutations and
+These endpoints were added in the v2 implementation (routes in
+`notes-webdav/backend/notes-router.js`). WebDAV is mocked; the tests verify CouchDB mutations and
 the correct WebDAV primitive is called.
 
 #### WebDAV config
@@ -332,6 +332,8 @@ Pure-function tests using Vitest + jsdom. No network calls.
 | SR-7 | Empty query returns all cards | No filtering applied |
 
 ### 2.4 Notes helpers (`notes.test.js`)
+
+Runs the live module `notes-webdav/frontend/notes.js` in the JSDOM board page (`tests/setup/boardDom.js`, `_createNotesModule({ apiBase: null })`); internals via the module's `_test` handle. NT-1's first save = `_insertPage` (top level, folder, or top level when the parent is a page).
 
 | # | Test | Expected |
 |---|---|---|

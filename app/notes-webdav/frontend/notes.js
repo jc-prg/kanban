@@ -558,6 +558,13 @@ function initNotes(cfg) {
 
   function deleteNotePage(id) { return deleteNoteItem(id); }
 
+  /** DB boards: puts a new page into the tree — into folder `parentId`, else (none / not a folder) at the top level. */
+  function _insertPage(page, parentId) {
+    const parent = parentId ? findNoteItem(parentId, notesState.items) : null;
+    if (parent && parent.type === 'folder') (parent.children ||= []).push(page);
+    else notesState.items.push(page);
+  }
+
   // ---- Notes Sidebar ----
   const notesExpanded = new Set();
   let notesSidebarOpen = false;
@@ -1089,17 +1096,7 @@ function initNotes(cfg) {
           return false;
         }
       } else {
-        if (!parentId) {
-          notesState.items.push(page);
-        } else {
-          const parent = findNoteItem(parentId, notesState.items);
-          if (parent && parent.type === 'folder') {
-            if (!parent.children) parent.children = [];
-            parent.children.push(page);
-          } else {
-            notesState.items.push(page);
-          }
-        }
+        _insertPage(page, parentId);
         _pendingNewPage = null;
         renderNotesTree();
         if (!_headless) history.replaceState(null, '', '#note:' + page.id);
@@ -2341,6 +2338,12 @@ function initNotes(cfg) {
     findNotePage,
     findNoteItem,
     getNotesState: () => notesState,
+    // Internals for unit tests (tests/unit/notes.test.js) — not for the host app
+    _test: {
+      buildNotesPatch, addNoteFolder, deleteNoteItem, deleteNotePage, insertPage: _insertPage,
+      pendingNewPage: () => _pendingNewPage,
+      setNotesState: s => { notesState = s; baseNotesState = null; },
+    },
     setBoard,
     flushNotesSave,
     getBoardName:  () => _boardName,

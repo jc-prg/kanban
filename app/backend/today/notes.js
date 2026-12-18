@@ -26,7 +26,7 @@ function pruneNoteTree(items, stats = { pages: 0 }, depth = 0) {
 }
 
 /**
- * Whether the board's notes are synced with WebDAV — same rule as routes/notes.js#getWebdavConfig:
+ * Whether the board's notes are synced with WebDAV — same rule as notes-adapter.js#resolveWebdavCfg:
  * enabled, and (new format) its account still exists. Errors count as "no".
  */
 async function _webdavEnabled(board, accounts) {

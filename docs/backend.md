@@ -27,7 +27,6 @@ Reference for `app/backend/` (Express 5, CouchDB via `nano`). Overview and rules
 | `routes/appearance.js` | `GET/PUT /api/appearance` — app skin (`SKINS`: `default`, `glass`), doc `appearance` in `jc-config-dashboard` (`getAppearance` / `saveAppearance` in `global-db.js`) |
 | `routes/boards.js` | `GET /api/boards`, achievements, board create/rename/delete |
 | `routes/board.js` | All `/:board/board`, `all-columns`, `column`, `card`, `move-to`, `inbox`; single-card writes `PATCH` / `DELETE /:board/card/:id`, `POST /:board/card/:id/move` via `mutateBoard` (read → change one card → save with that revision, retried on CouchDB 409; `validateCardUpdate` / `validateCardMove`); `GET /:board/board` with `If-None-Match` (the 5 s change poll) answers 304 from `headRev` without reading the board (API PF-4); `PUT` `If-Match` compares via `headRev` too |
-| `routes/notes.js` | All `/:board/notes*` including ZIP export |
 | `routes/attachments.js` | All notes/card attachment routes + `GET /api/db-size` |
 | `routes/dashboard.js` | All `/api/dashboard/*` routes (config, data, mail, calendar) |
 | `routes/today.js` | `/api/today/*` — Today page config (layouts per breakpoint, widget settings; CV-App key stripped / preserved like mail passwords) and the widget-provider registry `PROVIDERS` (`GET /today/widgets/:id`); `GET /today/weather` (MCP `get_weather`: widget location, `place` → first `geocode` hit, or `lat` / `lon`) |

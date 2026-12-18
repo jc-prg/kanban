@@ -38,7 +38,7 @@ No build step, no linter. Perf setup: Vitest project `perf` (in-memory CouchDB `
 
 - **`app/backend/`** — Express 5 (`server.js` entry, routers in `routes/`), CouchDB via `nano`: one `jc-kanban-<name>` database per board (docs `board`, `notes`), global `jc-config-<name>` databases. Mail (IMAP / SMTP), CalDAV, weather, routing, CV-App and WebDAV notes are server-side; **credentials never reach the browser** (passwords stripped on GET, kept on PUT when omitted).
 - **`app/frontend/`** — vanilla JS, classic scripts in `index.html` order (no bundler, globals shared across files; only `editor.js` is an ES module). Pages: `/today` (start page: widget grid, calendar / mail views as overlays) and `/board/<name>`.
-- **`app/notes-webdav/`** — the notes module the frontend actually loads (`app/notes-webdav/frontend/notes.js`; `app/frontend/notes.js` is not referenced) and the WebDAV backend. On WebDAV boards the files on the server are the only source of truth.
+- **`app/notes-webdav/`** — the notes feature: frontend module (`app/notes-webdav/frontend/notes.js`, `initNotes(cfg)`, created by `_createNotesModule` in settings.js) and backend (notes router for DB and WebDAV boards). On WebDAV boards the files on the server are the only source of truth.
 
 ## Rules and pitfalls
 
