@@ -116,3 +116,12 @@ a:visited { color: var(--link-visited); }
 ::-webkit-scrollbar-track { background: transparent; }
 ::-webkit-scrollbar-thumb { background: var(--scrollbar); border-radius: 3px; }
 ::-webkit-scrollbar-thumb:hover { background: var(--scrollbar-active); }
+
+/* "Updated to v…" after app-update.js reloaded the app for a new build */
+.app-update-toast {
+  position: fixed; left: 50%; bottom: calc(24px + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%);
+  z-index: 10000; padding: 8px 14px; border-radius: 999px; font-size: 13px; pointer-events: none;
+  background: rgba(30, 30, 34, .92); color: #f2f2f2; box-shadow: 0 4px 16px rgba(0, 0, 0, .35);
+  transition: opacity .4s ease;
+}
+.app-update-toast--out { opacity: 0; }

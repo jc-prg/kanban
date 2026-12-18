@@ -4,7 +4,7 @@ Reference for `app/frontend/styles/`. Overview and rules: [CLAUDE.md](../CLAUDE.
 
 | File | Contents |
 |---|---|
-| `base.css` | Reset, `:root` design tokens (incl. `--scrollbar` / `--scrollbar-active` — idle thumbs very dark in dark mode; `--page-bg` = Today page + `.board-area`, `--panel-bg` = Today widgets + board columns), `body`, grain overlay, scrollbar |
+| `base.css` | Reset, `:root` design tokens (incl. `--scrollbar` / `--scrollbar-active` — idle thumbs very dark in dark mode; `--page-bg` = Today page + `.board-area`, `--panel-bg` = Today widgets + board columns), `body`, grain overlay, scrollbar, `.app-update-toast` ("Updated to v…" after `app-update.js` reloaded) |
 | `layout.css` | Header, title animation, header menu/dropdown (entries = `.header-dd-icon` + `.header-dd-label` — change a label via its span, never the button's `textContent`), `.btn` variants, save indicator, board wrapper, board-count badges |
 | `column.css` | Column, column header, drag handle, collapsed group, col-btn, cards area (`.cards`: `scrollbar-gutter: stable both-edges` for equal card margins — not in Safari, which sizes the gutter like its native scrollbar and narrowed the cards; detected with `@supports (hanging-punctuation: first)`), add-card/add-column buttons |
 | `card.css` | Card, card-body, more-btn, card-text, meta badges, link badge, drop indicator, load-more button |

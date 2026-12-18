@@ -131,6 +131,8 @@ function initNotes(cfg) {
 
   // Reference-counted sync-button spinner
   let _webdavPending = 0;
+  // app-update.js reloads after an update only while no notes save is pending
+  (window._appUpdateBusy ||= new Set()).add(() => !!notesSaveTimer || _notesSaving || _notesSavePending || _webdavPending > 0);
   function _webdavBtnSpin(delta) {
     _webdavPending = Math.max(0, _webdavPending + delta);
     const btn = document.getElementById('notesSyncBtn');

@@ -6,6 +6,8 @@ All `/api/*` routes require authentication via one of:
 - **Session token** (browser): `x-auth-token: <token>` — obtained via `POST /api/auth`
 - **API key** (external tools): `x-api-key: <key>` or `Authorization: Bearer <key>` — requires `API_KEY` set in `.env`
 
+Outside `/api`, no auth: `GET /app-build.json` → `{ build, version }` (`Cache-Control: no-store`) — the build id also in `index.html` `<meta name="app-build">`; the frontend reloads when they differ (`app-update.js`, `backend/spa.js`).
+
 ## Auth & global
 
 | Method | Path | Description |
