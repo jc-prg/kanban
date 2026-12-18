@@ -1,7 +1,7 @@
 'use strict';
 /**
  * MCP over the network: Streamable HTTP endpoint POST /api/mcp (stateless — a new McpServer + transport per
- * request, JSON responses). Tools in mcp-tools.js.
+ * request, JSON responses). Tools: integrations/tools/ (registry shared with other clients).
  *
  * - Auth: only API keys (`Authorization: Bearer <key>` or `x-api-key`) — the `.env` key (all tools) or an
  *   access key (tools per its rights). A browser session alone is refused (401), so a web page cannot use
@@ -10,13 +10,13 @@
  *   MCP_ALLOWED_ORIGINS (MCP spec: protects against DNS rebinding); MCP clients send none.
  * - The tools call the REST API over loopback with the caller's key, so the access key allowlist
  *   (api-keys.js — boards, data kind, read / write) is the only enforcement.
- * - `instructions` (mcp-tools.js INSTRUCTIONS) tell the client the token-saving order: search → id → act.
+ * - `instructions` (integrations/tools INSTRUCTIONS) tell the client the token-saving order: search → id → act.
  */
 const express = require('express');
 const { z } = require('zod');
 const { McpServer } = require('@modelcontextprotocol/sdk/server/mcp.js');
 const { StreamableHTTPServerTransport } = require('@modelcontextprotocol/sdk/server/streamableHttp.js');
-const { registerTools, INSTRUCTIONS, isTextType } = require('../mcp-tools');
+const { registerTools, INSTRUCTIONS, isTextType } = require('../../integrations/tools');
 const { SCOPES } = require('../api-keys');
 const { BASE_PATH, MCP_ALLOWED_ORIGINS } = require('../config');
 const { secEvent } = require('../seclog');

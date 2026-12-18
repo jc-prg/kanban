@@ -10,7 +10,7 @@ const { fetchApplicationList, applicationItem, publicBase } = require('./cvapp')
 const { fetchRawEvents, filterRange }     = require('../dashboard/calendar');
 const { searchMailAccount }               = require('../dashboard/mail');
 const { freshenWebdavNotes }              = require('../../notes-webdav/backend/webdav-handlers');
-// Matching rules shared with the MCP search tools (mcp-tools.js)
+// Matching rules shared with the MCP search tools (integrations/tools/)
 const { fold, queryWords, matchesAll, isSectionHeader, cardFields, noteFields, walkNotes } = require('../text-match');
 
 const LIMIT       = 50;

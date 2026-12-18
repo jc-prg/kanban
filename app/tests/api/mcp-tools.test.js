@@ -1,4 +1,4 @@
-// The MCP tools (backend/mcp-tools.js) as POST /api/mcp serves them: a McpServer with registerTools and an
+// The MCP tools (integrations/tools/) as POST /api/mcp serves them: a McpServer with registerTools and an
 // `api` that calls the REST API with the caller's key — here against a mocked fetch.
 import { describe, it, expect, vi, afterEach } from "vitest";
 import { createRequire }    from "node:module";
@@ -7,7 +7,7 @@ import { McpServer }        from "@modelcontextprotocol/sdk/server/mcp.js";
 import { Client }           from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 
-const { registerTools, toolAllowed, TOOL_RIGHTS, INSTRUCTIONS, isTextType } = createRequire(import.meta.url)("../../backend/mcp-tools.js");
+const { registerTools, toolAllowed, TOOL_RIGHTS, INSTRUCTIONS, isTextType } = createRequire(import.meta.url)("../../integrations/tools/index.js");
 
 function buildServer(base, key, perms = null) {
   async function api(method, path, body) {

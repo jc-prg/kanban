@@ -1,0 +1,99 @@
+'use strict';
+/**
+ * Shared answer helpers of the tools (integrations/tools/*): small answers save the model's tokens —
+ * compact JSON without empty fields (`prune` / `ok`), shortened texts, paging, sorting, date ranges,
+ * attachment reading. Pure apart from `attachmentAnswer` (uses the caller's `api`).
+ */
+const { randomBytes } = require('crypto');
+const { foldIndex } = require('../../backend/text-match');
+
+const newId = prefix => `${prefix}-${randomBytes(6).toString("hex")}`;
+
+// ---- Token economy: answers carry only what the model needs ----
+// Compact JSON (no indentation); null / undefined / "" / [] / {} are left out.
+
+/** Without empty values (recursively). */
+function prune(v) {
+  if (Array.isArray(v)) return v.map(prune);
+  if (v && typeof v === "object") {
+    const out = {};
+    for (const [k, x] of Object.entries(v)) {
+      const p = prune(x);
+      if (p === null || p === undefined || p === "") continue;
+      if (Array.isArray(p) && !p.length) continue;
+      if (p && typeof p === "object" && !Array.isArray(p) && !Object.keys(p).length) continue;
+      out[k] = p;
+    }
+    return out;
+  }
+  return v;
+}
+
+function ok(data) {
+  return { content: [{ type: "text", text: JSON.stringify(prune(data)) }] };
+}
+
+const SNIPPET = 150;   // description length in overviews / search hits
+const snippet = s => (s && s.length > SNIPPET ? s.slice(0, SNIPPET).trimEnd() + "…" : s);
+
+// ---- Search helpers (matching rules: text-match.js, shared with the Today search) ----
+const DAY = /^\d{4}-\d{2}-\d{2}$/;
+const day = v => (typeof v === "string" && v.length >= 10 ? v.slice(0, 10) : "");
+const inRange = (v, from, to) => !!v && (!from || v >= from) && (!to || v <= to);
+
+/** Excerpt of `text` around the first query word found in it (none → undefined). */
+function excerpt(text, words) {
+  if (!text) return undefined;
+  for (const w of words) {
+    const at = foldIndex(text, w);
+    if (at === -1) continue;
+    const start = Math.max(0, at - 40), end = at + w.length + 80;
+    return (start > 0 ? "…" : "") + text.slice(start, end).trim() + (end < text.length ? "…" : "");
+  }
+  return undefined;
+}
+
+/** Sorts hits in place; values missing → last. */
+function sortBy(list, key, desc = false) {
+  return list.sort((a, b) => {
+    const x = key(a), y = key(b);
+    if (x === y) return 0;
+    if (x === undefined || x === null || x === "") return 1;
+    if (y === undefined || y === null || y === "") return -1;
+    return (x < y ? -1 : 1) * (desc ? -1 : 1);
+  });
+}
+
+/** One page of hits: { hits, total, next_offset? }. */
+function page(list, offset, limit) {
+  const out = { hits: list.slice(offset, offset + limit), total: list.length };
+  if (offset + limit < list.length) out.next_offset = offset + limit;
+  return out;
+}
+
+// ---- Attachments ----
+
+const TEXT_TYPES = /^(text\/|application\/(json|xml|x?html|javascript|x-yaml|yaml|csv|x-ndjson|ld\+json)|image\/svg\+xml)/i;
+const TEXT_EXT   = /\.(md|markdown|txt|csv|tsv|json|ya?ml|xml|log|ini|ics|vcf|html?)$/i;
+/** Whether a download is readable as text (MIME type, or a generic type with a text file extension). */
+function isTextType(type, name = "") {
+  if (TEXT_TYPES.test(type || "")) return true;
+  return (!type || /^application\/octet-stream/i.test(type)) && TEXT_EXT.test(name);
+}
+
+/** List of attachments, or one attachment's text (paged) / metadata for binaries. */
+async function attachmentAnswer(api, listPath, name, max_chars, offset) {
+  const list = await api("GET", listPath);
+  const files = (Array.isArray(list) ? list : []).map(f => ({ name: f.name, size: f.size, scope: f.scope === "folder" ? "folder" : undefined }));
+  if (!name) return { attachments: files };
+  const f = files.find(x => x.name === name);
+  if (!f) throw new Error(`Attachment "${name}" not found. Attachments: ${files.map(x => x.name).join(", ") || "none"}`);
+  const r = await api.raw("GET", `${listPath}/${encodeURIComponent(name)}`);
+  if (r.text === null || r.text === undefined) return { name, size: f.size, type: r.type, binary: true };
+  const out = { name, size: f.size, type: r.type, total_chars: r.text.length, content: r.text.slice(offset, offset + max_chars) };
+  if (offset + max_chars < r.text.length) out.next_offset = offset + max_chars;
+  return out;
+}
+
+
+module.exports = { newId, prune, ok, SNIPPET, snippet, DAY, day, inRange, excerpt, sortBy, page, isTextType, attachmentAnswer };

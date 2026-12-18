@@ -1,0 +1,63 @@
+'use strict';
+/**
+ * Tool registry — transport-agnostic tool definitions over the app's REST API, used by MCP
+ * (backend/routes/mcp.js, POST /api/mcp) and meant for a chatbot as well. One file per data kind
+ * (cards.js, notes.js, stickies.js, weather.js); each exports `(z, { api }) => [{ name, scope, write,
+ * description, input (zod shape), run(args) }]`. Answers: answer.js (compact JSON, paging …).
+ *
+ * The tools only call the REST API with the caller's key — `api(method, path, body)` (throws with the
+ * API's error) and `api.raw(method, path)` → { type, size, text | null } for downloads — so the access
+ * key checks of api-keys.js (boards, data kind, read / write) stay the only enforcement.
+ * Tests: tests/api/mcp-tools.test.js.
+ */
+const { z: zod } = require('zod');
+const { prune, isTextType } = require('./answer');
+
+const GROUPS = [require('./cards'), require('./notes'), require('./stickies'), require('./weather')];
+
+/** All tool definitions, bound to `ctx` ({ api }). */
+function allTools(z, ctx) {
+  return GROUPS.flatMap(g => g(z, ctx));
+}
+
+// Data kind and write flag per tool — tools a key may not use are not offered (GET /api/auth/key-info)
+const TOOL_RIGHTS = Object.fromEntries(allTools(zod, { api: null }).map(t => [t.name, [t.scope, t.write]]));
+
+/** Whether a key with these permissions (key-info; null = unknown → all) may use a tool. "boards" = cards or notes. */
+function toolAllowed(name, perms) {
+  if (!perms) return true;
+  const [scope, write] = TOOL_RIGHTS[name];
+  const has = s => (perms.scopes || []).includes(s);
+  if (scope === "boards" ? !has("cards") && !has("notes") : scope && !has(scope)) return false;
+  return !write || perms.access === "readwrite";
+}
+
+/** The tools a caller may use, bound to its `api` — for MCP and other clients (e.g. a chatbot). */
+function toolsFor({ z = zod, api, perms = null }) {
+  return allTools(z, { api }).filter(t => toolAllowed(t.name, perms));
+}
+
+/**
+ * Registers the tools the permissions allow on `server` (an McpServer).
+ * @param {object} opts { z (zod), api, perms }
+ */
+function registerTools(server, { z = zod, api, perms = null }) {
+  for (const t of toolsFor({ z, api, perms })) server.tool(t.name, t.description, t.input, t.run);
+}
+
+/** Sent once per session (MCP initialize): the order of work that keeps answers small. */
+const INSTRUCTIONS = [
+  "Kanban boards with cards and notes. To save tokens work search → id → act:",
+  "1. Find with search_cards / search_notes (filters such as priority, unread, date, has_attachments, folder; " +
+  "match:\"title\" when the title is enough). Do not load get_board / get_notes just to locate something.",
+  "2. Read only what you need: get_card (fields to limit), get_note, attachments by name with max_chars.",
+  "3. Write by id: update_card with only the changed fields, move_card, update_note. Mark processed cards unread:false.",
+  "4. get_board / get_notes are for overviews; page with limit / offset.",
+  "Stickies: get_stickies (query / category), then update_sticky / delete_sticky by id. Weather: get_weather " +
+  "(summary first; view hours / week only when needed; place for other locations).",
+].join("\n");
+
+module.exports = {
+  TOOL_RIGHTS, INSTRUCTIONS, toolAllowed, toolsFor, registerTools, isTextType, prune,
+  cardBrief: require('./cards').cardBrief, noteTree: require('./notes').noteTree,
+};

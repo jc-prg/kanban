@@ -2,7 +2,7 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
-> **Single-user application.** There is no per-user access control: the session and the `.env` `API_KEY` grant full access to all boards. Only **access keys** (Settings → MCP & API, `app/backend/api-keys.js`) are limited — to boards, data kinds (`API_KEY_SCOPES`) and read / read-write, by an allowlist of routes (`ROUTES`; global kinds stickies / weather — not tied to boards — in `GLOBAL_ROUTES`). A new board-data or sticky / weather route must be added there, otherwise access keys get 403. MCP tools live in `app/backend/mcp-tools.js`, served by `POST /api/mcp` (`routes/mcp.js`); they only call the REST API with the caller's key. Do not add multi-user features without first implementing per-user authorization.
+> **Single-user application.** There is no per-user access control: the session and the `.env` `API_KEY` grant full access to all boards. Only **access keys** (Settings → MCP & API, `app/backend/api-keys.js`) are limited — to boards, data kinds (`API_KEY_SCOPES`) and read / read-write, by an allowlist of routes (`ROUTES`; global kinds stickies / weather — not tied to boards — in `GLOBAL_ROUTES`). A new board-data or sticky / weather route must be added there, otherwise access keys get 403. MCP tools live in `app/integrations/tools/` (one file per data kind, shared registry for MCP and future clients such as a chatbot), served by `POST /api/mcp` (`routes/mcp.js`); they only call the REST API with the caller's key. Do not add multi-user features without first implementing per-user authorization.
 
 ## Reference docs — read the relevant one before changing an area
 
@@ -38,6 +38,7 @@ No build step, no linter. Perf setup: Vitest project `perf` (in-memory CouchDB `
 
 - **`app/backend/`** — Express 5 (`server.js` entry, routers in `routes/`), CouchDB via `nano`: one `jc-kanban-<name>` database per board (docs `board`, `notes`), global `jc-config-<name>` databases. Mail (IMAP / SMTP), CalDAV, weather, routing, CV-App and WebDAV notes are server-side; **credentials never reach the browser** (passwords stripped on GET, kept on PUT when omitted).
 - **`app/frontend/`** — vanilla JS, classic scripts in `index.html` order (no bundler, globals shared across files; only `editor.js` is an ES module). Pages: `/today` (start page: widget grid, calendar / mail views as overlays) and `/board/<name>`.
+- **`app/integrations/`** — clients of the REST API: `tools/` = tool registry (`registerTools`, `toolsFor`); new tools go into the file of their data kind with `scope` / `write`, a new data kind also needs `API_KEY_SCOPES` + access-key routes. Copied into the image by the Dockerfile.
 - **`app/notes-webdav/`** — the notes feature: frontend module (`app/notes-webdav/frontend/notes.js`, `initNotes(cfg)`, created by `_createNotesModule` in settings.js) and backend (notes router for DB and WebDAV boards). On WebDAV boards the files on the server are the only source of truth.
 
 ## Rules and pitfalls

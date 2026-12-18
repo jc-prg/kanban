@@ -1,6 +1,6 @@
 'use strict';
 /**
- * Text matching shared by the Today search (today/search.js) and the MCP search tools (mcp-tools.js):
+ * Text matching shared by the Today search (today/search.js) and the MCP search tools (integrations/tools/):
  * all query words must occur, case- and accent-insensitive. Title mode looks at the title + subtitle of an
  * element (card text / column, note title / folders); full text adds the text fields. Pure — no DB imports.
  */
