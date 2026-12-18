@@ -21,7 +21,7 @@ const SCRIPTS = [
   'vendor-libs/marked.min.js', 'vendor-libs/purify.min.js', 'footnotes.js', 'attach-list.js',
   'icons.js', 'state.js', 'drag.js', 'cards.js', 'render.js', 'menus.js', 'settings.js',
   '@notes', 'search.js', 'analytics.js', 'mail-markdown.js', 'dashboard.js', 'calview.js', 'mailview.js',
-  'today.js', 'today-search.js', 'today-stickies.js', 'today-route.js', 'recurring.js', 'templates.js', 'scheduled.js',
+  'today.js', 'today-agenda.js', 'today-attention.js', 'today-weather.js', 'today-cvapp.js', 'today-progress.js', 'today-quickaccess.js', 'today-boards.js', 'today-notes.js', 'today-search.js', 'today-stickies.js', 'today-route.js', 'recurring.js', 'templates.js', 'scheduled.js',
 ]
 
 /** Minimal fetch Response (JSDOM has none): `ok`, `status`, `headers.get`, `json()`, `text()`, `clone()`. */

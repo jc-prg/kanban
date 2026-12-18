@@ -28,6 +28,8 @@ beforeAll(() => {
     Intl, Date, Math, JSON, Object, Array, String, Number, Map, Set, Promise,
   })
   vm.runInContext(fs.readFileSync(path.join(FRONTEND, 'today.js'), 'utf8'), ctx)
+  for (const w of ['agenda', 'attention', 'weather', 'cvapp', 'progress', 'quickaccess', 'boards', 'notes'])
+    vm.runInContext(fs.readFileSync(path.join(FRONTEND, `today-${w}.js`), 'utf8'), ctx)
   vm.runInContext(fs.readFileSync(path.join(FRONTEND, 'today-search.js'), 'utf8'), ctx)
   vm.runInContext(fs.readFileSync(path.join(FRONTEND, 'today-stickies.js'), 'utf8'), ctx)
   vm.runInContext(fs.readFileSync(path.join(FRONTEND, 'today-route.js'), 'utf8'), ctx)
