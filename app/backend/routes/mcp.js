@@ -20,6 +20,7 @@ const { registerTools, INSTRUCTIONS, isTextType } = require('../../integrations/
 const { SCOPES } = require('../api-keys');
 const { BASE_PATH, MCP_ALLOWED_ORIGINS } = require('../config');
 const { secEvent } = require('../seclog');
+const { fetchFileByUrl } = require('../url-fetch');
 const { version } = require('../../package.json');
 
 const router = express.Router();
@@ -79,6 +80,8 @@ function makeApi(req) {
     }
     return { type, size, text: await r.text() };
   };
+  // Attachment source by URL (SSRF-guarded, backend/url-fetch.js)
+  api.fetchFile = fetchFileByUrl;
   // Attachment upload: multipart field `file`
   api.upload = async (path, name, buffer, type) => {
     const form = new FormData();

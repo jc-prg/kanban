@@ -209,16 +209,19 @@ module.exports = (z, { api }) => {
   },
   {
     name: "add_card_attachment", scope: "cards", write: true,
-    description: "Attach a file to a card: give its content as text (text files) or base64 (binary), max 10 MB. Returns {name, size}.",
+    description: "Attach a file to a card, max 10 MB: give exactly one of url (preferred for anything not tiny — the server " +
+      "fetches it; a file in your workspace, e.g. a generated image, is workspace:<path>), text (text files) or base64 " +
+      "(small binaries only). Returns {name, size}.",
     input: {
       board:   z.string().describe("Board name as in list_boards (lowercase, e.g. \"jobs\")"),
       card_id: z.string().describe("Card id"),
-      name:    z.string().min(1).describe("File name with extension"),
+      name:    z.string().min(1).optional().describe("File name with extension (required for text / base64; with url default: the file's name)"),
+      url:     z.string().optional().describe("http(s) URL or workspace:<path> the server downloads"),
       text:    z.string().optional().describe("File content as text"),
       base64:  z.string().optional().describe("File content, base64 encoded"),
     },
-    run: async ({ board, card_id, name, text, base64 }) =>
-      ok(await attachmentUpload(api, `/api/${b(board)}/cards/attachments/${encodeURIComponent(card_id)}`, { name, text, base64 }))
+    run: async ({ board, card_id, name, url, text, base64 }) =>
+      ok(await attachmentUpload(api, `/api/${b(board)}/cards/attachments/${encodeURIComponent(card_id)}`, { name, url, text, base64 }))
   },
   {
     name: "delete_card_attachment", scope: "cards", write: true,

@@ -91,10 +91,20 @@ function okWithContent(data, extra = []) {
   return r;
 }
 
-/** Uploads a file from `text` or `base64` (exactly one) → { name, size, link? }. */
-async function attachmentUpload(api, listPath, { name, text, base64, type }) {
-  if ((text === undefined) === (base64 === undefined)) throw new Error('Give exactly one of text or base64');
-  const buf = text !== undefined ? Buffer.from(text, 'utf8') : Buffer.from(base64, 'base64');
+/**
+ * Uploads a file from `text`, `base64` or `url` (exactly one; url = fetched by the server, so large files such as
+ * generated images need not pass through the model: http(s) URL or workspace:<path> of the chat bot) → { name, size, link? }.
+ */
+async function attachmentUpload(api, listPath, { name, text, base64, url, type }) {
+  if ([text, base64, url].filter(v => v !== undefined).length !== 1) throw new Error('Give exactly one of text, base64 or url');
+  let buf;
+  if (url !== undefined) {
+    const f = await api.fetchFile(url, { maxBytes: MAX_UPLOAD_BYTES });
+    buf = f.buffer; type = type || f.type; name = name || f.name;
+  } else {
+    buf = text !== undefined ? Buffer.from(text, 'utf8') : Buffer.from(base64, 'base64');
+  }
+  if (!name) throw new Error('Give a file name (name)');
   if (!buf.length) throw new Error('File is empty');
   if (buf.length > MAX_UPLOAD_BYTES) throw new Error(`File too large (${buf.length} bytes, max ${MAX_UPLOAD_BYTES})`);
   const r = await api.upload(listPath, name, buf, type);

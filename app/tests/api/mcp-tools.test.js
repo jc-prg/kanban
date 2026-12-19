@@ -26,6 +26,8 @@ function buildServer(base, key, perms = null) {
     if (opts.binary) { const buffer = Buffer.from(await r.arrayBuffer()); return { type, size: buffer.length, buffer }; }
     return { type, text: isTextType(type, path.split("/").pop()) ? await r.text() : null };
   };
+  // As routes/mcp.js (backend/url-fetch.js): the server fetches the file named by `url`
+  api.fetchFile = async (url, opts) => ({ buffer: Buffer.from("IMG"), type: "image/png", name: url.split("/").pop(), opts });
   api.upload = async (path, name, buffer, type) => {
     const r = await fetch(`${base}${path}`, { method: "POST", headers: { "x-api-key": key }, body: { name, buffer, type } });
     const data = await r.json();
@@ -400,6 +402,19 @@ describe("card / note attachment upload and delete", () => {
     expect(parse(del)).toEqual({ ok: true });
     expect(fetchMock().mock.calls[2][0]).toBe(`${BASE}/api/work/cards/attachments/k1/n.txt`);
     expect(fetchMock().mock.calls[2][1].method).toBe("DELETE");
+  });
+
+  it("add_card_attachment with url: the server fetches the file (name defaults to the file's, type forwarded); not combinable", async () => {
+    mockFetch({ body: { name: "cat.png", size: 3 } });
+    const client = await createClient();
+    const add = a => client.callTool({ name: "add_card_attachment", arguments: { board: "work", card_id: "k1", ...a } });
+    expect(parse(await add({ url: "workspace:images/cat.png" }))).toEqual({ name: "cat.png", size: 3 });
+    const body = fetchMock().mock.calls[0][1].body;
+    expect(body).toMatchObject({ name: "cat.png", type: "image/png" });
+    expect(Buffer.from(body.buffer).toString()).toBe("IMG");
+    expect((await add({ url: "workspace:a.png", text: "x" })).isError).toBe(true);
+    expect((await add({ text: "x" })).isError).toBe(true);   // no name
+    expect(fetchMock()).toHaveBeenCalledTimes(1);
   });
 
   it("add_note_attachment returns the WebDAV link; REST errors become tool errors; delete_note_attachment", async () => {

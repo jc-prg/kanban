@@ -163,17 +163,20 @@ module.exports = (z, { api }) => {
   },
   {
     name: "add_note_attachment", scope: "notes", write: true,
-    description: "Attach a file to a note page: content as text (text files) or base64 (binary), max 10 MB. Returns {name, size, link?} " +
-      "(link = Markdown link target on WebDAV boards; put it into the note text to reference the file).",
+    description: "Attach a file to a note page, max 10 MB: give exactly one of url (preferred for anything not tiny — the server " +
+      "fetches it; a file in your workspace, e.g. a generated image, is workspace:<path>), text (text files) or base64 " +
+      "(small binaries only). Returns {name, size, link?} (link = Markdown link target on WebDAV boards; put it into the note " +
+      "text to reference the file).",
     input: {
       board:   z.string().describe("Board name as in list_boards (lowercase, e.g. \"jobs\")"),
       page_id: z.string().describe("Page id"),
-      name:    z.string().min(1).describe("File name with extension"),
+      name:    z.string().min(1).optional().describe("File name with extension (required for text / base64; with url default: the file's name)"),
+      url:     z.string().optional().describe("http(s) URL or workspace:<path> the server downloads"),
       text:    z.string().optional().describe("File content as text"),
       base64:  z.string().optional().describe("File content, base64 encoded"),
     },
-    run: async ({ board, page_id, name, text, base64 }) =>
-      ok(await attachmentUpload(api, `/api/${b(board)}/notes/attachments/${encodeURIComponent(page_id)}`, { name, text, base64 }))
+    run: async ({ board, page_id, name, url, text, base64 }) =>
+      ok(await attachmentUpload(api, `/api/${b(board)}/notes/attachments/${encodeURIComponent(page_id)}`, { name, url, text, base64 }))
   },
   {
     name: "delete_note_attachment", scope: "notes", write: true,

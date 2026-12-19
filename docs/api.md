@@ -224,7 +224,7 @@ Tool definitions in `app/integrations/tools/` (one file per data kind; `index.js
 | `update_sticky` | `PUT /api/stickies/:id` (given fields only; no fields → error without request) | `{ ok, sticky_id }` |
 | `delete_sticky` | `DELETE /api/stickies/:id` | `{ ok }` |
 | `get_note_attachments` | `GET /api/:board/notes/attachments/:pageId` (+ `…/:filename`) | like `get_card_attachments`; list entries carry `scope: "folder"` for the folder's other files (WebDAV) |
-| `add_card_attachment` / `add_note_attachment` | `POST /api/:board/cards/attachments/:cardId` / `…/notes/attachments/:pageId` (multipart `file`) | `board`, `card_id` / `page_id`, `name`, exactly one of `text` / `base64` (≤ 10 MB) → `{ name, size, link? }` (`link` on WebDAV boards); REST rules apply (blocked extensions, rate limit) |
+| `add_card_attachment` / `add_note_attachment` | `POST /api/:board/cards/attachments/:cardId` / `…/notes/attachments/:pageId` (multipart `file`) | `board`, `card_id` / `page_id`, `name`, exactly one of `url` / `text` / `base64` (≤ 10 MB; `name` optional with `url`) → `{ name, size, link? }`; `url` = http(s) URL or `workspace:<path>` (file of the chat bot's workspace) that the **server** downloads (`backend/url-fetch.js`: public hosts only, no redirects, ≤ 10 MB) — so large files such as generated images need not pass through the model (`link` on WebDAV boards); REST rules apply (blocked extensions, rate limit) |
 | `delete_card_attachment` / `delete_note_attachment` | `DELETE …/attachments/:id/:filename` | `{ ok: true }` |
 
 `get_card_attachments` / `get_note_attachments` with `base64: true` and `name`: `{ name, size, type, base64 }` for any file ≤ 5 MB (images — png / jpeg / gif / webp — additionally as an MCP `image` content block).
