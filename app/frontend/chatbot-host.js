@@ -120,24 +120,24 @@
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   let _loaded = false;
 
-  function showResult(html, ok) {
-    const el = $('chatbotResult');
+  function showResult(html, ok, id = 'chatbotResult') {
+    const el = $(id);
     el.innerHTML = html;
     el.className = 'settings-webdav-result chatbot-checks' + (ok === false ? ' settings-webdav-result--err' : ok ? ' settings-webdav-result--ok' : '');
     el.style.display = html ? '' : 'none';
   }
 
   /** Diagnosis stages (container / proxy / Claude / MCP) with the service's hints. */
-  function renderChecks(d) {
+  function renderChecks(d, keep) {
     const icon = ok => (ok === true ? '✓' : ok === false ? '✗' : '–');
-    const rows = (d.checks || []).map(c => `
+    const rows = (d.checks || []).filter(c => !keep || keep(c.key)).map(c => `
       <div class="chatbot-check chatbot-check--${c.ok === true ? 'ok' : c.ok === false ? 'err' : 'na'}" data-testid="chatbot-check-${esc(c.key)}">
         <span class="chatbot-check-icon">${icon(c.ok)}</span>
         <span class="chatbot-check-label">${esc(c.label)}</span>
         <span class="chatbot-check-detail">${esc(c.detail || '')}</span>
         ${c.ok === false && c.hint && window.cvChatHintHtml ? `<div class="chatbot-check-hint">${window.cvChatHintHtml(c.hint)}</div>` : ''}
       </div>`).join('');
-    return (d.ok ? '' : `<div class="chatbot-check-msg">${esc(d.message || 'Not reachable.')}</div>`) + rows;
+    return (d.ok || keep ? '' : `<div class="chatbot-check-msg">${esc(d.message || 'Not reachable.')}</div>`) + rows;
   }
 
   async function loadPrompt() {
@@ -150,6 +150,60 @@
       $('chatbotPrompt').value = text;
       $('chatbotPromptInfo').textContent = `(${(d.chars || text.length).toLocaleString('en-GB')} characters, sent with the first message of a session)`;
     } catch (_) { /* service down: the fold stays empty */ }
+  }
+
+  /** Green check right of a group heading: configured and enabled. */
+  function updateBadges() {
+    const ok = !!$('chatbotClaudeEnabled')?.checked;
+    if ($('chatbotClaudeOk')) $('chatbotClaudeOk').hidden = !ok;
+    const o = $('chatbotOllama');
+    if (!o || o.style.display === 'none') return;
+    const configured = !!($('chatbotOllamaUrl').value.trim() || $('chatbotOllamaUrl').placeholder.startsWith('http'))
+      && !$('chatbotOllamaKeys').dataset.missing;
+    $('chatbotOllamaOk').hidden = !($('chatbotOllamaEnabled').checked && configured);
+  }
+  ['chatbotClaudeEnabled', 'chatbotOllamaEnabled', 'chatbotOllamaUrl'].forEach(id => {
+    $(id)?.addEventListener('input', updateBadges);
+    $(id)?.addEventListener('change', updateBadges);
+  });
+
+  /** Ollama block (second backend): filled from cfg.ollama; the keys themselves never reach the browser. */
+  function loadOllama(cfg) {
+    const box = $('chatbotOllama');
+    if (!box) return;
+    box.style.display = cfg.ollama_available ? '' : 'none';
+    if (!cfg.ollama_available) { updateBadges(); return; }
+    const o = cfg.ollama || {};
+    $('chatbotOllamaEnabled').checked = !!o.enabled;
+    $('chatbotOllamaUrl').value = o.url || '';
+    $('chatbotOllamaUrl').placeholder = cfg.ollama_default_url || 'http://host:8098';
+    $('chatbotOllamaModel').value = o.model || '';
+    $('chatbotOllamaTimeout').value = o.timeout || '';
+    $('chatbotOllamaTimeout').min = cfg.ollama_timeout_min || 30;
+    $('chatbotOllamaTimeout').max = cfg.ollama_timeout_max || 900;
+    $('chatbotOllamaFileMode').value = o.file_mode === 'directory' ? 'directory' : 'session';
+    $('chatbotOllamaTools').checked = o.tools !== false;
+    $('chatbotOllamaSkills').checked = o.skills !== false;
+    const missing = [];
+    if (!cfg.ollama_key_set) missing.push('OLLAMA_PROXY_KEY');
+    if (!cfg.ollama_mcp_key_set) missing.push('OLLAMA_MCP_KEY');
+    $('chatbotOllamaKeys').textContent = missing.length ? `Not set in .env: ${missing.join(', ')} (then rebuild the chatbot container).` : 'Keys set in .env.';
+    $('chatbotOllamaKeys').dataset.missing = missing.join(',');
+    updateBadges();
+  }
+
+  function ollamaBody() {
+    if ($('chatbotOllama').style.display === 'none') return null;
+    const timeout = $('chatbotOllamaTimeout').value.trim();
+    return {
+      enabled: $('chatbotOllamaEnabled').checked,
+      url: $('chatbotOllamaUrl').value.trim(),
+      model: $('chatbotOllamaModel').value.trim(),
+      tools: $('chatbotOllamaTools').checked,
+      skills: $('chatbotOllamaSkills').checked,
+      file_mode: $('chatbotOllamaFileMode').value,
+      ...(timeout ? { timeout: Number(timeout) } : {}),
+    };
   }
 
   async function loadChatbotSettings() {
@@ -173,6 +227,8 @@
       unavailable.style.display = 'none';
       fields.style.display = '';
       $('chatbotEnabled').checked = cfg.enabled !== false;
+      $('chatbotClaudeEnabled').checked = cfg.claude_enabled !== false;
+      $('chatbotExportLink').href = (typeof BASE_PATH !== 'undefined' ? BASE_PATH : '') + '/api/chat/export';
       $('chatbotProxy').value = cfg.proxy || '';
       $('chatbotProxy').placeholder = cfg.default_proxy || '';
       $('chatbotTimeout').value = cfg.timeout || '';
@@ -181,6 +237,8 @@
       $('chatbotTimeout').placeholder = cfg.timeout_default || 180;
       $('chatbotMcpUrl').value = cfg.mcp_url || '';
       $('chatbotMcpUrl').placeholder = cfg.default_mcp_url || 'http://127.0.0.1:<port>/api/mcp';
+      loadOllama(cfg);
+      updateBadges();
       _loaded = true;
       loadPrompt();
     } catch (_) {
@@ -196,32 +254,44 @@
     const timeout = $('chatbotTimeout').value.trim();
     const body = {
       enabled: $('chatbotEnabled').checked,
+      claude_enabled: $('chatbotClaudeEnabled').checked,
       proxy: $('chatbotProxy').value.trim(),
       mcp_url: $('chatbotMcpUrl').value.trim(),
       ...(timeout ? { timeout: Number(timeout) } : {}),
     };
+    const ollama = ollamaBody();
+    if (ollama) body.ollama = ollama;
     try {
       const r = await fetch('/api/chat/config', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
       const d = await r.json().catch(() => ({}));
-      if (!r.ok) { showResult(`✗ ${esc(d.detail || d.error || 'HTTP ' + r.status)}`, false); return; }
+      if (!r.ok) { showResult(`✗ ${esc(d.detail || d.error || 'HTTP ' + r.status)}`, false, 'chatbotResult'); return; }
       showResult('');
+      showResult('', null, 'chatbotOllamaResult');
       window.cvChatSetEnabled?.(d.enabled !== false);
       if (typeof flashIndicator === 'function') flashIndicator(`${window.ICONS?.done || ''} saved`);
       loadPrompt();
     } catch (_) { showResult('✗ Connection error', false); }
   });
 
-  $('chatbotTestBtn')?.addEventListener('click', async () => {
-    const btn = $('chatbotTestBtn');
-    btn.disabled = true;
-    showResult('Checking …');
-    try {
-      const proxy = $('chatbotProxy').value.trim();
-      const r = await fetch('/api/chat/config/test', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ proxy }) });
-      const d = await r.json().catch(() => ({}));
-      if (!r.ok) showResult(`✗ ${esc(d.detail || d.error || 'HTTP ' + r.status)}`, false);
-      else { showResult(renderChecks(d), d.ok); window.cvChatCheckReachable?.(true); }
-    } catch (_) { showResult('✗ Connection error', false); }
-    btn.disabled = false;
-  });
+  /** Test connection of one group: shows only that group's diagnosis stages. */
+  function bindTest(btnId, resultId, build, keep) {
+    $(btnId)?.addEventListener('click', async () => {
+      const btn = $(btnId);
+      btn.disabled = true;
+      showResult('Checking …', null, resultId);
+      try {
+        const r = await fetch('/api/chat/config/test', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(build()) });
+        const d = await r.json().catch(() => ({}));
+        if (!r.ok) showResult(`✗ ${esc(d.detail || d.error || 'HTTP ' + r.status)}`, false, resultId);
+        else {
+          const ok = (d.checks || []).filter(c => keep(c.key)).every(c => c.ok !== false);
+          showResult(renderChecks(d, keep), ok, resultId);
+          window.cvChatCheckReachable?.(true);
+        }
+      } catch (_) { showResult('✗ Connection error', false, resultId); }
+      btn.disabled = false;
+    });
+  }
+  bindTest('chatbotTestBtn', 'chatbotResult', () => ({ proxy: $('chatbotProxy').value.trim(), claude_test: true }), k => !k.startsWith('ollama_'));
+  bindTest('chatbotOllamaTestBtn', 'chatbotOllamaResult', () => ({ proxy: $('chatbotProxy').value.trim(), ollama_url: $('chatbotOllamaUrl').value.trim() }), k => k.startsWith('ollama_'));
 })();

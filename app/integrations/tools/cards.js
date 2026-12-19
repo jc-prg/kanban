@@ -1,7 +1,7 @@
 'use strict';
 /** Card tools (data kind `cards`) and list_boards (offered to keys with cards or notes). */
 const { queryWords, matchesAll, fold, isSectionHeader, cardFields } = require('../../backend/text-match');
-const { ok, snippet, DAY, day, inRange, excerpt, sortBy, page, attachmentAnswer } = require('./answer');
+const { ok, snippet, DAY, day, inRange, excerpt, sortBy, page, attachmentResult, attachmentUpload } = require('./answer');
 
 // Extra card fields get_board can include on request (`fields`)
 const CARD_EXTRA = ["description", "link", "startDate", "endDate", "location", "color", "created", "lastModified"];
@@ -202,9 +202,36 @@ module.exports = (z, { api }) => {
       name:      z.string().optional().describe("File name to read"),
       max_chars: z.number().int().min(100).max(50000).optional().describe("Characters per call (default 4000)"),
       offset:    z.number().int().min(0).optional().describe("Start at this character"),
+      base64:    z.boolean().optional().describe("With name: return the file's content as base64 (≤ 5 MB; images also as image)"),
     },
-    run: async ({ board, card_id, name, max_chars = 4000, offset = 0 }) =>
-      ok(await attachmentAnswer(api, `/api/${b(board)}/cards/attachments/${encodeURIComponent(card_id)}`, name, max_chars, offset))
+    run: async ({ board, card_id, name, max_chars = 4000, offset = 0, base64 = false }) =>
+      attachmentResult(api, `/api/${b(board)}/cards/attachments/${encodeURIComponent(card_id)}`, name, max_chars, offset, base64 && !!name)
+  },
+  {
+    name: "add_card_attachment", scope: "cards", write: true,
+    description: "Attach a file to a card: give its content as text (text files) or base64 (binary), max 10 MB. Returns {name, size}.",
+    input: {
+      board:   z.string().describe("Board name as in list_boards (lowercase, e.g. \"jobs\")"),
+      card_id: z.string().describe("Card id"),
+      name:    z.string().min(1).describe("File name with extension"),
+      text:    z.string().optional().describe("File content as text"),
+      base64:  z.string().optional().describe("File content, base64 encoded"),
+    },
+    run: async ({ board, card_id, name, text, base64 }) =>
+      ok(await attachmentUpload(api, `/api/${b(board)}/cards/attachments/${encodeURIComponent(card_id)}`, { name, text, base64 }))
+  },
+  {
+    name: "delete_card_attachment", scope: "cards", write: true,
+    description: "Delete a file attached to a card (name as in get_card_attachments).",
+    input: {
+      board:   z.string().describe("Board name as in list_boards (lowercase, e.g. \"jobs\")"),
+      card_id: z.string().describe("Card id"),
+      name:    z.string().min(1).describe("File name"),
+    },
+    run: async ({ board, card_id, name }) => {
+      await api("DELETE", `/api/${b(board)}/cards/attachments/${encodeURIComponent(card_id)}/${encodeURIComponent(name)}`);
+      return ok({ ok: true });
+    }
   },
   {
     name: "add_card", scope: "cards", write: true,

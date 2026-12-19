@@ -19,7 +19,24 @@ const WIDGET_FILES = new Set(['widget.js', 'widget.css']);
 // /message returns at once (the job runs in the service); the slowest call is the status diagnosis (≤ 40 s + MCP)
 const TIMEOUT_MS = 90 * 1000;
 // Response headers passed back to the browser
-const PASS_HEADERS = ['content-type', 'etag', 'cache-control', 'last-modified'];
+// (content-disposition / nosniff / CSP: workspace file downloads of the Ollama backend, GET /api/chat/file)
+const PASS_HEADERS = ['content-type', 'etag', 'cache-control', 'last-modified',
+  'content-disposition', 'x-content-type-options', 'content-security-policy'];
+// Upload of files for the Ollama backend (raw body, POST /api/chat/upload?name=…)
+function uploadMax() {
+  const n = parseInt(process.env.CHATBOT_UPLOAD_MAX_BYTES, 10);
+  return n > 0 ? n : 20 * 1024 * 1024;
+}
+
+/** Reads the raw request body up to `max` bytes; null if it is larger. */
+function readRaw(req, max) {
+  return new Promise((resolve, reject) => {
+    const chunks = []; let size = 0; let over = false;
+    req.on('data', c => { size += c.length; if (size > max) over = true; else chunks.push(c); });
+    req.on('end', () => resolve(over ? null : Buffer.concat(chunks)));
+    req.on('error', reject);
+  });
+}
 
 function chatbotUrl() {
   return (process.env.CHATBOT_URL || '').trim().replace(/\/+$/, '');
@@ -36,7 +53,13 @@ async function forward(req, res, { internal }) {
   if (internal) {
     if (process.env.CHATBOT_API_KEY) headers['x-api-key'] = process.env.CHATBOT_API_KEY;
     headers['x-chat-mcp-key'] = internalKey();
-    if (req.method !== 'GET' && req.method !== 'HEAD' && req.method !== 'DELETE') {
+    if (req.method === 'POST' && /^\/chat\/upload(\?|$)/.test(req.url)) {
+      const max = uploadMax();
+      if (Number(req.get('content-length') || 0) > max) return res.status(413).json({ detail: 'Upload too large' });
+      body = await readRaw(req, max);
+      if (!body) return res.status(413).json({ detail: 'Upload too large' });
+      headers['content-type'] = req.get('content-type') || 'application/octet-stream';
+    } else if (req.method !== 'GET' && req.method !== 'HEAD' && req.method !== 'DELETE') {
       headers['content-type'] = 'application/json';
       body = JSON.stringify(req.body ?? {});
     }

@@ -76,6 +76,8 @@ const INSTRUCTIONS = [
   "3. Write by id: update_card with only the changed fields (append_description to add to a description), move_card " +
   "(to_column by id or title; under = directly below a separator card, sep in get_board), update_note. " +
   "Mark processed cards unread:false.",
+  "Files: get_card_attachments / get_note_attachments (base64:true for binaries), add_*_attachment (text or base64), " +
+  "delete_*_attachment.",
   "4. get_board / get_notes are for overviews; page with limit / offset.",
   "Stickies: get_stickies (query / category), then update_sticky / delete_sticky by id. Weather: get_weather " +
   "(summary first; view hours / week only when needed; place for other locations).",

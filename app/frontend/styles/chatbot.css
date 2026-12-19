@@ -122,3 +122,17 @@ body.kb-chat-hidden :is(#cv-chat-bubble, #cv-chat-panel, #cv-chat-side, #cv-chat
 .chatbot-check-hint { grid-column: 2 / -1; font-size: 12px; color: var(--text); }
 .chatbot-check-msg { font-weight: 600; }
 .chatbot-prompt { width: 100%; margin-top: 8px; font-size: 12px; line-height: 1.45; resize: vertical; }
+
+/* Settings → Chat bot: collapsible groups (Claude proxy / Ollama proxy), green check = configured and enabled */
+.chatbot-group { border: 1px solid var(--border); border-radius: 6px; margin: 10px 0; }
+.chatbot-group > summary { display: flex; align-items: center; gap: 8px; padding: 8px 12px; cursor: pointer; list-style: none; font-weight: 600; }
+.chatbot-group > summary::-webkit-details-marker { display: none; }
+.chatbot-group > summary::before { content: '▸'; color: var(--text-muted); font-size: 0.75em; width: 0.8em; flex-shrink: 0; }
+.chatbot-group[open] > summary::before { content: '▾'; }
+.chatbot-group > summary:hover .chatbot-group-title { color: var(--accent); }
+.chatbot-group > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
+.chatbot-group-ok { margin-left: auto; color: var(--unread); font-weight: 700; }
+.chatbot-group-ok[hidden] { display: none; }
+.chatbot-group-body { padding: 4px 12px 12px; border-top: 1px solid var(--border); }
+.chatbot-save-row { align-items: center; gap: 16px; }
+.chatbot-group-body > .settings-item { margin-bottom: 6px; }   /* Use Claude / Use Ollama / Tools / Skills boxes */

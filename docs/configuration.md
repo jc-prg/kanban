@@ -45,6 +45,10 @@ All configuration is via `.env` (forwarded to both containers by `docker-compose
 | `CLAUDE_PROXY_SOCKET_DIR` | `/tmp/claude-sockets` | docker-compose only: host directory of the Claude proxy's socket, mounted into the `chatbot` container (must match `CLAUDE_PROXY_SOCKET` in `~/.config/claude-proxy/env`) |
 | `CHATBOT_MCP_URL` | `http://127.0.0.1:${KANBAN_PORT}${BASE_PATH}/api/mcp` | docker-compose only: where Claude **on the host** reaches this app's MCP endpoint (Settings → Chat bot can override it) |
 | `SESSION_TIMEOUT_MINUTES` | `30` | docker-compose only: minutes without a message until a chat conversation ends |
+| `OLLAMA_PROXY_URL` | _(empty)_ | Chat bot, Ollama backend: default URL of the mcp.sicher Ollama proxy (`http(s)://host:8098`), overridable in Settings → Chat bot |
+| `OLLAMA_PROXY_KEY` | _(empty)_ | Chat bot, Ollama: `PROXY_API_KEY` of the Ollama proxy (env only, never shown) |
+| `OLLAMA_MCP_KEY` | _(empty)_ | Chat bot, Ollama: mcp.sicher access key of this app (minimal rights; Kanban data via a Kanban upstream there) |
+| `CHATBOT_UPLOAD_MAX_BYTES` | `20971520` | Chat bot: upload limit for files attached in the chat (bridge + service) |
 
 The Fauxton admin UI is available at `http://localhost:5984/_utils`.
 
@@ -55,6 +59,8 @@ Optional assistant at the bottom right (`features/chatbot`): the shared chatbot 
 1. Claude proxy on the host (once per host, shared with the CV-App): `proxy/install.sh` in the chatbot repo; check `curl --unix-socket /tmp/claude-sockets/proxy.sock "http://proxy/health?deep=1"`.
 2. `.env`: `COMPOSE_PROFILES=chatbot`, `CHATBOT_URL=http://chatbot:3032`, `CHATBOT_API_KEY=<random>`, `CHATBOT_SRC` if the chatbot repo is not at `../chatbot`.
 3. `docker compose up -d --build`, then Settings → Chat bot → Test connection (all four stages green).
+
+**Ollama backend (optional):** a second model backend (Ollama proxy of mcp.sicher). Set `OLLAMA_PROXY_URL`, `OLLAMA_PROXY_KEY`, `OLLAMA_MCP_KEY` in `.env` (keys reach only the `chatbot` container), create the key and the Kanban upstream (`kanban__*` tools, own restricted Kanban access key) in the mcp.sicher admin as in `../chatbot/docs/ollama-setup.md`, rebuild `chatbot`, then enable it in Settings → Chat bot → Ollama and run Test connection. The models then appear in the widget's model menu.
 
 After a change in the chatbot repo: `docker compose up -d --build chatbot`. Several instances: each gets its own `chatbot` container (own conversation); `CHATBOT_MCP_URL` follows `KANBAN_PORT` / `BASE_PATH`.
 

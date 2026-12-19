@@ -1826,8 +1826,8 @@
               <p class="settings-hint">
                 Only the tools the key's rights allow are offered:
                 cards — <code>list_boards</code>, <code>get_board</code> (overview, paged), <code>get_card</code>, <code>search_cards</code>,
-                <code>get_card_attachments</code>, <code>add_card</code>, <code>update_card</code>, <code>move_card</code>, <code>delete_card</code>;
-                notes — <code>get_notes</code>, <code>get_note</code>, <code>search_notes</code>, <code>get_note_attachments</code>, <code>add_note</code>, <code>update_note</code>, <code>move_note</code>,
+                <code>get_card_attachments</code>, <code>add_card_attachment</code>, <code>delete_card_attachment</code>, <code>add_card</code>, <code>update_card</code>, <code>move_card</code>, <code>delete_card</code>;
+                notes — <code>get_notes</code>, <code>get_note</code>, <code>search_notes</code>, <code>get_note_attachments</code>, <code>add_note_attachment</code>, <code>delete_note_attachment</code>, <code>add_note</code>, <code>update_note</code>, <code>move_note</code>,
                 <code>delete_note</code>, <code>add_folder</code>, <code>delete_folder</code>;
                 stickies — <code>get_stickies</code>, <code>add_sticky</code>, <code>update_sticky</code>, <code>delete_sticky</code>;
                 weather — <code>get_weather</code> (the Today widget's location or any place).
@@ -1863,31 +1863,100 @@
               <label class="settings-item">
                 <div class="settings-item-info">
                   <div class="settings-item-label">Enable chat bot</div>
-                  <div class="settings-item-desc">Assistant at the bottom right: Claude works with your boards, cards, notes and stickies through the app's MCP tools (shared chatbot service + Claude proxy on the host).</div>
+                  <div class="settings-item-desc">Assistant at the bottom right: works with your boards, cards, notes and stickies through the app's MCP tools (shared chatbot service). Pick the model backends below.</div>
                 </div>
                 <div class="settings-toggle">
                   <input type="checkbox" id="chatbotEnabled" data-testid="chatbot-enabled">
                   <span class="settings-toggle-track"></span>
                 </div>
               </label>
-              <div class="settings-field-row">
-                <label class="settings-field-label" for="chatbotProxy">Claude proxy</label>
-                <input id="chatbotProxy" class="new-board-input" type="text" autocomplete="off" spellcheck="false" data-testid="chatbot-proxy">
-              </div>
-              <div class="settings-field-row">
-                <label class="settings-field-label" for="chatbotTimeout">Timeout (s)</label>
-                <input id="chatbotTimeout" class="new-board-input" type="number" step="10" data-testid="chatbot-timeout">
-              </div>
-              <div class="settings-field-row">
-                <label class="settings-field-label" for="chatbotMcpUrl">MCP URL (host)</label>
-                <input id="chatbotMcpUrl" class="new-board-input" type="url" autocomplete="off" spellcheck="false" data-testid="chatbot-mcp-url">
-              </div>
-              <p class="settings-hint">Empty fields use the defaults from <code>.env</code> (shown greyed). The MCP URL is where Claude, running on the host, reaches this app.</p>
-              <div class="settings-webdav-actions">
+
+              <details class="chatbot-group" id="chatbotClaude" data-testid="chatbot-claude">
+                <summary><span class="chatbot-group-title">Claude proxy</span><span class="chatbot-group-ok" id="chatbotClaudeOk" data-testid="chatbot-claude-ok" title="Configured and enabled" hidden>✓</span></summary>
+                <div class="chatbot-group-body">
+                  <label class="settings-item">
+                    <div class="settings-item-info">
+                      <div class="settings-item-label">Use Claude</div>
+                      <div class="settings-item-desc">Claude (sonnet / opus) via the Claude proxy on the host. Can only be switched off while Ollama is enabled.</div>
+                    </div>
+                    <div class="settings-toggle">
+                      <input type="checkbox" id="chatbotClaudeEnabled" data-testid="chatbot-claude-enabled">
+                      <span class="settings-toggle-track"></span>
+                    </div>
+                  </label>
+                  <div class="settings-field-row">
+                    <label class="settings-field-label" for="chatbotProxy">Claude proxy</label>
+                    <input id="chatbotProxy" class="new-board-input" type="text" autocomplete="off" spellcheck="false" data-testid="chatbot-proxy">
+                  </div>
+                  <div class="settings-field-row">
+                    <label class="settings-field-label" for="chatbotTimeout">Timeout (s)</label>
+                    <input id="chatbotTimeout" class="new-board-input" type="number" step="10" data-testid="chatbot-timeout">
+                  </div>
+                  <div class="settings-field-row">
+                    <label class="settings-field-label" for="chatbotMcpUrl">MCP URL (host)</label>
+                    <input id="chatbotMcpUrl" class="new-board-input" type="url" autocomplete="off" spellcheck="false" data-testid="chatbot-mcp-url">
+                  </div>
+                  <p class="settings-hint">Empty fields use the defaults from <code>.env</code> (shown greyed). The MCP URL is where Claude, running on the host, reaches this app.</p>
+                  <div class="settings-webdav-actions">
+                    <button class="btn" id="chatbotTestBtn" data-testid="chatbot-test">Test connection</button>
+                  </div>
+                  <div id="chatbotResult" class="settings-webdav-result chatbot-checks" style="display:none" data-testid="chatbot-result"></div>
+                </div>
+              </details>
+
+              <details class="chatbot-group" id="chatbotOllama" data-testid="chatbot-ollama" style="display:none">
+                <summary><span class="chatbot-group-title">Ollama proxy</span><span class="chatbot-group-ok" id="chatbotOllamaOk" data-testid="chatbot-ollama-ok" title="Configured and enabled" hidden>✓</span></summary>
+                <div class="chatbot-group-body">
+                  <label class="settings-item">
+                    <div class="settings-item-info">
+                      <div class="settings-item-label">Use Ollama</div>
+                      <div class="settings-item-desc">Second model backend: the Ollama proxy of mcp.sicher in the LAN (web, code sandbox, skills, images, files). Pick its models in the widget's model menu; switching backend starts a new conversation.</div>
+                    </div>
+                    <div class="settings-toggle">
+                      <input type="checkbox" id="chatbotOllamaEnabled" data-testid="chatbot-ollama-enabled">
+                      <span class="settings-toggle-track"></span>
+                    </div>
+                  </label>
+                  <div class="settings-field-row">
+                    <label class="settings-field-label" for="chatbotOllamaUrl">Ollama proxy URL</label>
+                    <input id="chatbotOllamaUrl" class="new-board-input" type="text" autocomplete="off" spellcheck="false" data-testid="chatbot-ollama-url">
+                  </div>
+                  <div class="settings-field-row">
+                    <label class="settings-field-label" for="chatbotOllamaModel">Default model</label>
+                    <input id="chatbotOllamaModel" class="new-board-input" type="text" autocomplete="off" spellcheck="false" placeholder="proxy default" data-testid="chatbot-ollama-model">
+                  </div>
+                  <div class="settings-field-row">
+                    <label class="settings-field-label" for="chatbotOllamaTimeout">Timeout (s)</label>
+                    <input id="chatbotOllamaTimeout" class="new-board-input" type="number" step="10" data-testid="chatbot-ollama-timeout">
+                  </div>
+                  <div class="settings-field-row">
+                    <label class="settings-field-label" for="chatbotOllamaFileMode">File mode</label>
+                    <select id="chatbotOllamaFileMode" class="new-board-input" data-testid="chatbot-ollama-filemode">
+                      <option value="session">Session folder per conversation</option>
+                      <option value="directory">Fixed directory</option>
+                    </select>
+                  </div>
+                  <label class="settings-item">
+                    <div class="settings-item-info"><div class="settings-item-label">Tools</div><div class="settings-item-desc">Let Ollama call the mcp.sicher tools (incl. the Kanban upstream).</div></div>
+                    <div class="settings-toggle"><input type="checkbox" id="chatbotOllamaTools" data-testid="chatbot-ollama-tools"><span class="settings-toggle-track"></span></div>
+                  </label>
+                  <label class="settings-item">
+                    <div class="settings-item-info"><div class="settings-item-label">Skills</div><div class="settings-item-desc">Offer the skills stored on the mcp.sicher host.</div></div>
+                    <div class="settings-toggle"><input type="checkbox" id="chatbotOllamaSkills" data-testid="chatbot-ollama-skills"><span class="settings-toggle-track"></span></div>
+                  </label>
+                  <p class="settings-hint" id="chatbotOllamaKeys" data-testid="chatbot-ollama-keys"></p>
+                  <p class="settings-hint">The keys <code>OLLAMA_PROXY_KEY</code> / <code>OLLAMA_MCP_KEY</code> only live in <code>.env</code>.</p>
+                  <div class="settings-webdav-actions">
+                    <button class="btn" id="chatbotOllamaTestBtn" data-testid="chatbot-ollama-test">Test connection</button>
+                  </div>
+                  <div id="chatbotOllamaResult" class="settings-webdav-result chatbot-checks" style="display:none" data-testid="chatbot-ollama-result"></div>
+                </div>
+              </details>
+
+              <div class="settings-webdav-actions chatbot-save-row">
                 <button class="btn btn-accent" id="chatbotSaveBtn" data-testid="chatbot-save">Save</button>
-                <button class="btn" id="chatbotTestBtn" data-testid="chatbot-test">Test connection</button>
+                <a id="chatbotExportLink" class="chatbot-export" href="#" data-testid="chatbot-export">Export conversation (Markdown)</a>
               </div>
-              <div id="chatbotResult" class="settings-webdav-result chatbot-checks" style="display:none" data-testid="chatbot-result"></div>
               <details class="api-doc-endpoint api-doc-fold" id="chatbotPromptFold">
                 <summary class="settings-item-label">System prompt <span id="chatbotPromptInfo" class="settings-hint"></span></summary>
                 <textarea id="chatbotPrompt" class="new-board-input chatbot-prompt" rows="12" readonly data-testid="chatbot-prompt"></textarea>

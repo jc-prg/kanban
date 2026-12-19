@@ -81,13 +81,40 @@ function isTextType(type, name = "") {
   return (!type || /^application\/octet-stream/i.test(type)) && TEXT_EXT.test(name);
 }
 
-/** List of attachments, or one attachment's text (paged) / metadata for binaries. */
-async function attachmentAnswer(api, listPath, name, max_chars, offset) {
+const IMAGE_TYPES = /^image\/(png|jpe?g|gif|webp)$/i;
+const MAX_UPLOAD_BYTES = 10 * 1024 * 1024;
+
+/** Like `ok`, plus extra MCP content blocks (e.g. an image the model can see). */
+function okWithContent(data, extra = []) {
+  const r = ok(data);
+  r.content.push(...extra);
+  return r;
+}
+
+/** Uploads a file from `text` or `base64` (exactly one) → { name, size, link? }. */
+async function attachmentUpload(api, listPath, { name, text, base64, type }) {
+  if ((text === undefined) === (base64 === undefined)) throw new Error('Give exactly one of text or base64');
+  const buf = text !== undefined ? Buffer.from(text, 'utf8') : Buffer.from(base64, 'base64');
+  if (!buf.length) throw new Error('File is empty');
+  if (buf.length > MAX_UPLOAD_BYTES) throw new Error(`File too large (${buf.length} bytes, max ${MAX_UPLOAD_BYTES})`);
+  const r = await api.upload(listPath, name, buf, type);
+  return { name: r.name, size: r.size, link: r.link };
+}
+
+/** List of attachments, or one attachment's text (paged) / metadata for binaries (as_base64: the content). */
+async function attachmentAnswer(api, listPath, name, max_chars, offset, as_base64 = false) {
   const list = await api("GET", listPath);
   const files = (Array.isArray(list) ? list : []).map(f => ({ name: f.name, size: f.size, scope: f.scope === "folder" ? "folder" : undefined }));
   if (!name) return { attachments: files };
   const f = files.find(x => x.name === name);
   if (!f) throw new Error(`Attachment "${name}" not found. Attachments: ${files.map(x => x.name).join(", ") || "none"}`);
+  if (as_base64) {
+    const b = await api.raw("GET", `${listPath}/${encodeURIComponent(name)}`, { binary: true });
+    const base64 = b.buffer.toString("base64");
+    const out = { name, size: b.size, type: b.type, base64 };
+    if (IMAGE_TYPES.test(b.type)) Object.defineProperty(out, "image", { value: { type: "image", data: base64, mimeType: b.type } });
+    return out;
+  }
   const r = await api.raw("GET", `${listPath}/${encodeURIComponent(name)}`);
   if (r.text === null || r.text === undefined) return { name, size: f.size, type: r.type, binary: true };
   const out = { name, size: f.size, type: r.type, total_chars: r.text.length, content: r.text.slice(offset, offset + max_chars) };
@@ -96,4 +123,11 @@ async function attachmentAnswer(api, listPath, name, max_chars, offset) {
 }
 
 
-module.exports = { newId, prune, ok, SNIPPET, snippet, DAY, day, inRange, excerpt, sortBy, page, isTextType, attachmentAnswer };
+/** attachmentAnswer as a tool result — images (as_base64) also as an image block. */
+async function attachmentResult(api, listPath, name, max_chars, offset, as_base64) {
+  const out = await attachmentAnswer(api, listPath, name, max_chars, offset, as_base64);
+  return okWithContent(out, out.image ? [out.image] : []);
+}
+
+module.exports = { newId, prune, ok, okWithContent, SNIPPET, snippet, DAY, day, inRange, excerpt, sortBy, page, isTextType,
+  attachmentAnswer, attachmentResult, attachmentUpload };

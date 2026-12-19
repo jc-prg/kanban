@@ -29,6 +29,8 @@ const ADMIN_ACTIONS = [
   ['GET',    /\/api\/stickies\/export$/,                  'stickies exported', 'medium'],
   ['POST',   /\/api\/stickies\/import$/,                  'stickies imported', 'info'],
   ['PUT',    /\/api\/chat\/config$/,                      'chat bot config changed', 'medium'],
+  ['PATCH',  /\/api\/chat\/sessions\/[^/]+$/,             'chat bot session changed', 'info'],
+  ['DELETE', /\/api\/chat\/sessions\/[^/]+$/,             'chat bot session deleted', 'info'],
 ]
 
 function matchAdminAction(method, urlPath) {

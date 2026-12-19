@@ -55,7 +55,8 @@ function makeApi(req) {
     return data;
   };
   // Attachment downloads: the text of text files (≤ MAX_TEXT_BYTES), else only type / size (body not read)
-  api.raw = async (method, path) => {
+  // opts.binary: the whole body as `buffer` (≤ MAX_BINARY_BYTES, else an error with the size)
+  api.raw = async (method, path, opts = {}) => {
     const r = await fetch(base + path, { method, headers: { 'x-api-key': key } });
     if (!r.ok) {
       const data = await r.json().catch(() => ({}));
@@ -63,16 +64,35 @@ function makeApi(req) {
     }
     const type = (r.headers.get('content-type') || '').split(';')[0].trim();
     const size = Number(r.headers.get('content-length')) || undefined;
+    if (opts.binary) {
+      if (size > MAX_BINARY_BYTES) {
+        await r.body?.cancel().catch(() => {});
+        throw new Error(`File too large to download via MCP (${size} bytes, max ${MAX_BINARY_BYTES})`);
+      }
+      const buffer = Buffer.from(await r.arrayBuffer());
+      if (buffer.length > MAX_BINARY_BYTES) throw new Error(`File too large to download via MCP (max ${MAX_BINARY_BYTES} bytes)`);
+      return { type, size: buffer.length, buffer };
+    }
     if (!isTextType(type, decodeURIComponent(path.split('/').pop())) || size > MAX_TEXT_BYTES) {
       await r.body?.cancel().catch(() => {});
       return { type, size, text: null };
     }
     return { type, size, text: await r.text() };
   };
+  // Attachment upload: multipart field `file`
+  api.upload = async (path, name, buffer, type) => {
+    const form = new FormData();
+    form.append('file', new Blob([buffer], { type: type || 'application/octet-stream' }), name);
+    const r = await fetch(base + path, { method: 'POST', headers: { 'x-api-key': key }, body: form });
+    const data = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(data.error || `HTTP ${r.status}`);
+    return data;
+  };
   return api;
 }
 
 const MAX_TEXT_BYTES = 2 * 1024 * 1024;
+const MAX_BINARY_BYTES = 5 * 1024 * 1024;
 
 function jsonRpcError(res, status, message) {
   res.status(status).json({ jsonrpc: '2.0', error: { code: -32000, message }, id: null });

@@ -309,9 +309,9 @@ describe('MCP over HTTP (/api/mcp)', () => {
   }
   const names = async c => (await c.listTools()).tools.map(t => t.name).sort()
 
-  it('AK-16: .env key → all 24 tools + token-saving instructions; a tool call reaches the board data', async () => {
+  it('AK-16: .env key → all 28 tools + token-saving instructions; a tool call reaches the board data', async () => {
     const c = await connect(process.env.API_KEY)
-    expect(await names(c)).toHaveLength(24)
+    expect(await names(c)).toHaveLength(28)
     expect(c.getInstructions()).toMatch(/search_cards/)
     const r = await c.callTool({ name: 'get_board', arguments: { board: 'alpha' } })
     expect(r.isError).toBeFalsy()

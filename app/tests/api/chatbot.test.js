@@ -1,6 +1,6 @@
 'use strict'
 /**
- * Chat bot — Express as the auth bridge to the shared chatbot service (features/chatbot, CB-1 … CB-10).
+ * Chat bot — Express as the auth bridge to the shared chatbot service (features/chatbot, CB-1 … CB-13).
  *
  * A small HTTP server plays the chatbot service (records what it receives); CHATBOT_URL points at it.
  * The internal access key (api-keys.js internalKey) is what Claude uses for POST /api/mcp.
@@ -120,6 +120,43 @@ describe('chat bot proxy (/api/chat/*)', () => {
     process.env.CHATBOT_URL = 'http://127.0.0.1:1'
     const r = await request(app).get('/api/chat/status').set('x-api-key', APP_KEY).expect(502)
     expect(r.body.detail).toMatch(/not reachable/)
+  })
+})
+
+describe('chat bot files (Ollama backend)', () => {
+  it('CB-11: file downloads keep Content-Disposition / nosniff / CSP', async () => {
+    reply = () => ({ status: 200, headers: { 'content-type': 'image/png', 'content-disposition': 'attachment; filename="a.png"',
+      'x-content-type-options': 'nosniff', 'content-security-policy': "default-src 'none'" }, body: 'PNG' })
+    const r = await request(app).get('/api/chat/file?path=out/a.png').set('x-api-key', APP_KEY).expect(200)
+    expect(r.headers['content-disposition']).toBe('attachment; filename="a.png"')
+    expect(r.headers['x-content-type-options']).toBe('nosniff')
+    expect(r.headers['content-security-policy']).toBe("default-src 'none'")
+    expect(seen[0].url).toBe('/api/chat/file?path=out/a.png')
+  })
+
+  it('CB-12: upload is forwarded raw with its content type and name; too large → 413', async () => {
+    const buf = Buffer.from([0, 1, 2, 250, 255])
+    reply = () => ({ status: 200, headers: { 'content-type': 'application/json' }, body: '{"path":"in/x.bin","name":"x.bin","size":5}' })
+    const r = await request(app).post('/api/chat/upload?name=x.bin').set('x-api-key', APP_KEY)
+      .set('X-Chat-Mcp-Key', 'jck_forged').set('Content-Type', 'application/octet-stream').send(buf).expect(200)
+    expect(r.body.size).toBe(5)
+    expect(seen[0].url).toBe('/api/chat/upload?name=x.bin')
+    expect(seen[0].headers['content-type']).toBe('application/octet-stream')
+    expect(seen[0].headers['x-chat-mcp-key']).toBe(apiKeys.internalKey())
+    expect(seen[0].headers['x-api-key']).toBe('service-secret-for-the-chatbot')
+    process.env.CHATBOT_UPLOAD_MAX_BYTES = '4'
+    try {
+      seen = []
+      await request(app).post('/api/chat/upload?name=x.bin').set('x-api-key', APP_KEY)
+        .set('Content-Type', 'application/octet-stream').send(buf).expect(413)
+      expect(seen).toHaveLength(0)
+    } finally { delete process.env.CHATBOT_UPLOAD_MAX_BYTES }
+  })
+
+  it('CB-13: changing the session archive is a logged admin action', () => {
+    expect(matchAdminAction('PATCH', '/api/chat/sessions/abc-1')).toMatchObject({ msg: 'chat bot session changed' })
+    expect(matchAdminAction('DELETE', '/api/chat/sessions/abc-1')).toMatchObject({ msg: 'chat bot session deleted' })
+    expect(matchAdminAction('GET', '/api/chat/sessions')).toBeNull()
   })
 })
 

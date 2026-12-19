@@ -1,7 +1,7 @@
 'use strict';
 /** Note tools (data kind `notes`) — DB boards and WebDAV boards; the server picks the store. */
 const { queryWords, matchesAll, fold, noteFields, walkNotes } = require('../../backend/text-match');
-const { newId, ok, DAY, day, inRange, excerpt, sortBy, page, attachmentAnswer } = require('./answer');
+const { newId, ok, DAY, day, inRange, excerpt, sortBy, page, attachmentResult, attachmentUpload } = require('./answer');
 
 /** A notes item by id in the tree (pages and folders). */
 function findItem(items, id) {
@@ -156,9 +156,37 @@ module.exports = (z, { api }) => {
       name:      z.string().optional().describe("File name to read"),
       max_chars: z.number().int().min(100).max(50000).optional().describe("Characters per call (default 4000)"),
       offset:    z.number().int().min(0).optional().describe("Start at this character"),
+      base64:    z.boolean().optional().describe("With name: return the file's content as base64 (≤ 5 MB; images also as image)"),
     },
-    run: async ({ board, page_id, name, max_chars = 4000, offset = 0 }) =>
-      ok(await attachmentAnswer(api, `/api/${b(board)}/notes/attachments/${encodeURIComponent(page_id)}`, name, max_chars, offset))
+    run: async ({ board, page_id, name, max_chars = 4000, offset = 0, base64 = false }) =>
+      attachmentResult(api, `/api/${b(board)}/notes/attachments/${encodeURIComponent(page_id)}`, name, max_chars, offset, base64 && !!name)
+  },
+  {
+    name: "add_note_attachment", scope: "notes", write: true,
+    description: "Attach a file to a note page: content as text (text files) or base64 (binary), max 10 MB. Returns {name, size, link?} " +
+      "(link = Markdown link target on WebDAV boards; put it into the note text to reference the file).",
+    input: {
+      board:   z.string().describe("Board name as in list_boards (lowercase, e.g. \"jobs\")"),
+      page_id: z.string().describe("Page id"),
+      name:    z.string().min(1).describe("File name with extension"),
+      text:    z.string().optional().describe("File content as text"),
+      base64:  z.string().optional().describe("File content, base64 encoded"),
+    },
+    run: async ({ board, page_id, name, text, base64 }) =>
+      ok(await attachmentUpload(api, `/api/${b(board)}/notes/attachments/${encodeURIComponent(page_id)}`, { name, text, base64 }))
+  },
+  {
+    name: "delete_note_attachment", scope: "notes", write: true,
+    description: "Delete a file attached to a note page (name as in get_note_attachments).",
+    input: {
+      board:   z.string().describe("Board name as in list_boards (lowercase, e.g. \"jobs\")"),
+      page_id: z.string().describe("Page id"),
+      name:    z.string().min(1).describe("File name"),
+    },
+    run: async ({ board, page_id, name }) => {
+      await api("DELETE", `/api/${b(board)}/notes/attachments/${encodeURIComponent(page_id)}/${encodeURIComponent(name)}`);
+      return ok({ ok: true });
+    }
   },
   {
     name: "add_note", scope: "notes", write: true,

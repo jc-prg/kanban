@@ -6,7 +6,7 @@
  * kanban checkout) and every /api/chat/* call is mocked with page.route — no chatbot container, no Claude.
  * Skipped when the chatbot repo is not checked out.
  *
- * Scenarios: E-CB-1 … E-CB-5
+ * Scenarios: E-CB-1 … E-CB-6
  */
 const { test, expect } = require('@playwright/test');
 const fs   = require('fs');
@@ -30,7 +30,11 @@ async function mockChat(page, state) {
     const json = body => r.fulfill({ json: body });
     if (p === 'widget.js')  return r.fulfill({ body: fs.readFileSync(WIDGET_JS),  contentType: 'text/javascript' });
     if (p === 'widget.css') return r.fulfill({ body: fs.readFileSync(WIDGET_CSS), contentType: 'text/css' });
-    if (p === 'config')     return json({ enabled: true, proxy: '', timeout: 180, mcp_url: '', mcp: true, profile: 'kanban' });
+    if (p === 'config' && r.request().method() === 'PUT') {
+      state.put = JSON.parse(r.request().postData());
+      return json({ ...(state.config || {}), enabled: true });
+    }
+    if (p === 'config')     return json(state.config || { enabled: true, proxy: '', timeout: 180, mcp_url: '', mcp: true, profile: 'kanban' });
     if (p === 'status')     return json({ enabled: true, ok: true, checks: [] });
     if (p === 'model')      return json({ model: 'sonnet' });
     if (p === 'history') {
@@ -146,6 +150,36 @@ test.describe('chat bot widget — open dialogs', () => {
     await page.evaluate(() => document.activeElement.blur());
     await page.keyboard.press('Escape');                              // outside the chat it still closes the dialog
     await expect(page.locator('#settingsBackdrop')).toBeHidden();
+  });
+
+  test('E-CB-6 Settings → Chat bot: collapsed groups with green check, Ollama key hint, Save sends claude_enabled + ollama', async ({ page }) => {
+    const state = { config: { enabled: true, claude_enabled: true, proxy: '', timeout: 180, mcp_url: '', mcp: true, profile: 'kanban',
+      ollama_available: true, ollama_key_set: false, ollama_mcp_key_set: true, ollama_default_url: 'http://llm:8098',
+      ollama_timeout_min: 30, ollama_timeout_max: 900,
+      ollama: { enabled: false, url: '', model: '', timeout: 300, tools: true, skills: true, file_mode: 'session' } } };
+    await mockChat(page, state);
+    await page.goto('/today');
+    await page.evaluate(() => openSettings());
+    await page.getByRole('navigation').getByRole('button', { name: 'Chat bot' }).click();
+    const claude = page.getByTestId('chatbot-claude');
+    const ollama = page.getByTestId('chatbot-ollama');
+    await expect(ollama).toBeVisible();
+    // collapsed by default; Claude is enabled → green check, Ollama is off and lacks a key → none
+    await expect(claude).not.toHaveAttribute('open', '');
+    await expect(ollama).not.toHaveAttribute('open', '');
+    await expect(page.getByTestId('chatbot-claude-ok')).toBeVisible();
+    await expect(page.getByTestId('chatbot-ollama-ok')).toBeHidden();
+    await ollama.locator('summary').click();
+    await expect(page.getByTestId('chatbot-ollama-url')).toHaveAttribute('placeholder', 'http://llm:8098');
+    await expect(page.getByTestId('chatbot-ollama-keys')).toContainText('OLLAMA_PROXY_KEY');
+    await expect(page.getByTestId('chatbot-ollama-keys')).not.toContainText('OLLAMA_MCP_KEY');
+    await page.locator('#chatbotOllamaEnabled + .settings-toggle-track').click();
+    await expect(page.getByTestId('chatbot-ollama-ok')).toBeHidden();   // enabled but the key is missing → not configured
+    await claude.locator('summary').click();
+    await page.locator('#chatbotClaudeEnabled + .settings-toggle-track').click();
+    await expect(page.getByTestId('chatbot-claude-ok')).toBeHidden();
+    await page.getByTestId('chatbot-save').click();
+    await expect.poll(() => state.put).toMatchObject({ claude_enabled: false, ollama: { enabled: true, timeout: 300, tools: true, file_mode: 'session' } });
   });
 });
 

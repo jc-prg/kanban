@@ -19,11 +19,18 @@ function buildServer(base, key, perms = null) {
     return data;
   }
   // As routes/mcp.js: text of text files, else type only
-  api.raw = async (method, path) => {
+  api.raw = async (method, path, opts = {}) => {
     const r = await fetch(`${base}${path}`, { method, headers: { "x-api-key": key } });
     if (!r.ok) throw new Error((await r.json()).error || `HTTP ${r.status}`);
     const type = r.headers.get("content-type") || "";
+    if (opts.binary) { const buffer = Buffer.from(await r.arrayBuffer()); return { type, size: buffer.length, buffer }; }
     return { type, text: isTextType(type, path.split("/").pop()) ? await r.text() : null };
+  };
+  api.upload = async (path, name, buffer, type) => {
+    const r = await fetch(`${base}${path}`, { method: "POST", headers: { "x-api-key": key }, body: { name, buffer, type } });
+    const data = await r.json();
+    if (!r.ok) throw new Error(data.error || `HTTP ${r.status}`);
+    return data;
   };
   const server = new McpServer({ name: "kanban", version: "1.0.0" }, { instructions: INSTRUCTIONS });
   registerTools(server, { z, api, perms });
@@ -40,6 +47,7 @@ function mockFetch(...responses) {
   vi.stubGlobal("fetch", vi.fn(async () => {
     const { status = 200, body, type = "application/json", text } = responses[i++] || { body: {} };
     return { ok: status < 400, status, json: async () => body, text: async () => text,
+      arrayBuffer: async () => { const b = Buffer.from(text ?? ""); return b.buffer.slice(b.byteOffset, b.byteOffset + b.length); },
       headers: { get: h => (h.toLowerCase() === "content-type" ? type : null) } };
   }));
 }
@@ -362,6 +370,47 @@ describe("get_card_attachments", () => {
     expect(t.content).toHaveLength(100);
     expect(parse(await call({ name: "b.pdf" }))).toEqual({ name: "b.pdf", size: 99, type: "application/pdf", binary: true });
     expect((await call({ name: "nope.txt" })).isError).toBe(true);
+  });
+
+  it("base64: binary content; images also as an image block", async () => {
+    const list = [{ name: "b.pdf", size: 3 }, { name: "p.png", size: 3 }];
+    mockFetch({ body: list }, { type: "application/pdf", text: "abc" }, { body: list }, { type: "image/png", text: "abc" });
+    const client = await createClient();
+    const call = a => client.callTool({ name: "get_card_attachments", arguments: { board: "work", card_id: "k1", base64: true, ...a } });
+    const pdf = await call({ name: "b.pdf" });
+    expect(parse(pdf)).toEqual({ name: "b.pdf", size: 3, type: "application/pdf", base64: "YWJj" });
+    expect(pdf.content).toHaveLength(1);
+    const png = await call({ name: "p.png" });
+    expect(png.content[1]).toMatchObject({ type: "image", data: "YWJj", mimeType: "image/png" });
+  });
+});
+
+describe("card / note attachment upload and delete", () => {
+  it("add_card_attachment: text or base64 (exactly one), upload path; delete → ok", async () => {
+    mockFetch({ body: { name: "n.txt", size: 2 } }, { body: { name: "x.bin", size: 3 } }, { body: { ok: true } });
+    const client = await createClient();
+    const add = a => client.callTool({ name: "add_card_attachment", arguments: { board: "work", card_id: "k1", ...a } });
+    expect(parse(await add({ name: "n.txt", text: "hi" }))).toEqual({ name: "n.txt", size: 2 });
+    expect(fetchMock().mock.calls[0][0]).toBe(`${BASE}/api/work/cards/attachments/k1`);
+    expect(parse(await add({ name: "x.bin", base64: "YWJj" }))).toEqual({ name: "x.bin", size: 3 });
+    expect((await add({ name: "a.txt" })).isError).toBe(true);
+    expect((await add({ name: "a.txt", text: "a", base64: "YQ==" })).isError).toBe(true);
+    expect(fetchMock()).toHaveBeenCalledTimes(2);
+    const del = await client.callTool({ name: "delete_card_attachment", arguments: { board: "work", card_id: "k1", name: "n.txt" } });
+    expect(parse(del)).toEqual({ ok: true });
+    expect(fetchMock().mock.calls[2][0]).toBe(`${BASE}/api/work/cards/attachments/k1/n.txt`);
+    expect(fetchMock().mock.calls[2][1].method).toBe("DELETE");
+  });
+
+  it("add_note_attachment returns the WebDAV link; REST errors become tool errors; delete_note_attachment", async () => {
+    mockFetch({ body: { name: "a.csv", size: 1, link: "_attachments/a.csv", etag: "e" } }, { status: 400, body: { error: "File type .exe is not allowed" } }, { body: { ok: true } });
+    const client = await createClient();
+    const add = a => client.callTool({ name: "add_note_attachment", arguments: { board: "work", page_id: "n-1", ...a } });
+    expect(parse(await add({ name: "a.csv", text: "x" }))).toEqual({ name: "a.csv", size: 1, link: "_attachments/a.csv" });
+    expect(fetchMock().mock.calls[0][0]).toBe(`${BASE}/api/work/notes/attachments/n-1`);
+    expect((await add({ name: "a.exe", text: "x" })).isError).toBe(true);
+    await client.callTool({ name: "delete_note_attachment", arguments: { board: "work", page_id: "n-1", name: "a.csv" } });
+    expect(fetchMock().mock.calls[2][0]).toBe(`${BASE}/api/work/notes/attachments/n-1/a.csv`);
   });
 });
 
@@ -969,8 +1018,8 @@ describe("tools per key permissions", () => {
 
   it("read-write notes key → list_boards and all note tools, no card tools", async () => {
     const n = await names({ type: "scoped", access: "readwrite", scopes: ["notes"] });
-    expect(n).toEqual(["add_folder", "add_note", "delete_folder", "delete_note", "get_note", "get_note_attachments", "get_notes",
-      "list_boards", "move_note", "search_notes", "update_note"]);
+    expect(n).toEqual(["add_folder", "add_note", "add_note_attachment", "delete_folder", "delete_note", "delete_note_attachment",
+      "get_note", "get_note_attachments", "get_notes", "list_boards", "move_note", "search_notes", "update_note"]);
   });
 
   it("initialize carries the token-saving instructions", async () => {
