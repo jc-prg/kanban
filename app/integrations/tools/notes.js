@@ -1,7 +1,7 @@
 'use strict';
 /** Note tools (data kind `notes`) — DB boards and WebDAV boards; the server picks the store. */
 const { queryWords, matchesAll, fold, noteFields, walkNotes } = require('../../backend/text-match');
-const { newId, ok, DAY, day, inRange, excerpt, sortBy, page, attachmentResult, attachmentUpload } = require('./answer');
+const { newId, ok, DAY, day, inRange, excerpt, sortBy, page, attachmentResult, attachmentUpload, withAttachmentLink } = require('./answer');
 
 /** A notes item by id in the tree (pages and folders). */
 function findItem(items, id) {
@@ -165,8 +165,8 @@ module.exports = (z, { api }) => {
     name: "add_note_attachment", scope: "notes", write: true,
     description: "Attach a file to a note page, max 10 MB: give exactly one of url (preferred for anything not tiny — the server " +
       "fetches it; a file in your workspace, e.g. a generated image, is workspace:<path>), text (text files) or base64 " +
-      "(small binaries only). Returns {name, size, link?} (link = Markdown link target on WebDAV boards; put it into the note " +
-      "text to reference the file).",
+      "(small binaries only). The file is also linked into the page text like with drag & drop (insert:false " +
+      "to skip). Returns {name, size, link?, linked} (link = Markdown link target on WebDAV boards).",
     input: {
       board:   z.string().describe("Board name as in list_boards (lowercase, e.g. \"jobs\")"),
       page_id: z.string().describe("Page id"),
@@ -174,9 +174,20 @@ module.exports = (z, { api }) => {
       url:     z.string().optional().describe("http(s) URL or workspace:<path> the server downloads"),
       text:    z.string().optional().describe("File content as text"),
       base64:  z.string().optional().describe("File content, base64 encoded"),
+      insert:  z.boolean().optional().describe("Link the file into the page text (default true: images as ![name](link), other files in the list at the end — as with drag & drop); false = only upload"),
     },
-    run: async ({ board, page_id, name, url, text, base64 }) =>
-      ok(await attachmentUpload(api, `/api/${b(board)}/notes/attachments/${encodeURIComponent(page_id)}`, { name, url, text, base64 }))
+    run: async ({ board, page_id, name, url, text, base64, insert = true }) => {
+      const r = await attachmentUpload(api, `/api/${b(board)}/notes/attachments/${encodeURIComponent(page_id)}`, { name, url, text, base64 });
+      if (!insert) return ok(r);
+      // like drag & drop in the UI: images / a file list are linked into the page text
+      const notes = await api("GET", `/api/${b(board)}/notes`);
+      let cur;
+      if (notes.source === "webdav") cur = (await api("GET", `/api/${b(board)}/notes/pages/${encodeURIComponent(page_id)}/content`)).content;
+      else cur = findItem(notes.items, page_id)?.description;
+      const content = withAttachmentLink(cur, r.name, r.link || `_attachments/${page_id}_${r.name}`);
+      if (content !== null) await api("PATCH", `/api/${b(board)}/notes/pages/${encodeURIComponent(page_id)}`, { description: content });
+      return ok({ ...r, linked: content !== null });
+    }
   },
   {
     name: "delete_note_attachment", scope: "notes", write: true,

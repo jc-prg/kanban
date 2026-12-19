@@ -391,7 +391,7 @@ describe("card / note attachment upload and delete", () => {
   it("add_card_attachment: text or base64 (exactly one), upload path; delete → ok", async () => {
     mockFetch({ body: { name: "n.txt", size: 2 } }, { body: { name: "x.bin", size: 3 } }, { body: { ok: true } });
     const client = await createClient();
-    const add = a => client.callTool({ name: "add_card_attachment", arguments: { board: "work", card_id: "k1", ...a } });
+    const add = a => client.callTool({ name: "add_card_attachment", arguments: { board: "work", card_id: "k1", link: false, ...a } });
     expect(parse(await add({ name: "n.txt", text: "hi" }))).toEqual({ name: "n.txt", size: 2 });
     expect(fetchMock().mock.calls[0][0]).toBe(`${BASE}/api/work/cards/attachments/k1`);
     expect(parse(await add({ name: "x.bin", base64: "YWJj" }))).toEqual({ name: "x.bin", size: 3 });
@@ -407,7 +407,7 @@ describe("card / note attachment upload and delete", () => {
   it("add_card_attachment with url: the server fetches the file (name defaults to the file's, type forwarded); not combinable", async () => {
     mockFetch({ body: { name: "cat.png", size: 3 } });
     const client = await createClient();
-    const add = a => client.callTool({ name: "add_card_attachment", arguments: { board: "work", card_id: "k1", ...a } });
+    const add = a => client.callTool({ name: "add_card_attachment", arguments: { board: "work", card_id: "k1", link: false, ...a } });
     expect(parse(await add({ url: "workspace:images/cat.png" }))).toEqual({ name: "cat.png", size: 3 });
     const body = fetchMock().mock.calls[0][1].body;
     expect(body).toMatchObject({ name: "cat.png", type: "image/png" });
@@ -420,12 +420,42 @@ describe("card / note attachment upload and delete", () => {
   it("add_note_attachment returns the WebDAV link; REST errors become tool errors; delete_note_attachment", async () => {
     mockFetch({ body: { name: "a.csv", size: 1, link: "_attachments/a.csv", etag: "e" } }, { status: 400, body: { error: "File type .exe is not allowed" } }, { body: { ok: true } });
     const client = await createClient();
-    const add = a => client.callTool({ name: "add_note_attachment", arguments: { board: "work", page_id: "n-1", ...a } });
+    const add = a => client.callTool({ name: "add_note_attachment", arguments: { board: "work", page_id: "n-1", insert: false, ...a } });
     expect(parse(await add({ name: "a.csv", text: "x" }))).toEqual({ name: "a.csv", size: 1, link: "_attachments/a.csv" });
     expect(fetchMock().mock.calls[0][0]).toBe(`${BASE}/api/work/notes/attachments/n-1`);
     expect((await add({ name: "a.exe", text: "x" })).isError).toBe(true);
     await client.callTool({ name: "delete_note_attachment", arguments: { board: "work", page_id: "n-1", name: "a.csv" } });
     expect(fetchMock().mock.calls[2][0]).toBe(`${BASE}/api/work/notes/attachments/n-1/a.csv`);
+  });
+});
+
+describe("attachment upload links the file into the text (like drag & drop)", () => {
+  it("MCP-L1 card: image above the list, other files in the `---` list; already linked → no write", async () => {
+    const board = d => ({ body: { columns: [{ title: "A", cards: [{ id: "k1", text: "T", description: d }] }] } });
+    mockFetch({ body: { name: "p.png", size: 3 } }, board("Text"), { body: { ok: true } },
+              { body: { name: "a.pdf", size: 3 } }, board("Text\n\n---\n- [b.pdf](attachment:b.pdf)"), { body: { ok: true } },
+              { body: { name: "b.pdf", size: 3 } }, board("Text\n\n---\n- [b.pdf](attachment:b.pdf)"));
+    const client = await createClient();
+    const add = a => client.callTool({ name: "add_card_attachment", arguments: { board: "work", card_id: "k1", text: "x", ...a } });
+    expect(parse(await add({ name: "p.png" }))).toEqual({ name: "p.png", size: 3, linked: true });
+    expect(JSON.parse(fetchMock().mock.calls[2][1].body).description).toBe("Text\n\n![p.png](attachment:p.png)");
+    expect(fetchMock().mock.calls[2][1].method).toBe("PATCH");
+    await add({ name: "a.pdf" });
+    expect(JSON.parse(fetchMock().mock.calls[5][1].body).description).toBe("Text\n\n---\n- [b.pdf](attachment:b.pdf)\n- [a.pdf](attachment:a.pdf)");
+    expect(parse(await add({ name: "b.pdf" })).linked).toBe(false);
+    expect(fetchMock()).toHaveBeenCalledTimes(8);
+  });
+
+  it("MCP-L2 note (WebDAV): the returned link goes into the content; local notes use _attachments/<pageId>_<name>", async () => {
+    mockFetch({ body: { name: "a.pdf", size: 1, link: "_attachments/a.pdf" } }, { body: { source: "webdav" } },
+              { body: { content: "Hi" } }, { body: { ok: true } },
+              { body: { name: "p.png", size: 1 } }, { body: { source: "db", items: [{ id: "n-1", type: "page", description: "Yo" }] } }, { body: { ok: true } });
+    const client = await createClient();
+    const add = a => client.callTool({ name: "add_note_attachment", arguments: { board: "work", page_id: "n-1", text: "x", ...a } });
+    expect(parse(await add({ name: "a.pdf" })).linked).toBe(true);
+    expect(JSON.parse(fetchMock().mock.calls[3][1].body).description).toBe("Hi\n\n---\n- [a.pdf](_attachments/a.pdf)");
+    await add({ name: "p.png" });
+    expect(JSON.parse(fetchMock().mock.calls[6][1].body).description).toBe("Yo\n\n![p.png](_attachments/n-1_p.png)");
   });
 });
 

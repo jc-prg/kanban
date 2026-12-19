@@ -56,3 +56,6 @@ function _attachmentEdit(text, md, { image = false, cursor = null } = {}) {
   const body = text.replace(/\s+$/, '');
   return shift(body.length, text.length, `${body ? '\n\n' : ''}${md}`);
 }
+
+// Node (MCP tools link uploaded files with the same schema)
+if (typeof module !== 'undefined' && module.exports) module.exports = { _attachListRange, _attachmentEdit };

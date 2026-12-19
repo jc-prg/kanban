@@ -111,6 +111,20 @@ async function attachmentUpload(api, listPath, { name, text, base64, url, type }
   return { name: r.name, size: r.size, link: r.link };
 }
 
+const IMAGE_EXT = /\.(jpe?g|png|gif|webp|avif|bmp|ico|tiff?|svg)$/i;
+
+/**
+ * The description / note text with the uploaded file linked in — the same schema as drag & drop in the UI
+ * (attach-list.js): images as `![name](link)` above the trailing list, other files as `- [name](link)` items
+ * after a `---` line. Returns the new text, or null when the file is linked already.
+ */
+function withAttachmentLink(text, name, link) {
+  const { _attachmentEdit } = require('../../frontend/attach-list.js');
+  const md = IMAGE_EXT.test(name) ? `![${name}](${link})` : `[${name}](${link})`;
+  const e = _attachmentEdit(text || '', md, { image: IMAGE_EXT.test(name) });
+  return e ? (text || '').slice(0, e.from) + e.insert + (text || '').slice(e.to) : null;
+}
+
 /** List of attachments, or one attachment's text (paged) / metadata for binaries (as_base64: the content). */
 async function attachmentAnswer(api, listPath, name, max_chars, offset, as_base64 = false) {
   const list = await api("GET", listPath);
@@ -140,4 +154,4 @@ async function attachmentResult(api, listPath, name, max_chars, offset, as_base6
 }
 
 module.exports = { newId, prune, ok, okWithContent, SNIPPET, snippet, DAY, day, inRange, excerpt, sortBy, page, isTextType,
-  attachmentAnswer, attachmentResult, attachmentUpload };
+  attachmentAnswer, attachmentResult, attachmentUpload, withAttachmentLink };

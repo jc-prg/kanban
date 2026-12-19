@@ -694,6 +694,24 @@ function hasModalChanges() {
          modalDone !== o.done;
 }
 
+/** The open card dialog follows changes made elsewhere (chat bot): untouched → refilled from `state`; with unsaved
+ *  input it stays as it is (only the file list reloads). Call after the board state was refreshed. */
+function refreshOpenCard() {
+  if (document.getElementById('modal').style.display === 'none' || modalMode !== 'edit' || !editCardId) return;
+  if (hasModalChanges()) { if (CARD_ATTACH_API) loadCardAttachments(editCardId); return; }
+  for (const col of state.columns || []) {
+    const card = col.cards.find(c => c.id === editCardId);
+    if (!card) continue;
+    const o = modalOriginalData;
+    const same = o && (card.text || '') === o.text && (card.description || '') === o.desc && (card.link || '') === o.link &&
+      (card.startDate || '') === o.start && (card.endDate || '') === o.end && (card.location || '') === o.location &&
+      (card.priority || 0) === o.priority && (card.color || COLORS[0]) === o.color && !!card.done === o.done;
+    if (!same) openEditModal(col.id, card);
+    else if (CARD_ATTACH_API) loadCardAttachments(editCardId);
+    return;
+  }
+}
+
 function setModalDone(val) {
   modalDone = !!val;
   document.getElementById('cardDoneBtn').classList.toggle('done', modalDone);

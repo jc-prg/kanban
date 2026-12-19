@@ -66,13 +66,21 @@
   }
 
   /** The AI may have changed cards / notes: pull them now instead of waiting for the next poll. */
-  function onAiActivity() {
+  async function onAiActivity() {
+    const notes = async () => {
+      try { await window._notesModule?.loadNotes?.(); await window._notesModule?.refreshOpenNote?.(); } catch { /* keep the view */ }
+    };
     if (typeof ROUTE !== 'undefined' && ROUTE === 'board') {
-      if (typeof checkForUpdates === 'function') checkForUpdates();
-      window._notesModule?.loadNotes?.();
-    } else if (typeof loadToday === 'function') {
-      loadToday({ quiet: true });
+      await Promise.all([
+        typeof checkForUpdates === 'function' ? checkForUpdates() : null,
+        notes(),
+      ]);
+    } else {
+      if (typeof loadToday === 'function') loadToday({ quiet: true });
+      if (typeof checkForUpdates === 'function') await checkForUpdates();   // board of an open card dialog
+      if (window._notesModule?.getOpenNoteId?.()) await notes();
     }
+    if (typeof refreshOpenCard === 'function') refreshOpenCard();
   }
 
   // Not logged in (login or 2FA dialog shown, e.g. after an automatic logout): no chat — body.kb-chat-hidden hides

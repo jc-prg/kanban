@@ -1,7 +1,7 @@
 'use strict';
 /** Card tools (data kind `cards`) and list_boards (offered to keys with cards or notes). */
 const { queryWords, matchesAll, fold, isSectionHeader, cardFields } = require('../../backend/text-match');
-const { ok, snippet, DAY, day, inRange, excerpt, sortBy, page, attachmentResult, attachmentUpload } = require('./answer');
+const { ok, snippet, DAY, day, inRange, excerpt, sortBy, page, attachmentResult, attachmentUpload, withAttachmentLink } = require('./answer');
 
 // Extra card fields get_board can include on request (`fields`)
 const CARD_EXTRA = ["description", "link", "startDate", "endDate", "location", "color", "created", "lastModified"];
@@ -211,7 +211,7 @@ module.exports = (z, { api }) => {
     name: "add_card_attachment", scope: "cards", write: true,
     description: "Attach a file to a card, max 10 MB: give exactly one of url (preferred for anything not tiny — the server " +
       "fetches it; a file in your workspace, e.g. a generated image, is workspace:<path>), text (text files) or base64 " +
-      "(small binaries only). Returns {name, size}.",
+      "(small binaries only). The file is also linked into the description like with drag & drop (link:false to skip). Returns {name, size, linked}.",
     input: {
       board:   z.string().describe("Board name as in list_boards (lowercase, e.g. \"jobs\")"),
       card_id: z.string().describe("Card id"),
@@ -219,9 +219,18 @@ module.exports = (z, { api }) => {
       url:     z.string().optional().describe("http(s) URL or workspace:<path> the server downloads"),
       text:    z.string().optional().describe("File content as text"),
       base64:  z.string().optional().describe("File content, base64 encoded"),
+      link:    z.boolean().optional().describe("Link the file into the description (default true: images as ![name](attachment:name), other files in the list at the end — as with drag & drop); false = only upload"),
     },
-    run: async ({ board, card_id, name, url, text, base64 }) =>
-      ok(await attachmentUpload(api, `/api/${b(board)}/cards/attachments/${encodeURIComponent(card_id)}`, { name, url, text, base64 }))
+    run: async ({ board, card_id, name, url, text, base64, link = true }) => {
+      const r = await attachmentUpload(api, `/api/${b(board)}/cards/attachments/${encodeURIComponent(card_id)}`, { name, url, text, base64 });
+      if (!link) return ok(r);
+      // like drag & drop in the UI: images / a file list are linked into the description
+      const data = await api("GET", `/api/${b(board)}/board`);
+      const card = (data.columns || []).flatMap(c => c.cards).find(x => x.id === card_id);
+      const desc = withAttachmentLink(card?.description, r.name, `attachment:${r.name}`);
+      if (desc !== null) await api("PATCH", `/api/${b(board)}/card/${encodeURIComponent(card_id)}`, { description: desc });
+      return ok({ ...r, linked: desc !== null });
+    }
   },
   {
     name: "delete_card_attachment", scope: "cards", write: true,

@@ -1027,6 +1027,15 @@ function initNotes(cfg) {
     }
   }
 
+  /** The open note dialog follows changes made elsewhere (chat bot): untouched → reopened with the new text; with
+   *  unsaved input it stays as it is (only the file list reloads). Call after loadNotes(). */
+  async function refreshOpenNote() {
+    const id = noteModalPageId;
+    if (!id || document.getElementById('noteModal').style.display === 'none') return;
+    if (noteModalHasChanges() || _pendingNewPage) { if (NOTES_ATTACH_API) loadAttachments(id); return; }
+    await openNoteModal(id);
+  }
+
   function closeNoteModal(skipHistory = false) {
     _exitNoteFullscreen();
     _stopNoteAutoSave();
@@ -2332,6 +2341,7 @@ function initNotes(cfg) {
   // ---- Public API ----
   return {
     loadNotes,
+    refreshOpenNote,
     updateWebdavEnabled,
     syncNotesWithWebdav,
     toggleNotesSidebar,
