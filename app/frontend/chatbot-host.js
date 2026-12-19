@@ -84,6 +84,18 @@
   if (loginEl) new MutationObserver(syncLoginState).observe(loginEl, { attributes: true, attributeFilter: ['style'] });
   syncLoginState();
 
+  // Any modal open (card, note page, settings, viewer …): body.kb-modal-open — on phones the bubble and panel are hidden
+  // meanwhile (styles/chatbot.css). The confirm dialog (#dialogBackdrop) doesn't count: the chat itself uses it.
+  function syncModalState() {
+    const open = [...document.querySelectorAll('.modal-backdrop')].some(el => el.id !== 'dialogBackdrop' && shown(el))
+      || !!document.querySelector('dialog[open]');
+    document.body.classList.toggle('kb-modal-open', open);
+  }
+  const _modalObs = new MutationObserver(syncModalState);
+  document.querySelectorAll('.modal-backdrop').forEach(el => _modalObs.observe(el, { attributes: true, attributeFilter: ['style', 'class'] }));
+  document.querySelectorAll('dialog').forEach(el => _modalObs.observe(el, { attributes: true, attributeFilter: ['open'] }));
+  syncModalState();
+
   // Links from the chat to a card / note of the open board only change the hash — open it like a deep link
   window.addEventListener('hashchange', () => {
     if (/^#(card|note):/.test(location.hash) && typeof handleUrlHash === 'function') handleUrlHash();

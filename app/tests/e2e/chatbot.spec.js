@@ -6,7 +6,7 @@
  * kanban checkout) and every /api/chat/* call is mocked with page.route — no chatbot container, no Claude.
  * Skipped when the chatbot repo is not checked out.
  *
- * Scenarios: E-CB-1 … E-CB-6
+ * Scenarios: E-CB-1 … E-CB-7
  */
 const { test, expect } = require('@playwright/test');
 const fs   = require('fs');
@@ -127,6 +127,34 @@ test.describe('chat bot widget', () => {
     expect(Math.round(r.pad)).toBe(Math.round(r.w));
     expect(r.w).toBeLessThanOrEqual(Math.floor(1600 / 3));
     expect(r.top).toBe(0);
+  });
+
+  test('E-CB-7 phone: fullscreen chat, only model + burger in the header, hidden while a modal is open', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 740 });
+    await mockChat(page, {});
+    await page.addInitScript(() => localStorage.setItem('kb_chat_ui', JSON.stringify({ open: true })));
+    await page.goto('/today');
+    const panel = page.locator('#cv-chat-panel');
+    await expect(panel).toHaveClass(/cv-compact/);
+    // fullscreen: the whole visible area
+    const box = await panel.boundingBox();
+    expect(Math.round(box.width)).toBe(390);
+    expect(Math.round(box.height)).toBe(740);
+    // header: model selection and burger visible; the actions only in the menu
+    await expect(page.locator('#cv-chat-model')).toBeVisible();
+    await expect(page.locator('#cv-chat-burger')).toBeVisible();
+    await expect(page.locator('#cv-chat-clear')).toBeHidden();
+    await page.locator('#cv-chat-burger').click();
+    await expect(page.locator('#cv-chat-clear')).toBeVisible();
+    await expect(page.locator('#cv-chat-close')).toBeVisible();
+    await page.locator('#cv-chat-clear').click();
+    await expect(page.locator('#cv-chat-clear')).toBeHidden();   // menu closed after an action
+    // a modal (here: settings) hides bubble and panel; they return when it closes
+    await page.evaluate(() => { document.getElementById('settingsBackdrop').style.display = 'flex'; });
+    await expect(panel).toBeHidden();
+    await expect(page.locator('#cv-chat-bubble')).toBeHidden();
+    await page.evaluate(() => { document.getElementById('settingsBackdrop').style.display = 'none'; });
+    await expect(panel).toBeVisible();
   });
 });
 

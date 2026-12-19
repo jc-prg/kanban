@@ -105,6 +105,11 @@ body.kb-chat-hidden :is(#cv-chat-bubble, #cv-chat-panel, #cv-chat-side, #cv-chat
 @media (max-width: 600px) {
   #cv-chat-bubble { bottom: calc(16px + env(safe-area-inset-bottom, 0px)); right: 16px; }
 }
+/* Phones (same query as the widget's "compact" mode): while a card / note page / other modal is open, no bubble and no
+   panel (body.kb-modal-open, chatbot-host.js) — they come back when the modal closes */
+@media (max-width: 600px), (pointer: coarse) and (max-height: 640px) {
+  body.kb-modal-open :is(#cv-chat-bubble, #cv-chat-panel, #cv-chat-side, #cv-chat-offline-tip) { display: none !important; }
+}
 
 /* Print: no chat */
 @media print {
