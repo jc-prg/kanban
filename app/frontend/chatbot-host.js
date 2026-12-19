@@ -75,13 +75,14 @@
     }
   }
 
-  // Not logged in (login dialog shown): no chat — body.kb-chat-hidden hides bubble and panel (styles/chatbot.css)
+  // Not logged in (login or 2FA dialog shown, e.g. after an automatic logout): no chat — body.kb-chat-hidden hides
+  // bubble and panel on every device (styles/chatbot.css)
+  const LOGIN_IDS = ['loginBackdrop', 'twoFactorBackdrop'];
   function syncLoginState() {
-    const login = $('loginBackdrop');
-    document.body.classList.toggle('kb-chat-hidden', !!login && login.style.display !== 'none');
+    document.body.classList.toggle('kb-chat-hidden', LOGIN_IDS.some(id => { const el = $(id); return !!el && el.style.display !== 'none'; }));
   }
-  const loginEl = $('loginBackdrop');
-  if (loginEl) new MutationObserver(syncLoginState).observe(loginEl, { attributes: true, attributeFilter: ['style'] });
+  const _loginObs = new MutationObserver(syncLoginState);
+  LOGIN_IDS.forEach(id => { const el = $(id); if (el) _loginObs.observe(el, { attributes: true, attributeFilter: ['style'] }); });
   syncLoginState();
 
   // Any modal open (card, note page, settings, viewer …): body.kb-modal-open — on phones the bubble and panel are hidden

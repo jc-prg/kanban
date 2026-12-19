@@ -6,7 +6,7 @@
  * kanban checkout) and every /api/chat/* call is mocked with page.route — no chatbot container, no Claude.
  * Skipped when the chatbot repo is not checked out.
  *
- * Scenarios: E-CB-1 … E-CB-7
+ * Scenarios: E-CB-1 … E-CB-8
  */
 const { test, expect } = require('@playwright/test');
 const fs   = require('fs');
@@ -220,5 +220,20 @@ test.describe('chat bot widget — signed out', () => {
     await expect(page.locator('#loginBackdrop')).toBeVisible();
     await expect(page.locator('body')).toHaveClass(/kb-chat-hidden/);
     await expect(page.locator('#cv-chat-bubble')).toBeHidden();
+  });
+
+  test('E-CB-8 2FA dialog shown (e.g. after an automatic logout): no chat either', async ({ page }) => {
+    await mockChat(page, {});
+    await page.addInitScript(() => localStorage.setItem('kb_chat_ui', JSON.stringify({ open: true })));
+    await page.goto('/today');
+    await page.evaluate(() => {
+      document.getElementById('loginBackdrop').style.display = 'none';
+      document.getElementById('twoFactorBackdrop').style.display = 'flex';
+    });
+    await expect(page.locator('body')).toHaveClass(/kb-chat-hidden/);
+    await expect(page.locator('#cv-chat-bubble')).toBeHidden();
+    await expect(page.locator('#cv-chat-panel')).toBeHidden();
+    await page.evaluate(() => { document.getElementById('twoFactorBackdrop').style.display = 'none'; });
+    await expect(page.locator('body')).not.toHaveClass(/kb-chat-hidden/);
   });
 });
