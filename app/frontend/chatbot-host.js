@@ -99,6 +99,7 @@
     const open = [...document.querySelectorAll('.modal-backdrop')].some(el => el.id !== 'dialogBackdrop' && shown(el))
       || !!document.querySelector('dialog[open]');
     document.body.classList.toggle('kb-modal-open', open);
+    document.body.classList.toggle('kb-settings-open', shown($('settingsBackdrop')));
   }
   const _modalObs = new MutationObserver(syncModalState);
   document.querySelectorAll('.modal-backdrop').forEach(el => _modalObs.observe(el, { attributes: true, attributeFilter: ['style', 'class'] }));
@@ -117,6 +118,12 @@
     brandHtml: 'Assistant',
     classes: { panel: 'panel', header: 'panel-hdr', title: 'panel-hdr-title' },
     settingsPath: 'Settings › Chat bot',
+    // Burger menu "Chatbot settings": global settings dialog, section Chat bot
+    openSettings: () => {
+      if (typeof window.openSettingsDialog !== 'function') return false;
+      window.openSettingsDialog('chatbotSection');
+      return true;
+    },
     composeDir: 'kanban',
     appUrl: () => location.origin + (typeof BASE_PATH !== 'undefined' ? BASE_PATH : '') + '/',
     viewContext,

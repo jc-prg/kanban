@@ -88,6 +88,9 @@
 
 /* Docked column: the app shrinks by the column's width (the widget sets --chat-dock-r / -l on <body>) */
 body.cv-chat-docked { padding-right: var(--chat-dock-r, 0px); padding-left: var(--chat-dock-l, 0px); }
+/* Settings open and the chat not docked (floating panel / bubble): the settings dialog overlaps the chat */
+body.kb-settings-open #cv-chat-panel:not(.cv-docked),
+body.kb-settings-open #cv-chat-bubble { z-index: 90; }
 #cv-chat-panel.cv-docked { z-index: 250; }   /* above the card / note modals (200), below dialogs (300) */
 /* …and every modal centres in the window width without the chat column: overlays (.modal-backdrop — card / note
    editors, detail panel, settings, dialogs, attachment viewer) get the column as extra padding, native <dialog>s
