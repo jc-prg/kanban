@@ -131,7 +131,7 @@
     lookupIds,
     idTypeLabels: { card: 'Card' },
     onAiActivity,
-    confirm: msg => (typeof showConfirm === 'function' ? showConfirm(msg, { okLabel: 'Cancel request', cancelLabel: 'Keep waiting', danger: true }) : Promise.resolve(window.confirm(msg))),
+    confirm: (msg, opts) => (typeof showConfirm === 'function' ? showConfirm(msg, { okLabel: 'Cancel request', cancelLabel: 'Keep waiting', danger: true, ...opts }) : Promise.resolve(window.confirm(msg))),
     dock: {
       minViewport: 1280,
       reserve: 640,
