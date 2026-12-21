@@ -71,10 +71,11 @@
 /* ---- Headers: translucent colour with a glossy upper half, a light top edge and a coloured bottom line ---- */
 :root[data-skin="glass"] .panel-hdr {
   --glass-hdr-shadow: inset 0 1px 0 var(--glass-highlight), inset 0 -1px 0 color-mix(in srgb, var(--hdr-accent) 22%, transparent);
-  background:
+  --glass-hdr-bg:
     linear-gradient(180deg, var(--glass-sheen) 0%, transparent 55%),
     linear-gradient(135deg, color-mix(in srgb, var(--hdr-accent) var(--glass-tint), transparent),
                             color-mix(in srgb, var(--hdr-accent) calc(var(--glass-tint) / 3), transparent));
+  background: var(--glass-hdr-bg);
   border-bottom-color: color-mix(in srgb, var(--hdr-accent) 40%, transparent);
   box-shadow: var(--glass-hdr-shadow);
   /* flat, opaque equivalent (tint averaged over the gradient, on the glass body) for top bars under the iOS

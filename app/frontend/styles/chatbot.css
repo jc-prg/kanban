@@ -99,6 +99,27 @@ body.cv-chat-docked .modal-backdrop {
   padding-right: calc(var(--safe-right, 0px) + var(--chat-dock-r, 0px));
   padding-left: calc(var(--safe-left, 0px) + var(--chat-dock-l, 0px));
 }
+/* Fullscreen widgets (Stickies / Map tile, calendar / mail full-screen mode) fill only the space the docked column leaves */
+body.cv-chat-docked #today :is(.today-col, .today-more-tiles) > .today-tile.today-tile--fs {
+  right: var(--chat-dock-r, 0px); left: var(--chat-dock-l, 0px);
+}
+/* …and their header bars match the chat header (43 px, no rounded corners) so the two bars line up */
+body.cv-chat-docked #today :is(.today-col, .today-more-tiles) > .today-tile.today-tile--fs > .today-tile-header {
+  box-sizing: border-box; min-height: 43px; border-radius: 0;
+}
+/* Glass skin: statusbar.css flattens these bars for the iOS status bar — with the chat docked they show the glass header like the chat's own */
+:root[data-skin="glass"] body.cv-chat-docked #today :is(.today-col, .today-more-tiles) > .today-tile.today-tile--fs > .today-tile-header,
+:root[data-skin="glass"].views-fs body.cv-chat-docked :is(#calView, #mailView) > .calview-bar {
+  background: var(--glass-hdr-bg, var(--hdr-bg));
+  box-shadow: var(--glass-hdr-shadow, none);
+  -webkit-backdrop-filter: blur(10px) saturate(160%);
+  backdrop-filter: blur(10px) saturate(160%);
+}
+body.cv-chat-docked.calview-open :is(#calView, #mailView) > .calview-bar,
+body.cv-chat-docked.mailview-open :is(#calView, #mailView) > .calview-bar { box-sizing: border-box; min-height: 43px; border-radius: 0; }
+:root.views-fs body.cv-chat-docked :is(.calview, .mailview) {
+  right: var(--chat-dock-r, 0px); left: var(--chat-dock-l, 0px);
+}
 body.cv-chat-docked dialog[open] { right: var(--chat-dock-r, 0px); left: var(--chat-dock-l, 0px); }
 /* Board page: the calendar / mail host is fixed (body padding doesn't move it) → it ends at the column too;
    on Today it sits in the page flow and shrinks with the body padding */
