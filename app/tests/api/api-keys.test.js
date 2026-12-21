@@ -32,7 +32,7 @@ require.cache[GLOBAL_DB_MODULE] = {
     saveApiKey:   async k => { store.set(k.id, structuredClone(k)); return { ok: true } },
     deleteApiKey: async id => store.delete(id),
     getWebdavAccounts: async () => [], saveWebdavAccounts: async () => ({ ok: true }),
-    getDashboardConfig: async () => ({ mailAccounts: [], calendarAccounts: [], cardSources: [] }),
+    getDashboardConfig: async () => ({ cardSources: [], mailAccounts: [{ id: 'm1', label: 'Work', email: 'a@b.c', host: 'imap.secret', password: 'pw' }], calendarAccounts: [{ id: 'c1', label: 'Cal', type: 'caldav', url: 'https://secret', password: 'pw' }] }),
     getWebdavDb: () => ({ get: async () => { throw Object.assign(new Error('missing'), { statusCode: 404 }) }, insert: async () => ({ ok: true }) }),
     // stickies (AK-21 …)
     listStickies: async () => [...stickies.values()].map(s => structuredClone(s)),
@@ -77,6 +77,7 @@ app.use('/api', require('../../backend/routes/prompts'))
 app.use('/api', require('../../backend/routes/mcp'))
 app.use('/api', require('../../features/stickies/backend/router'))
 app.use('/api', require('../../features/today/backend/router'))
+app.use('/api', require('../../backend/routes/dashboard'))
 const ENV = { 'x-api-key': process.env.API_KEY }
 
 async function createKey(body) {
@@ -103,7 +104,7 @@ describe('access key management', () => {
 
     const list = await request(app).get('/api/api-keys').set(ENV)
     expect(list.status).toBe(200)
-    expect(list.body.scopes).toEqual(['cards', 'notes', 'stickies', 'weather'])
+    expect(list.body.scopes).toEqual(['cards', 'notes', 'stickies', 'weather', 'mail', 'calendar'])
     expect(list.body.keys).toHaveLength(1)
     expect(list.body.keys[0]).toMatchObject({ id: k.id, label: 'Claude', boards: ['alpha'], access: 'read', scopes: ['cards'], enabled: true })
     expect(list.body.keys[0].key).toBeUndefined()
@@ -114,7 +115,7 @@ describe('access key management', () => {
     const bad = [
       { boards: '*', scopes: ['cards'] },
       { label: 'x', boards: '*', scopes: [] },
-      { label: 'x', boards: '*', scopes: ['mail'] },
+      { label: 'x', boards: '*', scopes: ['sms'] },
       { label: 'x', boards: ['Alpha!'], scopes: ['cards'] },
       { label: 'x', boards: '*', scopes: ['cards'], hash: 'abc' },
     ]
@@ -219,7 +220,7 @@ describe('scoped key permissions', () => {
     expect(s.status).toBe(200)
     expect(s.body).toEqual({ type: 'scoped', id: k.id, label: 'Claude', boards: ['alpha'], access: 'read', scopes: ['notes'] })
     const e = await request(app).get('/api/auth/key-info').set(ENV)
-    expect(e.body).toEqual({ type: 'env', boards: '*', access: 'readwrite', scopes: ['cards', 'notes', 'stickies', 'weather'] })
+    expect(e.body).toEqual({ type: 'env', boards: '*', access: 'readwrite', scopes: ['cards', 'notes', 'stickies', 'weather', 'mail', 'calendar'] })
   })
 
   it('AK-13: board rename / delete update the keys\' board lists', async () => {
@@ -288,6 +289,63 @@ describe('global data kinds', () => {
 })
 
 // ---------------------------------------------------------------------------
+// Mail / calendar (AK-25 … AK-28): account kinds, allowlist per route
+// ---------------------------------------------------------------------------
+describe('mail and calendar keys', () => {
+  const { authorize } = require('../../backend/api-keys')
+  const mk = (scopes, access = 'readwrite') => ({ boards: [], access, scopes })
+  const req = (method, path) => ({ method, path })
+
+  it('AK-25: mail key → read / mark / move / delete / draft open; send, source, folder admin, card links, calendar closed', () => {
+    const k = mk(['mail'])
+    for (const [m, p] of [
+      ['GET', '/dashboard/mail/m1/messages'], ['GET', '/dashboard/mail/m1/message/12'], ['GET', '/dashboard/mail/m1/thread/12'],
+      ['GET', '/dashboard/mail/m1/folders'], ['PATCH', '/dashboard/mail/m1/message/12,13'], ['DELETE', '/dashboard/mail/m1/message/12'],
+      ['POST', '/dashboard/mail/m1/message/12/move'], ['POST', '/dashboard/mail/m1/draft'], ['DELETE', '/dashboard/mail/m1/draft/5'],
+    ]) expect(authorize(k, req(m, p)), `${m} ${p}`).toBeNull()
+    for (const [m, p] of [
+      ['POST', '/dashboard/mail/m1/send'], ['GET', '/dashboard/mail/m1/message/12/source'], ['POST', '/dashboard/mail/m1/message/12/cards'],
+      ['POST', '/dashboard/mail/m1/folders'], ['GET', '/dashboard/mail/m1/test'], ['GET', '/dashboard/mail'], ['GET', '/dashboard/config'],
+      ['GET', '/dashboard/calendar/c1'], ['GET', '/dashboard/mail/m1/message/12/attachment/1'],
+    ]) expect(authorize(k, req(m, p)), `${m} ${p}`).not.toBeNull()
+  })
+
+  it('AK-26: calendar key → events read / create / change / delete open; test, card links, mail closed; iCal GET only via the account route', () => {
+    const k = mk(['calendar'])
+    for (const [m, p] of [
+      ['GET', '/dashboard/calendar/c1'], ['GET', '/dashboard/calendar/c1/event/u1'], ['POST', '/dashboard/calendar/c1/events'],
+      ['PUT', '/dashboard/calendar/c1/event/u1'], ['DELETE', '/dashboard/calendar/c1/event/u1'],
+    ]) expect(authorize(k, req(m, p)), `${m} ${p}`).toBeNull()
+    for (const [m, p] of [
+      ['POST', '/dashboard/calendar/c1/test'], ['POST', '/dashboard/calendar/c1/event/u1/cards'], ['GET', '/dashboard/mail/m1/messages'],
+    ]) expect(authorize(k, req(m, p)), `${m} ${p}`).not.toBeNull()
+  })
+
+  it('AK-27: read-only mail / calendar key → writes refused; cards-only key → refused', () => {
+    expect(authorize(mk(['mail'], 'read'), req('PATCH', '/dashboard/mail/m1/message/1'))).toMatchObject({ reason: 'read-only key' })
+    expect(authorize(mk(['mail'], 'read'), req('POST', '/dashboard/mail/m1/draft'))).toMatchObject({ reason: 'read-only key' })
+    expect(authorize(mk(['calendar'], 'read'), req('POST', '/dashboard/calendar/c1/events'))).toMatchObject({ reason: 'read-only key' })
+    expect(authorize(mk(['cards']), req('GET', '/dashboard/mail/m1/messages'))).toMatchObject({ reason: 'no access to mail' })
+    expect(authorize(mk(['cards']), req('GET', '/dashboard/calendar/c1'))).toMatchObject({ reason: 'no access to calendar' })
+  })
+
+  it('AK-28: GET /dashboard/accounts → ids + labels only, filtered to the key\'s scopes; no hosts or passwords', async () => {
+    const m = await createKey({ label: 'M', boards: [], access: 'read', scopes: ['mail'] })
+    const r = await request(app).get('/api/dashboard/accounts').set(as(m.key))
+    expect(r.status).toBe(200)
+    expect(r.body).toEqual({ mail: [{ id: 'm1', label: 'Work' }], calendar: [] })
+    const c = await createKey({ label: 'C', boards: [], access: 'read', scopes: ['calendar'] })
+    expect((await request(app).get('/api/dashboard/accounts').set(as(c.key))).body).toEqual({ mail: [], calendar: [{ id: 'c1', label: 'Cal', type: 'caldav' }] })
+    const e = await request(app).get('/api/dashboard/accounts').set(ENV)
+    expect(e.body.mail).toHaveLength(1); expect(e.body.calendar).toHaveLength(1)
+    expect(JSON.stringify(e.body)).not.toMatch(/secret|pw|a@b\.c/)
+    const x = await createKey({ label: 'X', boards: '*', access: 'read', scopes: ['cards'] })
+    expect((await request(app).get('/api/dashboard/accounts').set(as(x.key))).body).toEqual({ mail: [], calendar: [] })
+    expect((await request(app).get('/api/dashboard/config').set(as(m.key))).status).toBe(403)
+  })
+})
+
+// ---------------------------------------------------------------------------
 // MCP over HTTP: POST /api/mcp (AK-16 … AK-20) — real MCP client against a listening server, since the
 // tools call the REST API over loopback
 // ---------------------------------------------------------------------------
@@ -309,9 +367,9 @@ describe('MCP over HTTP (/api/mcp)', () => {
   }
   const names = async c => (await c.listTools()).tools.map(t => t.name).sort()
 
-  it('AK-16: .env key → all 28 tools + token-saving instructions; a tool call reaches the board data', async () => {
+  it('AK-16: .env key → all 44 tools + token-saving instructions; a tool call reaches the board data', async () => {
     const c = await connect(process.env.API_KEY)
-    expect(await names(c)).toHaveLength(28)
+    expect(await names(c)).toHaveLength(44)
     expect(c.getInstructions()).toMatch(/search_cards/)
     const r = await c.callTool({ name: 'get_board', arguments: { board: 'alpha' } })
     expect(r.isError).toBeFalsy()

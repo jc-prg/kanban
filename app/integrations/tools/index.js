@@ -13,7 +13,7 @@
 const { z: zod } = require('zod');
 const { prune, isTextType } = require('./answer');
 
-const GROUPS = [require('./cards'), require('./notes'), require('./stickies'), require('./weather')];
+const GROUPS = [require('./cards'), require('./notes'), require('./stickies'), require('./weather'), require('./mail'), require('./calendar')];
 
 const BOARD_NAME = /^[a-z0-9][a-z0-9-]*$/;
 
@@ -81,6 +81,9 @@ const INSTRUCTIONS = [
   "4. get_board / get_notes are for overviews; page with limit / offset.",
   "Stickies: get_stickies (query / category), then update_sticky / delete_sticky by id. Weather: get_weather " +
   "(summary first; view hours / week only when needed; place for other locations).",
+  "Mail / calendar: list_mail_accounts / list_calendars first (account ids), then search_mail → get_mail (body_chars to limit), " +
+  "mark_mail / move_mail / delete_mail by uid, create_mail_draft (mails are never sent — the user sends the draft); " +
+  "get_calendar_events (days or from / to) → get_calendar_event, create_event / update_event / delete_event.",
 ].join("\n");
 
 module.exports = {

@@ -96,6 +96,17 @@ function _withoutFocusKeys(config) {
   return out;
 }
 
+// GET /api/dashboard/accounts — account ids + labels only (no hosts, users or credentials); open to access keys,
+// filtered to the mail / calendar rights of the key (the .env key / session see both)
+router.get('/dashboard/accounts', withHandler(async (req, res) => {
+  const scopes = req.apiKey ? req.apiKey.scopes || [] : ['mail', 'calendar'];
+  const cfg = await getDashboardConfig();
+  res.json({
+    mail: scopes.includes('mail') ? (cfg.mailAccounts || []).map(a => ({ id: a.id, label: a.label || a.email || a.id })) : [],
+    calendar: scopes.includes('calendar') ? (cfg.calendarAccounts || []).map(a => ({ id: a.id, label: a.label || a.id, type: a.type || 'caldav' })) : [],
+  });
+}));
+
 router.get('/dashboard/config', withHandler(async (req, res) => {
   const config = await getDashboardConfig();
   res.json(stripPasswords(_withoutFocusKeys(config)));

@@ -34,6 +34,12 @@ function buildServer(base, key, perms = null) {
     if (!r.ok) throw new Error(data.error || `HTTP ${r.status}`);
     return data;
   };
+  api.form = async (method, path, payload) => {
+    const r = await fetch(`${base}${path}`, { method, headers: { "x-api-key": key }, body: { payload } });
+    const data = await r.json();
+    if (!r.ok) throw new Error(data.error || `HTTP ${r.status}`);
+    return data;
+  };
   const server = new McpServer({ name: "kanban", version: "1.0.0" }, { instructions: INSTRUCTIONS });
   registerTools(server, { z, api, perms });
   return server;
@@ -1045,6 +1051,87 @@ describe("sticky writes", () => {
     const r = await client.callTool({ name: "add_sticky", arguments: { text: "x", category: "nope" } });
     expect(r.isError).toBe(true);
     expect(r.content[0].text).toContain("Unknown category");
+  });
+});
+
+describe("mail tools", () => {
+  it("list_mail_accounts: ids and labels from /dashboard/accounts", async () => {
+    mockFetch({ body: { mail: [{ id: "m1", label: "Work" }], calendar: [] } });
+    const client = await createClient();
+    expect(parse(await client.callTool({ name: "list_mail_accounts", arguments: {} }))).toEqual({ accounts: [{ id: "m1", label: "Work" }] });
+    expect(fetchMock().mock.calls[0][0]).toBe(`${BASE}/api/dashboard/accounts`);
+  });
+
+  it("search_mail: query string, brief hits, next_page", async () => {
+    mockFetch({ body: { total: 120, page: 0, pageSize: 50, messages: [{ id: "7", subject: "Hi", from: "a", to: "b", date: "d", unread: true, size: 5 }] } });
+    const client = await createClient();
+    const r = parse(await client.callTool({ name: "search_mail", arguments: { account: "m1", q: "rent", folder: "Archive/2026" } }));
+    const url = new URL(fetchMock().mock.calls[0][0]);
+    expect(url.pathname).toBe("/api/dashboard/mail/m1/messages");
+    expect(Object.fromEntries(url.searchParams)).toEqual({ folder: "Archive/2026", q: "rent", page: "0" });
+    expect(r.messages).toEqual([{ uid: "7", subject: "Hi", from: "a", to: "b", date: "d", unread: true }]);
+    expect(r.next_page).toBe(1);
+  });
+
+  it("get_mail: body limited by body_chars", async () => {
+    mockFetch({ body: { id: "7", subject: "S", from: "a", body: "x".repeat(500), attachments: [{ name: "a.pdf", part: "2", type: "application/pdf", size: 9 }] } });
+    const client = await createClient();
+    const r = parse(await client.callTool({ name: "get_mail", arguments: { account: "m1", uid: "7", body_chars: 100 } }));
+    expect(r.body).toHaveLength(100);
+    expect(r.total_chars).toBe(500);
+    expect(r.attachments).toEqual([{ name: "a.pdf", type: "application/pdf", size: 9 }]);
+  });
+
+  it("mark_mail / move_mail / delete_mail: PATCH / POST move / DELETE on the message", async () => {
+    mockFetch({ body: { ok: true } }, { body: { ok: true } }, { body: { ok: true } });
+    const client = await createClient();
+    await client.callTool({ name: "mark_mail", arguments: { account: "m1", uid: "7,8", seen: true, flag: null } });
+    await client.callTool({ name: "move_mail", arguments: { account: "m1", uid: "7", to_folder: "Archive" } });
+    await client.callTool({ name: "delete_mail", arguments: { account: "m1", uid: "7", folder: "INBOX" } });
+    const [a, b, c] = fetchMock().mock.calls;
+    expect([a[1].method, a[0], JSON.parse(a[1].body)]).toEqual(["PATCH", `${BASE}/api/dashboard/mail/m1/message/7,8`, { seen: true, flag: null }]);
+    expect([b[1].method, b[0], JSON.parse(b[1].body)]).toEqual(["POST", `${BASE}/api/dashboard/mail/m1/message/7/move`, { folder: "Archive" }]);
+    expect([c[1].method, c[0]]).toEqual(["DELETE", `${BASE}/api/dashboard/mail/m1/message/7?folder=INBOX`]);
+  });
+
+  it("create_mail_draft: multipart payload to /draft, camelCase fields; there is no send tool", async () => {
+    mockFetch({ body: { ok: true, uid: "3", folder: "Drafts", attachments: [] } });
+    const client = await createClient();
+    const r = parse(await client.callTool({ name: "create_mail_draft", arguments: { account: "m1", to: "x@y.z", text: "Hi", in_reply_to: "<a@b>", reply_uid: "7" } }));
+    const [url, opts] = fetchMock().mock.calls[0];
+    expect([opts.method, url]).toEqual(["POST", `${BASE}/api/dashboard/mail/m1/draft`]);
+    expect(opts.body.payload).toEqual({ to: "x@y.z", text: "Hi", inReplyTo: "<a@b>", replyUid: "7" });
+    expect(r).toEqual({ ok: true, uid: "3", folder: "Drafts" });
+    expect(Object.keys(TOOL_RIGHTS).filter(n => /send/.test(n))).toEqual([]);
+  });
+});
+
+describe("calendar tools", () => {
+  it("get_calendar_events: range query, brief events; from without to → error", async () => {
+    mockFetch({ body: { type: "caldav", events: [{ uid: "u1", title: "Dentist", start: "2026-12-22T09:00", end: "2026-12-22T10:00", allDay: false, description: "long", rrule: "FREQ=YEARLY" }] } });
+    const client = await createClient();
+    const r = parse(await client.callTool({ name: "get_calendar_events", arguments: { account: "c1", from: "2026-12-21", to: "2026-12-28" } }));
+    expect(fetchMock().mock.calls[0][0]).toBe(`${BASE}/api/dashboard/calendar/c1?from=2026-12-21&to=2026-12-28`);
+    expect(r.events).toEqual([{ uid: "u1", title: "Dentist", start: "2026-12-22T09:00", end: "2026-12-22T10:00", recurring: true }]);
+    expect((await client.callTool({ name: "get_calendar_events", arguments: { account: "c1", from: "2026-12-21" } })).isError).toBe(true);
+  });
+
+  it("create_event / update_event / delete_event: bodies and URLs (allDay mapped, occurrence delete via query)", async () => {
+    mockFetch({ body: { ok: true, uid: "n1" } }, { body: { ok: true } }, { body: { ok: true } });
+    const client = await createClient();
+    await client.callTool({ name: "create_event", arguments: { account: "c1", title: "T", start: "2026-12-24", end: "2026-12-24", all_day: true } });
+    await client.callTool({ name: "update_event", arguments: { account: "c1", uid: "u 1", title: "T2", start: "a", end: "b", edit_scope: "series" } });
+    await client.callTool({ name: "delete_event", arguments: { account: "c1", uid: "u1", edit_scope: "occurrence", occurrence_date: "2026-12-30" } });
+    const [a, b, c] = fetchMock().mock.calls;
+    expect([a[1].method, a[0], JSON.parse(a[1].body)]).toEqual(["POST", `${BASE}/api/dashboard/calendar/c1/events`, { title: "T", start: "2026-12-24", end: "2026-12-24", allDay: true }]);
+    expect([b[1].method, b[0], JSON.parse(b[1].body).editScope]).toEqual(["PUT", `${BASE}/api/dashboard/calendar/c1/event/u%201`, "series"]);
+    expect([c[1].method, c[0]]).toEqual(["DELETE", `${BASE}/api/dashboard/calendar/c1/event/u1?editScope=occurrence&occurrenceDate=2026-12-30`]);
+  });
+
+  it("read-only calendar key → list_calendars, get_calendar_events, get_calendar_event only; mail key → no calendar tools", async () => {
+    const names = async perms => (await (await createClient(perms)).listTools()).tools.map(t => t.name).sort();
+    expect(await names({ type: "scoped", access: "read", scopes: ["calendar"] })).toEqual(["get_calendar_event", "get_calendar_events", "list_calendars"]);
+    expect((await names({ type: "scoped", access: "readwrite", scopes: ["mail"] })).some(n => /event|calendars/.test(n))).toBe(false);
   });
 });
 

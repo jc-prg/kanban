@@ -91,6 +91,15 @@ function makeApi(req) {
     if (!r.ok) throw new Error(data.error || `HTTP ${r.status}`);
     return data;
   };
+  // Multipart with a JSON `payload` field (mail drafts, no attachments)
+  api.form = async (method, path, payload) => {
+    const form = new FormData();
+    form.append('payload', JSON.stringify(payload));
+    const r = await fetch(base + path, { method, headers: { 'x-api-key': key }, body: form });
+    const data = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(data.error || `HTTP ${r.status}`);
+    return data;
+  };
   return api;
 }
 

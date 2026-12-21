@@ -8,7 +8,7 @@
  * - `authorize(key, req)` is an allowlist: only the board-data routes in `ROUTES` (plus `GET /boards` and
  *   `GET /auth/key-info`) are open to scoped keys — every other route (mail, calendar, Today, settings,
  *   WebDAV config, notes export, key management …) is refused. A new board-data route must be added here.
- * - Global data kinds (stickies, weather — `GLOBAL_ROUTES`) are not tied to boards: the key's board list does
+ * - Global data kinds (stickies, weather, mail, calendar — `GLOBAL_ROUTES`) are not tied to boards: the key's board list does
  *   not apply to them, only the data kind and read / read-write.
  */
 const crypto = require('crypto');
@@ -35,11 +35,22 @@ const ROUTES = [
   [new RegExp(`^/${B}/notes/sync$`),               'notes', false],   // checks the WebDAV server, changes nothing
   [new RegExp(`^/${B}/notes/(?:pages|folders|attachments)(?:/.*)?$`), 'notes'],
 ];
-// Global data kinds: [regex on req.path, scope, write override]. Sticky categories, import and export stay closed.
+// Global data kinds: [regex on req.path, scope, write override ('get' = GET only)]. Sticky categories, import and export stay closed.
 const GLOBAL_ROUTES = [
   [/^\/stickies$/,                    'stickies'],          // list, create
   [/^\/stickies\/s-[0-9a-f]{12}$/,      'stickies'],          // update, delete
   [/^\/today\/weather$/,              'weather', false],    // forecast (widget location / any place) — read only
+  // Mail accounts (account ids as in /dashboard/accounts). Closed: send, source, test, folder admin, card links,
+  // trusted senders, hidden folders, attachment downloads.
+  [/^\/dashboard\/mail\/[^/]+\/(?:messages|folders|locate|drafts)$/, 'mail', 'get'],
+  [/^\/dashboard\/mail\/[^/]+\/(?:message|thread)\/[0-9,]{1,3000}$/, 'mail'],   // GET read, PATCH mark, DELETE → trash
+  [/^\/dashboard\/mail\/[^/]+\/message\/[0-9,]{1,3000}\/move$/,       'mail', true],
+  [/^\/dashboard\/mail\/[^/]+\/draft$/,                                'mail', true],    // POST: save draft
+  [/^\/dashboard\/mail\/[^/]+\/draft\/[0-9]{1,10}$/,                   'mail', true],
+  // Calendar accounts
+  [/^\/dashboard\/calendar\/[^/]+$/,                                   'calendar', 'get'],  // events of a range
+  [/^\/dashboard\/calendar\/[^/]+\/events$/,                           'calendar', true],
+  [/^\/dashboard\/calendar\/[^/]+\/event\/[^/]+$/,                     'calendar'],         // GET / PUT / DELETE
 ];
 
 const validBoardName = n => typeof n === 'string' && /^[a-z0-9][a-z0-9-]*$/.test(n) && n.length <= 64 && n !== 'inbox';
@@ -106,9 +117,12 @@ function classify(req) {
   const write = req.method !== 'GET' && req.method !== 'HEAD';
   if (p === '/boards' && !write)       return { global: 'boards' };
   if (p === '/auth/key-info' && !write) return { global: 'key-info' };
+  if (p === '/dashboard/accounts' && !write) return { global: 'accounts' };   // ids + labels only, filtered to the key's scopes
   if (p === '/mcp') return { global: 'mcp' };   // tools re-call the REST API with the same key — checked there
   for (const [re, scope, w] of GLOBAL_ROUTES) {
-    if (re.test(p)) return { scope, write: w === undefined ? write : w };
+    if (!re.test(p)) continue;
+    if (w === 'get') return write ? null : { scope, write: false };   // GET only — other methods are not open
+    return { scope, write: w === undefined ? write : w };
   }
   for (const [re, scope, w] of ROUTES) {
     const m = re.exec(p);

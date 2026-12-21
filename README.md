@@ -4,7 +4,7 @@ A self-hosted, single-user app with a vanilla JS frontend and a CouchDB-backed E
 Manage tasks across multiple kanban boards with drag-and-drop cards, manage information in Markdown notes (WebDAV), 
 a personal dashboard aggregating relevant data, email (IMAP), and calendar (CalDAV/iCal), 
 widgets such as maps & routes, sticky notes, chatbot integration (Claude, Ollama). 
-Kanban board and notes are accessable via MCP.
+Kanban board and notes are accessable via MCP (also mail and calendar accounts: read, drafts, events — no sending).
 
 > **Single-user application.** Authentication is a single global password with no per-board or per-user access control. One valid session token grants full read/write/delete access to all boards. Do not expose this app to untrusted users or the public internet without additional access controls in front of it.
 

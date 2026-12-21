@@ -285,6 +285,10 @@ the correct WebDAV primitive is called.
 | AK-21 | Stickies key with `boards: []` (read-write): list / add / change / delete; categories, import, export; a board route | 200 / 201 / 200 / 200; 403 ×3; 403 |
 | AK-22 | Read-only stickies key writes; cards key on stickies / weather | 403; 403 / 403 |
 | AK-23 | Weather key (read-write): `GET /today/weather`, other Today routes, PUT config | 200; 403; 403 |
+| AK-25 | Mail key: read / mark / move / delete / draft routes; send, source, folder admin, card links, attachments, calendar | open; 403 |
+| AK-26 | Calendar key: events read / create / change / delete; test, card links, mail | open; 403 |
+| AK-27 | Read-only mail / calendar key writes; cards key on mail / calendar | 403 `read-only key` / `no access to …` |
+| AK-28 | `GET /dashboard/accounts` per key scope; `/dashboard/config` | ids + labels only, filtered; no hosts / passwords; config 403 |
 | AK-24 | Stickies + weather key over `/api/mcp` | Exactly the 5 tools (no `list_boards`); `add_sticky` → `get_stickies` finds it |
 | AK-20 | `get_card_attachments` over HTTP with a read cards key (real files in a temp `BACKUP_DIR`) | List; text file content; PDF only `binary` + type (`api.raw` in routes/mcp.js) |
 
