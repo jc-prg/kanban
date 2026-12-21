@@ -660,28 +660,33 @@ test('TU-40 _rtParseMapHash: #map=route / place links of the MCP tools; invalid 
     expect(ctx._rtParseMapHash(bad)).toBeNull()
 })
 
-test('TU-41 _rtHistAdd: back / forward history of at most 10 searches and routes', () => {
+test('TU-41 _rtHistAdd: history of the last 10 searches and routes — all kept, new ones appended, oldest drop off', () => {
   const pl = n => ({ kind: 'place', place: { text: `p${n}`, label: `p${n}`, lat: n, lon: n } })
   const rt = (n, mode = 'car') => ({ kind: 'route', mode, from: { text: 'a', label: 'a', lat: 1, lon: 1 }, to: { text: 'b', label: 'b', lat: n, lon: n } })
+  const lats = h => h.items.map(e => e.place.lat)
   let h = { items: [], idx: 0 }
-  for (let i = 1; i <= 12; i++) h = plain(ctx._rtHistAdd(h.items, h.items.length, pl(i)))
-  expect(h.items).toHaveLength(10)                       // oldest dropped
-  expect(h.items[0].place.lat).toBe(3)
+  for (let i = 1; i <= 10; i++) h = plain(ctx._rtHistAdd(h.items, pl(i)))
+  expect(lats(h)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10])
   expect(h.idx).toBe(9)
-  // The one shown is not added again; another mode of the same route is a new entry
-  expect(ctx._rtHistAdd(h.items, 9, pl(12)).same).toBe(true)
-  expect(plain(ctx._rtHistAdd(h.items, 9, pl(12))).items).toHaveLength(10)
-  h = plain(ctx._rtHistAdd([rt(5)], 0, rt(5, 'bike')))
+  // The 11th and 12th push the first ones out — at the start; the new ones are at the end and shown
+  h = plain(ctx._rtHistAdd(h.items, pl(11)))
+  h = plain(ctx._rtHistAdd(h.items, pl(12)))
+  expect(lats(h)).toEqual([3, 4, 5, 6, 7, 8, 9, 10, 11, 12])
+  expect(h.idx).toBe(9)
+  // After going back (the caller only moves idx) nothing is dropped: a new search goes to the end, the entries "ahead" stay
+  const back = plain(ctx._rtHistAdd([pl(1), pl(2), pl(3)], pl(9)))
+  expect(lats(back)).toEqual([1, 2, 3, 9])
+  expect(back.idx).toBe(3)
+  // One that is already in the list is not added again — it becomes the shown one (also when it is not the last)
+  const same = ctx._rtHistAdd(h.items, pl(5))
+  expect(same.same).toBe(true)
+  expect(plain(same).items).toHaveLength(10)
+  expect(same.idx).toBe(2)
+  // Another mode / another selection of connections of the same route is a new entry
+  h = plain(ctx._rtHistAdd([rt(5)], rt(5, 'bike')))
   expect(h.items.map(e => e.mode)).toEqual(['car', 'bike'])
-  // Pushing after going back drops the forward entries (like a browser)
-  h = plain(ctx._rtHistAdd([pl(1), pl(2), pl(3)], 0, pl(9)))
-  expect(h.items.map(e => e.place.lat)).toEqual([1, 9])
-  expect(h.idx).toBe(1)
-  // The same route with another selection of connections is another entry
-  h = plain(ctx._rtHistAdd([rt(5)], 0, { ...rt(5), sel: ['2026-06-23T08:20:00Z'] }))
+  h = plain(ctx._rtHistAdd([rt(5)], { ...rt(5), sel: ['2026-06-23T08:20:00Z'] }))
   expect(h.items).toHaveLength(2)
-  // idx = items.length: nothing shown yet → appended, even when equal to the last one
-  expect(plain(ctx._rtHistAdd([pl(1)], 1, pl(1))).items).toHaveLength(2)
 })
 
 test('TU-39 _todayMailChanged — only a moved signature counts; failed checks (null) and a new baseline never do', () => {

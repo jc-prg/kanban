@@ -1098,12 +1098,14 @@ const _rtHistKey = e => e.kind === 'route'
   : `p|${e.place.lat.toFixed(5)},${e.place.lon.toFixed(5)}`;
 const _rtHistPlain = p => ({ text: p.text, label: p.label, lat: p.lat, lon: p.lon });
 
-/** Pure: entries after pushing `e` at position `idx` (entries after it are dropped, same as the current one is not repeated,
- *  at most `max` kept) → { items, idx }. idx === items.length means "no entry shown". */
-function _rtHistAdd(items, idx, e, max = _RT_HIST_MAX) {
-  const list = items.slice(0, Math.min(idx + 1, items.length));
-  if (list.length && _rtHistKey(list[list.length - 1]) === _rtHistKey(e) && idx < items.length) return { items: list, idx: list.length - 1, same: true };
-  list.push(e);
+/** Pure: history after `e` was shown → { items, idx }. All entries are kept, also after going back; a new one is appended at
+ *  the end and shown (idx = last), and when more than `max` are there the oldest ones drop off. One that is already in the list
+ *  is not added again — it is just the shown one (`same`). */
+function _rtHistAdd(items, e, max = _RT_HIST_MAX) {
+  const key = _rtHistKey(e);
+  const at = items.findIndex(x => _rtHistKey(x) === key);
+  if (at >= 0) return { items: items.slice(), idx: at, same: true };
+  const list = items.concat([e]);
   while (list.length > max) list.shift();
   return { items: list, idx: list.length - 1 };
 }
@@ -1130,7 +1132,7 @@ function _rtHistSync(inst) {
 }
 
 function _rtHistPush(inst, e) {
-  const r = _rtHistAdd(inst.hist.items, inst.hist.idx, e);
+  const r = _rtHistAdd(inst.hist.items, e);
   inst.hist = { items: r.items, idx: r.idx };
   if (inst.persistTab) _rtLsSet('map-history', inst.hist.items);
   _rtHistSync(inst);

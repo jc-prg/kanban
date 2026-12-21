@@ -288,7 +288,7 @@ the correct WebDAV primitive is called.
 | AK-24b | Map key (read-write): `GET /today/route`, `/route/geocode`, `/route/reverse`; POST, `/today/config`, weather key on `/today/route` | open; refused |
 | MCP map | `find_place`, `get_route` (names, ambiguous, lat,lon, transit legs, depart, errors), `compare_modes` (failing mode `unavailable`), `get_distance`, scope / read-only (`mcp-tools.test.js` "map tools") | links `today#map=…`, no geometry |
 | TU-40 | `_rtParseMapHash`: route / place links (coordinates or plain texts), default mode, invalid input | object / `null` |
-| TU-41 | `_rtHistAdd`: Map widget history — max 10, no repeat of the shown entry, forward entries dropped after going back | entries / idx |
+| TU-41 | `_rtHistAdd`: Map widget history — max 10, all kept after going back, new ones appended at the end, oldest drop off at the start, an entry already in the list is selected not duplicated | entries / idx |
 | MCP open_connections | selected departures (several requests) → one `sel=` link, duplicates dropped, invalid / empty → error, no routing request (TU-40: `sel` parsing, `_rtFindConnection`) | `today#map=route…&sel=…` |
 | RT-9 / RT-10 | Map push: POST stores the hash, `GET ?after=` delivers it once, no `after` = baseline only; invalid links 400; older than 10 min not delivered | `{ id, hash }` |
 | MCP get_bahn_link | bahn.de link: names encoded, `hd` in German local time (UTC → summer / winter, no offset = local), `hza` D / A, class, invalid time → error, no request; `get_route` transit + names → `bahn_link`, coordinates → none | `https://www.bahn.de/…#so=…` |
