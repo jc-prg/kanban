@@ -63,6 +63,14 @@ function _rtDepartIso(v) {
   return Number.isNaN(d.getTime()) ? '' : d.toISOString();
 }
 
+/** ISO string → datetime-local value (local time, "YYYY-MM-DDTHH:MM"), '' when invalid — inverse of _rtDepartIso. */
+function _rtDepartLocal(iso) {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  const p = n => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`;
+}
+
 function _rtTime(iso) {
   const d = new Date(iso);
   return Number.isNaN(d.getTime()) ? '' : d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
@@ -173,6 +181,11 @@ function _rtHtml(uid) {
     <div class="rt-map" aria-label="Map"></div>
     <div class="rt-side">
       <div class="rt-tabbar">
+        <div class="rt-hist" role="group" aria-label="Previous searches and routes" hidden>
+          <button type="button" class="rt-icon-btn" data-rt-act="back" title="Back" aria-label="Back" disabled>${SVGICONS.chevronLeft(14, 14)}</button>
+          <span class="rt-hist-pos" aria-live="polite"></span>
+          <button type="button" class="rt-icon-btn" data-rt-act="fwd" title="Forward" aria-label="Forward" disabled>${SVGICONS.chevronRight(14, 14)}</button>
+        </div>
         <div class="rt-tabs" role="tablist" aria-label="Map mode">
           <button type="button" class="rt-tab" role="tab" data-rt-tab="place" aria-selected="false">${SVGICONS.pin(14, 14)} Place</button>
           <button type="button" class="rt-tab" role="tab" data-rt-tab="route" aria-selected="false">${SVGICONS.route(14, 14)} Route</button>
@@ -276,6 +289,8 @@ function _rtCreate(container, { onFs, startOrder = 'home' } = {}) {
   };
   syncModes();
   syncRecent();
+  _rtHistLoad(inst);
+  _rtHistSync(inst);
   _rtSetTab(inst, inst.tab, { draw: false });
 
   root.addEventListener('click', e => {
@@ -293,6 +308,8 @@ function _rtCreate(container, { onFs, startOrder = 'home' } = {}) {
       else _rtMsg(inst, 'No home address set — add one in Settings → Dashboard → Map.', 'err');
     }
     else if (act === 'locate') _rtLocate(inst, { silent: false }).then(ok => { if (ok && inst.input('to').value.trim()) _rtGo(inst); });
+    else if (act === 'back') _rtHistGo(inst, -1);
+    else if (act === 'fwd') _rtHistGo(inst, 1);
     else if (act === 'fs') _rtFsBorrow(inst);
     else if (act === 'modes') { e.stopPropagation(); _rtModesMenu(inst, e.target.closest('[data-rt-act]')); }
     const pickBtn = e.target.closest('[data-rt-pickbtn]');
@@ -440,6 +457,7 @@ async function _rtFind(inst) {
     _rtLsSet('route-recent', _rtAddRecent(_rtLs('route-recent', []), text));
     inst.root.querySelector('datalist').innerHTML = _rtLs('route-recent', []).map(t => `<option value="${escHtml(t)}"></option>`).join('');
     _rtMsg(inst, '');
+    _rtHistRecord(inst);
   } catch (e) {
     if (run !== inst.findRun) return;
     inst.ends.place = null;
@@ -659,6 +677,33 @@ async function _rtResolve(inst, f) {
   return inst.ends[f];
 }
 
+/** Pure: the itinerary of `list` that departs at `iso` (compared as instants), or null. */
+function _rtFindConnection(list, iso) {
+  const t = new Date(iso).getTime();
+  return (list || []).find(it => new Date(it.departure).getTime() === t) || null;
+}
+
+/** Selected connections (departure times, e.g. from different requests of the MCP tools): each one is asked for at its own
+ *  departure time — the earliest connection from then on is that one — and picked by its departure. Missing ones are counted.
+ *  → { result: { …first answer, itineraries: the found ones in the given order }, missing } */
+async function _rtSelectedConnections(inst, qs, sel, cancelled) {
+  const found = [];
+  let base = null;
+  for (const t of sel) {   // one after the other: the upstream is slow and shared
+    const q = new URLSearchParams(qs);
+    q.set('depart', t);
+    let r;
+    try { r = await _rtJson(`/api/today/route?${q}`); } catch (e) { if (cancelled()) return {}; r = null; }
+    if (cancelled()) return {};
+    if (!r) continue;
+    base = base || r;
+    const hit = _rtFindConnection(r.itineraries, t);
+    if (hit && !found.some(f => f.departure === hit.departure && f.arrival === hit.arrival)) found.push(hit);
+  }
+  if (!found.length) throw new Error('The selected connections are no longer available.');
+  return { result: { ...base, itineraries: found }, missing: sel.length - found.length };
+}
+
 async function _rtGo(inst) {
   const run = ++inst.run;
   const fromText = inst.input('from').value.trim(), toText = inst.input('to').value.trim();
@@ -675,16 +720,28 @@ async function _rtGo(inst) {
     _rtDraw(inst);
     _rtMsg(inst, 'Calculating route…');
     const depart = inst.mode === 'transit' ? _rtDepartIso(inst.root.querySelector('[data-rt-depart]').value) : '';
+    const sel = inst.mode === 'transit' ? inst.selDeparts || [] : [];   // selected connections (link / history entry) — once
+    inst.selDeparts = null;
     const qs = new URLSearchParams({ from: `${a.lat},${a.lon}`, to: `${b.lat},${b.lon}`, mode: inst.mode });
-    if (depart) qs.set('depart', depart);
-    const result = await _rtJson(`/api/today/route?${qs}`);
-    if (run !== inst.run) return;
-    inst.result = { ...result, a, b, pick: 0 };
+    if (depart && !sel.length) qs.set('depart', depart);
+    let result, missing = 0;
+    if (sel.length) {
+      const got = await _rtSelectedConnections(inst, qs, sel, () => run !== inst.run);
+      if (run !== inst.run) return;
+      result = got.result; missing = got.missing;
+    } else {
+      result = await _rtJson(`/api/today/route?${qs}`);
+      if (run !== inst.run) return;
+    }
+    const pick = inst.pendingPick && inst.pendingPick < (result.itineraries || []).length ? inst.pendingPick : 0;
+    inst.pendingPick = 0;
+    inst.result = { ...result, a, b, pick, sel: sel.length ? sel : undefined };
     _rtLsSet('route-recent', _rtAddRecent(_rtLs('route-recent', []), toText));
     inst.root.querySelector('datalist').innerHTML = _rtLs('route-recent', []).map(t => `<option value="${escHtml(t)}"></option>`).join('');
-    _rtMsg(inst, '');
+    _rtMsg(inst, missing ? `${missing} of ${sel.length} selected connections are no longer available.` : '', missing ? 'err' : '');
     _rtRenderResult(inst);
     _rtDraw(inst, { fit: true });
+    _rtHistRecord(inst);
   } catch (e) {
     if (run !== inst.run) return;
     inst.result = null;
@@ -998,30 +1055,145 @@ function openMapAt(location) {
 function _rtParseMapHash(hash) {
   const p = new URLSearchParams(String(hash || '').replace(/^#/, ''));
   const kind = p.get('map');
+  // "lat,lon" (+ label) → resolved point; any other text (≤ 200 chars) → { text } the widget searches itself
   const pt = (v, label) => {
-    const m = /^(-?\d{1,2}(?:\.\d+)?),(-?\d{1,3}(?:\.\d+)?)$/.exec(v || '');
-    if (!m || Math.abs(m[1]) > 90 || Math.abs(m[2]) > 180) return null;
+    const s = String(v || '').trim();
+    if (!s || s.length > 200) return null;
+    const m = /^(-?\d{1,2}(?:\.\d+)?),\s*(-?\d{1,3}(?:\.\d+)?)$/.exec(s);
+    if (!m) return { text: s, label: s };
+    if (Math.abs(m[1]) > 90 || Math.abs(m[2]) > 180) return null;
     const lat = Number(m[1]), lon = Number(m[2]);
     return { text: _rtShortLabel(label) || `${lat}, ${lon}`, label: label || `${lat}, ${lon}`, lat, lon };
   };
   if (kind === 'route') {
     const from = pt(p.get('from'), p.get('fromLabel')), to = pt(p.get('to'), p.get('toLabel'));
     const mode = p.get('mode') || 'car';
-    return from && to && _RT_MODES[mode] ? { kind, from, to, mode } : null;
+    if (!from || !to || !_RT_MODES[mode]) return null;
+    const out = { kind, from, to, mode };
+    // Transit: the departure the connections were asked for and the connection to open (0-based) — the same ones as in the answer
+    const dep = p.get('depart'), conn = Number(p.get('conn'));
+    if (mode === 'transit' && dep && _rtDepartLocal(dep)) out.depart = dep;
+    if (out.depart && Number.isInteger(conn) && conn > 0 && conn < 3) out.conn = conn;
+    // sel: departures of 1–3 selected connections (MCP open_connections, also from several requests): exactly these are listed
+    const sel = mode === 'transit' ? (p.get('sel') || '').split(',').filter(t => t && _rtDepartLocal(t)).slice(0, 3) : [];
+    if (sel.length) { out.sel = sel; out.depart = sel[0]; delete out.conn; }
+    return out;
   }
   if (kind === 'place') {
-    const at = pt(`${p.get('lat')},${p.get('lon')}`, p.get('q'));
-    return at ? { kind, place: at } : null;
+    const q = (p.get('q') || '').trim().slice(0, 200);
+    if (p.get('lat') !== null || p.get('lon') !== null) {
+      const at = pt(`${p.get('lat')},${p.get('lon')}`, q);
+      return at && at.lat !== undefined ? { kind, place: at } : null;
+    }
+    return q ? { kind, place: { text: q, label: q } } : null;
   }
   return null;
 }
 
+// ---- History: back / forward through the last 10 searches and routes (Map widget; localStorage `map-history`) ----
+
+const _RT_HIST_MAX = 10;
+const _rtHistKey = e => e.kind === 'route'
+  ? `r|${e.mode}|${e.from.lat.toFixed(5)},${e.from.lon.toFixed(5)}|${e.to.lat.toFixed(5)},${e.to.lon.toFixed(5)}|${(e.sel || []).join(',')}`
+  : `p|${e.place.lat.toFixed(5)},${e.place.lon.toFixed(5)}`;
+const _rtHistPlain = p => ({ text: p.text, label: p.label, lat: p.lat, lon: p.lon });
+
+/** Pure: entries after pushing `e` at position `idx` (entries after it are dropped, same as the current one is not repeated,
+ *  at most `max` kept) → { items, idx }. idx === items.length means "no entry shown". */
+function _rtHistAdd(items, idx, e, max = _RT_HIST_MAX) {
+  const list = items.slice(0, Math.min(idx + 1, items.length));
+  if (list.length && _rtHistKey(list[list.length - 1]) === _rtHistKey(e) && idx < items.length) return { items: list, idx: list.length - 1, same: true };
+  list.push(e);
+  while (list.length > max) list.shift();
+  return { items: list, idx: list.length - 1 };
+}
+
+function _rtHistLoad(inst) {
+  const ok = e => e && ((e.kind === 'route' && e.from && e.to && _RT_MODES[e.mode] && Number.isFinite(e.from.lat) && Number.isFinite(e.to.lat))
+    || (e.kind === 'place' && e.place && Number.isFinite(e.place.lat)));
+  const stored = inst.persistTab ? _rtLs('map-history', []) : [];
+  inst.hist = { items: (Array.isArray(stored) ? stored.filter(ok) : []).slice(-_RT_HIST_MAX), idx: 0 };
+  inst.hist.idx = inst.hist.items.length;
+}
+
+function _rtHistSync(inst) {
+  const h = inst.hist, box = inst.root.querySelector('.rt-hist');
+  if (!box) return;
+  box.hidden = !h.items.length;
+  const [back, fwd] = box.querySelectorAll('button');
+  back.disabled = h.idx <= 0;
+  fwd.disabled = h.idx >= h.items.length - 1;
+  box.querySelector('.rt-hist-pos').textContent = h.idx < h.items.length ? `${h.idx + 1}/${h.items.length}` : `–/${h.items.length}`;
+  const label = e => e && (e.kind === 'route' ? `${_rtShortLabel(e.from.label)} → ${_rtShortLabel(e.to.label)}` : _rtShortLabel(e.place.label));
+  back.title = `Back${label(h.items[h.idx - 1]) ? ': ' + label(h.items[h.idx - 1]) : ''}`;
+  fwd.title = `Forward${label(h.items[h.idx + 1]) ? ': ' + label(h.items[h.idx + 1]) : ''}`;
+}
+
+function _rtHistPush(inst, e) {
+  const r = _rtHistAdd(inst.hist.items, inst.hist.idx, e);
+  inst.hist = { items: r.items, idx: r.idx };
+  if (inst.persistTab) _rtLsSet('map-history', inst.hist.items);
+  _rtHistSync(inst);
+}
+
+/** Search / route just shown → history (a result already at the current position is not added again). */
+function _rtHistRecord(inst) {
+  if (!inst.hist) return;
+  if (inst.tab === 'route' && inst.result?.a && inst.result?.b) {
+    const { a, b } = inst.result;
+    const e = { kind: 'route', mode: inst.result.mode, from: _rtHistPlain(a), to: _rtHistPlain(b) };
+    if (inst.result.sel?.length) e.sel = inst.result.sel;   // the selected connections come back with the entry
+    _rtHistPush(inst, e);
+  } else if (inst.tab === 'place' && inst.ends.place && Number.isFinite(inst.ends.place.lat)) {
+    _rtHistPush(inst, { kind: 'place', place: _rtHistPlain(inst.ends.place) });
+  }
+}
+
+/** Show history entry `idx` again (no request for places; routes are calculated again). */
+function _rtHistShow(inst, idx) {
+  const h = inst.hist, e = h.items[idx];
+  if (!e) return;
+  h.idx = idx;
+  _rtHistSync(inst);
+  inst.run++; inst.findRun++;
+  if (e.kind === 'place') {
+    inst.input('place').value = e.place.text;
+    inst.ends.place = { ...e.place };
+    _rtShowPick(inst, 'place', []);
+    _rtSetTab(inst, 'place', { draw: false });
+    _rtRenderPlace(inst);
+    _rtDraw(inst, { fit: true });
+    return;
+  }
+  inst.ends.from = inst.ends.to = null;
+  _rtSetMode(inst, e.mode);   // no request: the ends are empty
+  for (const f of ['from', 'to']) {
+    inst.input(f).value = e[f].text;
+    inst.input(f).title = e[f].label || '';
+    inst.ends[f] = { ...e[f] };
+    _rtShowPick(inst, f, []);
+  }
+  _rtSetTab(inst, 'route', { draw: false });
+  if (e.sel?.length) {
+    inst.root.querySelector('[data-rt-depart]').value = _rtDepartLocal(e.sel[0]);
+    inst.selDeparts = e.sel;
+  }
+  _rtGo(inst);
+}
+
+function _rtHistGo(inst, delta) {
+  const h = inst.hist;
+  const to = h.idx >= h.items.length && delta < 0 ? h.items.length - 1 : h.idx + delta;
+  if (to >= 0 && to < h.items.length) _rtHistShow(inst, to);
+}
+
 /** Link from the MCP tools / the chat: shows the place or route in the Map widget — the dashboard tile (staying
  *  fullscreen if it is), else the full-screen panel when the tile is not on the dashboard. The hash is removed. */
-async function handleMapHash() {
-  const req = _rtParseMapHash(location.hash);
+async function handleMapHash(hash) {
+  const fromUrl = hash === undefined;   // else a push from the MCP tool `show_in_map` (no URL involved)
+  const req = _rtParseMapHash(fromUrl ? location.hash : hash);
   if (!req) return false;
-  history.replaceState(history.state, '', location.pathname + location.search);
+  if (fromUrl) history.replaceState(history.state, '', location.pathname + location.search);
   let inst = _rtTileInst();
   if (inst) document.querySelector('.today-tile[data-tile="map"]')?.scrollIntoView?.({ block: 'nearest' });
   else {
@@ -1033,22 +1205,55 @@ async function handleMapHash() {
   await inst.ready;
   if (req.kind === 'place') {
     inst.input('place').value = req.place.text;
-    inst.ends.place = { ...req.place };
+    inst.ends.place = Number.isFinite(req.place.lat) ? { ...req.place } : null;
     _rtSetTab(inst, 'place', { draw: false });
+    if (!inst.ends.place) { await _rtFind(inst); return true; }   // text only: searched here (also recorded in the history)
     _rtRenderPlace(inst);
     _rtDraw(inst, { fit: true });
+    _rtHistRecord(inst);
     return true;
   }
+  inst.ends.from = inst.ends.to = null;
   _rtSetMode(inst, req.mode);
   for (const f of ['from', 'to']) {
     inst.input(f).value = req[f].text;
     inst.input(f).title = req[f].label;
-    inst.ends[f] = { ...req[f] };
+    inst.ends[f] = Number.isFinite(req[f].lat) ? { ...req[f] } : null;   // text only: geocoded by _rtGo
   }
+  if (req.depart) inst.root.querySelector('[data-rt-depart]').value = _rtDepartLocal(req.depart);   // fixed time: the same connections as in the answer
+  inst.pendingPick = req.conn || 0;
+  inst.selDeparts = req.sel || null;
   _rtSetTab(inst, 'route', { draw: false });
   await _rtGo(inst);
+  inst.pendingPick = 0;
+  inst.selDeparts = null;
   return true;
 }
+// ---- Loaded directly by the MCP tool `show_in_map`: the open Today page polls the server's latest push ----
+
+const _RT_PUSH_POLL_MS = 4000;
+let _rtPushLast = null, _rtPushTimer = null, _rtPushBusy = false;
+
+/** One poll: the first answer only sets the baseline (an old push is not applied on opening); a newer id with a hash is loaded. */
+async function _rtPushPoll() {
+  if (_rtPushBusy || document.hidden) return;
+  _rtPushBusy = true;
+  try {
+    const r = await _rtJson(`/api/today/map/push${_rtPushLast === null ? '' : `?after=${_rtPushLast}`}`);
+    const first = _rtPushLast === null;
+    if (Number.isInteger(r.id)) _rtPushLast = r.id;
+    if (!first && r.hash) await handleMapHash(`#${r.hash}`);
+  } catch { /* offline / server busy: next tick */ }
+  finally { _rtPushBusy = false; }
+}
+
+function _rtStartPushPoll() {
+  if (_rtPushTimer || typeof setInterval !== 'function') return;
+  _rtPushPoll();
+  _rtPushTimer = setInterval(_rtPushPoll, _RT_PUSH_POLL_MS);
+  document.addEventListener?.('visibilitychange', () => { if (!document.hidden) _rtPushPoll(); });
+}
+
 if (typeof window !== 'undefined' && window.addEventListener) {
   window.addEventListener('hashchange', () => { if (/^#map=/.test(location.hash) && ROUTE === 'today') handleMapHash(); });
 }

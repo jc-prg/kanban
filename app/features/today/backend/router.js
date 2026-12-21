@@ -344,6 +344,30 @@ router.get('/today/route', withHandler(async (req, res) => {
   try { res.json(await routeGeo.route(from, to, mode, depart)); } catch (e) { _routeFail(res, e); }
 }));
 
+// ---- Map widget: loaded directly by the MCP tool `show_in_map` (no link to click) ----
+// One slot in memory (single-user app): the latest `map=…` request; the open Today page polls it (today-route.js).
+// Only the link's hash part is kept — the browser parses and validates it (_rtParseMapHash) like a clicked link.
+
+const MAP_PUSH_TTL_MS = 10 * 60 * 1000;   // a push nobody picked up is not applied to a page opened much later
+let _mapPush = { id: 0, hash: '', at: 0 };
+const _MAP_HASH = /^(?:today)?#?(map=[A-Za-z0-9_.~%+=&,:*!'()-]{1,1900})$/;
+
+router.post('/today/map/push', writeRateLimit, withHandler(async (req, res) => {
+  const m = typeof req.body?.link === 'string' ? _MAP_HASH.exec(req.body.link.trim()) : null;
+  if (!m) return res.status(400).json({ error: 'link must be a Map widget link (today#map=…)' });
+  _mapPush = { id: _mapPush.id + 1, hash: m[1], at: Date.now() };
+  res.json({ ok: true, id: _mapPush.id });
+}));
+
+// ?after=<id>: { id } plus { hash } when there is a newer, fresh push; without after only the current id (a page that
+// just opened must not apply an old push)
+router.get('/today/map/push', withHandler(async (req, res) => {
+  const after = Number(req.query.after);
+  const fresh = Number.isInteger(after) && _mapPush.id > after && Date.now() - _mapPush.at < MAP_PUSH_TTL_MS;
+  res.json(fresh ? { id: _mapPush.id, hash: _mapPush.hash } : { id: _mapPush.id });
+}));
+
 module.exports = router;
+module.exports._resetMapPush = () => { _mapPush = { id: 0, hash: '', at: 0 }; };   // tests
 module.exports.stripSecrets = stripSecrets;
 module.exports.mergeSecrets = mergeSecrets;

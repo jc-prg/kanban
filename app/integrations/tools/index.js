@@ -88,7 +88,7 @@ const INSTRUCTIONS = [
   "search_cards / search_notes hits and get_card / get_note carry `deeplink` (board/<b>?find=<query>#card:<id>): opens the card / note with the search phrase " +
   "active and every hit marked — give the user that instead of a bare card / note URL after searching (get_card / get_note: pass find for the phrase).",
   "Map: find_place (query) → get_route (from / to as name or \"lat,lon\", mode car / bike / foot / transit) for distance and duration, " +
-  "compare_modes for all modes at once, get_distance for air + car distance; answers carry an app-relative `link` (today#map=…) that shows " +
+  "compare_modes for all modes at once, get_distance for air + car distance, open_in_map (texts only → link, no lookup), open_connections (final selection of 1–3 transit connections by their `departure`, also from several get_route requests → one link), get_bahn_link (bahn.de search link from station names + time; `get_route` transit answers carry `bahn_link` too), show_in_map (link → loaded directly into the open Map widget, no click; read-write key); answers carry an app-relative `link` (today#map=…) that shows " +
   "the place / route in the Map widget (dashboard tile, or fullscreen if open) — give it to the user as the app URL + link.",
   "get_calendar_events (days or from / to) → get_calendar_event, create_event / update_event / delete_event.",
 ].join("\n");

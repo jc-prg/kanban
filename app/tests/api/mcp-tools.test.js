@@ -1030,6 +1030,22 @@ describe("map tools", () => {
     expect(r.connections[0]).toMatchObject({ duration: "25 min", transfers: 1 });
     expect(r.connections[0].legs[0]).toMatchObject({ mode: "BUS", line: "X5", minutes: 10 });
     expect(r.connections[0].geometry).toBeUndefined();
+    // The link pins the time the connections were asked for, so the widget loads the same ones
+    const q = new URLSearchParams(r.link.split("#")[1]);
+    expect([q.get("mode"), q.get("depart"), q.get("conn")]).toEqual(["transit", "2026-12-22T08:00:00Z", null]);
+  });
+
+  it("get_route transit without depart: one fixed time (minute) for the request and the link; connection → conn", async () => {
+    const it = n => ({ min: 20, transfers: 0, departure: "d", arrival: "a", km: 5, legs: [], n });
+    mockFetch({ body: { mode: "transit", airKm: 5, itineraries: [it(1), it(2)] } });
+    const client = await createClient();
+    const r = parse(await client.callTool({ name: "get_route", arguments: { from: "1,2", to: "3,4", mode: "transit", connection: 2 } }));
+    const used = new URL(fetchMock().mock.calls[0][0]).searchParams.get("depart");
+    expect(used).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:00Z$/);
+    const q = new URLSearchParams(r.link.split("#")[1]);
+    expect([q.get("depart"), q.get("conn")]).toEqual([used, "1"]);
+    mockFetch({ body: { mode: "transit", airKm: 5, itineraries: [it(1)] } });
+    expect((await client.callTool({ name: "get_route", arguments: { from: "1,2", to: "3,4", mode: "transit", connection: 3 } })).isError).toBe(true);
   });
 
   it("get_route: unknown place and out-of-range coordinates are errors", async () => {
@@ -1058,8 +1074,84 @@ describe("map tools", () => {
     expect(d).toMatchObject({ air_km: 10, car_km: 14, car_duration: "20 min" });
   });
 
+  it("get_bahn_link: bahn.de search link, German local time (summer / winter), class, arrival; no request", async () => {
+    mockFetch();
+    const client = await createClient();
+    const r = parse(await client.callTool({ name: "get_bahn_link", arguments: { from: "München Hbf", to: "Leiden Centraal", time: "2027-06-23T20:45:59" } }));
+    expect(r.link.startsWith("https://www.bahn.de/buchung/fahrplan/suche#")).toBe(true);
+    const h = new URLSearchParams(r.link.split("#")[1]);
+    expect([h.get("so"), h.get("zo"), h.get("hd"), h.get("hza"), h.get("kl"), h.get("sts"), h.get("s")])
+      .toEqual(["München Hbf", "Leiden Centraal", "2027-06-23T20:45:59", "D", "2", "true", "true"]);
+    expect(r.link).toContain("so=M%C3%BCnchen%20Hbf&zo=Leiden%20Centraal");
+    // A UTC time is shown as German local time: 12:20Z = 14:20 in summer, 13:20 in winter
+    const s = parse(await client.callTool({ name: "get_bahn_link", arguments: { from: "A1", to: "B2", time: "2026-06-23T12:20:00Z", by: "arrival", travel_class: 1 } }));
+    const hs = new URLSearchParams(s.link.split("#")[1]);
+    expect([hs.get("hd"), hs.get("hza"), hs.get("kl")]).toEqual(["2026-06-23T14:20:00", "A", "1"]);
+    const w = parse(await client.callTool({ name: "get_bahn_link", arguments: { from: "A1", to: "B2", time: "2026-12-23T12:20:00Z" } }));
+    expect(new URLSearchParams(w.link.split("#")[1]).get("hd")).toBe("2026-12-23T13:20:00");
+    // No offset: already German local time
+    const l = parse(await client.callTool({ name: "get_bahn_link", arguments: { from: "A1", to: "B2", time: "2026-06-23 20:45" } }));
+    expect(new URLSearchParams(l.link.split("#")[1]).get("hd")).toBe("2026-06-23T20:45:00");
+    expect((await client.callTool({ name: "get_bahn_link", arguments: { from: "A1", to: "B2", time: "soon" } })).isError).toBe(true);
+    expect(fetchMock()).not.toHaveBeenCalled();
+  });
+
+  it("get_route transit between named stations carries a bahn_link for the same time; coordinates / other modes none", async () => {
+    mockFetch({ body: { mode: "transit", airKm: 5, itineraries: [{ min: 20, transfers: 0, departure: "d", arrival: "a", km: 5, legs: [] }] } });
+    const client = await createClient();
+    const r = parse(await client.callTool({ name: "get_route", arguments: { from: "1,2", to: "3,4", mode: "transit", depart: "2026-06-23T12:20:00Z" } }));
+    expect(r.bahn_link).toBeUndefined();
+    mockFetch({ body: { results: [HIT_A] } }, { body: { results: [HIT_B] } }, { body: { mode: "transit", airKm: 5, itineraries: [{ min: 20, transfers: 0, departure: "d", arrival: "a", km: 5, legs: [] }] } });
+    const n = parse(await client.callTool({ name: "get_route", arguments: { from: "Hamburg Hbf", to: "Bad Tölz", mode: "transit", depart: "2026-06-23T12:20:00Z" } }));
+    const h = new URLSearchParams(n.bahn_link.split("#")[1]);
+    expect([h.get("so"), h.get("zo"), h.get("hd")]).toEqual(["Hamburg Hbf", "Bad Tölz", "2026-06-23T14:20:00"]);
+  });
+
+  it("show_in_map: posts the link's map part to the server (also from a full URL); other links are refused; needs read-write", async () => {
+    mockFetch({ body: { ok: true, id: 1 } }, { body: { ok: true, id: 2 } });
+    const client = await createClient();
+    const r = parse(await client.callTool({ name: "show_in_map", arguments: { link: "today#map=place&q=Leiden" } }));
+    expect(r.shown).toBe(true);
+    expect(fetchMock().mock.calls[0][0]).toBe(`${BASE}/api/today/map/push`);
+    expect(JSON.parse(fetchMock().mock.calls[0][1].body)).toEqual({ link: "today#map=place&q=Leiden" });
+    await client.callTool({ name: "show_in_map", arguments: { link: "https://kanban.example/app/today#map=route&from=1,2&to=3,4" } });
+    expect(JSON.parse(fetchMock().mock.calls[1][1].body)).toEqual({ link: "today#map=route&from=1,2&to=3,4" });
+    expect((await client.callTool({ name: "show_in_map", arguments: { link: "today#card:id-1" } })).isError).toBe(true);
+    expect(fetchMock()).toHaveBeenCalledTimes(2);
+    expect(TOOL_RIGHTS.show_in_map).toEqual(["map", true]);
+    expect(toolAllowed("show_in_map", { scopes: ["map"], access: "read" })).toBe(false);
+    expect(toolAllowed("show_in_map", { scopes: ["map"], access: "readwrite" })).toBe(true);
+  });
+
+  it("open_connections: the selected departures (any request) in one link; coordinates resolved, no routing request", async () => {
+    mockFetch({ body: { results: [{ label: "München Hbf", lat: 48.14, lon: 11.56 }] } }, { body: { results: [{ label: "Leiden Centraal", lat: 52.166, lon: 4.481 }] } });
+    const client = await createClient();
+    const r = parse(await client.callTool({ name: "open_connections", arguments: {
+      from: "München Hbf", to: "Leiden", departures: ["2026-06-23T14:20:00+02:00", "2026-06-23T10:51:00+02:00", "2026-06-23T14:20:00+02:00"] } }));
+    expect(fetchMock()).toHaveBeenCalledTimes(2);   // two geocodes only
+    expect(r.connections).toBe(2);   // duplicate dropped
+    const q = new URLSearchParams(r.link.split("#")[1]);
+    expect([q.get("map"), q.get("mode"), q.get("from"), q.get("to"), q.get("sel")])
+      .toEqual(["route", "transit", "48.14,11.56", "52.166,4.481", "2026-06-23T12:20:00Z,2026-06-23T08:51:00Z"]);
+    expect((await client.callTool({ name: "open_connections", arguments: { from: "1,2", to: "3,4", departures: ["soon"] } })).isError).toBe(true);
+    expect((await client.callTool({ name: "open_connections", arguments: { from: "1,2", to: "3,4", departures: [] } })).isError).toBe(true);
+  });
+
+  it("open_in_map: link from texts without any request; place or from + to", async () => {
+    mockFetch();
+    const client = await createClient();
+    const p = parse(await client.callTool({ name: "open_in_map", arguments: { place: "Marienplatz München" } }));
+    expect(p.link).toBe("today#map=place&q=Marienplatz+M%C3%BCnchen");
+    const r = parse(await client.callTool({ name: "open_in_map", arguments: { from: "Hamburg Hbf", to: "48.1,11.5", mode: "transit" } }));
+    const q = new URLSearchParams(r.link.split("#")[1]);
+    expect([q.get("map"), q.get("from"), q.get("to"), q.get("mode")]).toEqual(["route", "Hamburg Hbf", "48.1,11.5", "transit"]);
+    expect((await client.callTool({ name: "open_in_map", arguments: { from: "A1" } })).isError).toBe(true);
+    expect((await client.callTool({ name: "open_in_map", arguments: { place: "xx", from: "a1", to: "b1" } })).isError).toBe(true);
+    expect(fetchMock()).not.toHaveBeenCalled();
+  });
+
   it("map tools need the map scope, are read-only", () => {
-    for (const n of ["find_place", "get_route", "compare_modes", "get_distance"]) {
+    for (const n of ["find_place", "get_route", "compare_modes", "get_distance", "open_in_map", "open_connections"]) {
       expect(TOOL_RIGHTS[n]).toEqual(["map", false]);
       expect(toolAllowed(n, { scopes: ["weather"], access: "readwrite" })).toBe(false);
       expect(toolAllowed(n, { scopes: ["map"], access: "read" })).toBe(true);

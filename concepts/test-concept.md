@@ -287,7 +287,13 @@ the correct WebDAV primitive is called.
 | AK-23 | Weather key (read-write): `GET /today/weather`, other Today routes, PUT config | 200; 403; 403 |
 | AK-24b | Map key (read-write): `GET /today/route`, `/route/geocode`, `/route/reverse`; POST, `/today/config`, weather key on `/today/route` | open; refused |
 | MCP map | `find_place`, `get_route` (names, ambiguous, lat,lon, transit legs, depart, errors), `compare_modes` (failing mode `unavailable`), `get_distance`, scope / read-only (`mcp-tools.test.js` "map tools") | links `today#map=…`, no geometry |
-| TU-40 | `_rtParseMapHash`: route / place links, default mode, invalid input | object / `null` |
+| TU-40 | `_rtParseMapHash`: route / place links (coordinates or plain texts), default mode, invalid input | object / `null` |
+| TU-41 | `_rtHistAdd`: Map widget history — max 10, no repeat of the shown entry, forward entries dropped after going back | entries / idx |
+| MCP open_connections | selected departures (several requests) → one `sel=` link, duplicates dropped, invalid / empty → error, no routing request (TU-40: `sel` parsing, `_rtFindConnection`) | `today#map=route…&sel=…` |
+| RT-9 / RT-10 | Map push: POST stores the hash, `GET ?after=` delivers it once, no `after` = baseline only; invalid links 400; older than 10 min not delivered | `{ id, hash }` |
+| MCP get_bahn_link | bahn.de link: names encoded, `hd` in German local time (UTC → summer / winter, no offset = local), `hza` D / A, class, invalid time → error, no request; `get_route` transit + names → `bahn_link`, coordinates → none | `https://www.bahn.de/…#so=…` |
+| MCP show_in_map | link (also inside a full URL) → `POST /today/map/push`, foreign links refused, write right needed; AK-24b: push route read-write `map` keys only | 1 REST call |
+| MCP open_in_map | `open_in_map`: place or from + to as texts → link, no REST call; both / neither → error | `today#map=…` |
 | AK-25 | Mail key: read / mark / move / delete / draft routes; send, source, folder admin, card links, attachments, calendar | open; 403 |
 | AK-26 | Calendar key: events read / create / change / delete; test, card links, mail | open; 403 |
 | AK-27 | Read-only mail / calendar key writes; cards key on mail / calendar | 403 `read-only key` / `no access to …` |

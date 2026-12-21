@@ -149,3 +149,31 @@ describe('Route widget API', () => {
     expect(validateTodayConfig({ widgets: { map: { other: 1 } } })).toBe(false)
   })
 })
+
+
+describe('Map widget push (MCP show_in_map)', () => {
+  beforeEach(() => require('../../features/today/backend/router')._resetMapPush())
+
+  it('RT-9: POST stores the link hash, GET ?after= returns it once; without after only the id (no old push on opening)', async () => {
+    const link = 'today#map=route&from=1%2C2&to=3%2C4&mode=transit&sel=2026-06-23T08%3A20%3A00Z'
+    expect((await request(app).get('/api/today/map/push')).body).toEqual({ id: 0 })
+    const post = await request(app).post('/api/today/map/push').send({ link })
+    expect(post.status).toBe(200)
+    expect(post.body.id).toBe(1)
+    expect((await request(app).get('/api/today/map/push')).body).toEqual({ id: 1 })   // opened later: baseline only
+    const got = await request(app).get('/api/today/map/push').query({ after: 0 })
+    expect(got.body).toEqual({ id: 1, hash: link.slice('today#'.length) })
+    expect((await request(app).get('/api/today/map/push').query({ after: 1 })).body).toEqual({ id: 1 })   // already seen
+    await request(app).post('/api/today/map/push').send({ link: '#map=place&q=Leiden' })
+    expect((await request(app).get('/api/today/map/push').query({ after: 1 })).body).toEqual({ id: 2, hash: 'map=place&q=Leiden' })
+  })
+
+  it('RT-10: only Map widget links are accepted; an old push is not delivered', async () => {
+    for (const link of [undefined, '', 'https://evil.example/', 'today#card:id-1', 'today#map=<script>', 'today#map=' + 'a'.repeat(2000)])
+      expect((await request(app).post('/api/today/map/push').send({ link })).status).toBe(400)
+    await request(app).post('/api/today/map/push').send({ link: 'today#map=place&q=x' })
+    const now = Date.now
+    Date.now = () => now() + 11 * 60 * 1000
+    try { expect((await request(app).get('/api/today/map/push').query({ after: 0 })).body).toEqual({ id: 1 }) } finally { Date.now = now }
+  })
+})

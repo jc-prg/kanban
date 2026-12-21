@@ -295,6 +295,10 @@ describe('global data kinds', () => {
     expect(authorize(k, { method: 'POST', path: '/today/route' })).not.toBeNull()
     expect(authorize(k, { method: 'GET', path: '/today/config' })).not.toBeNull()
     expect(authorize({ boards: [], access: 'readwrite', scopes: ['weather'] }, { method: 'GET', path: '/today/route' })).not.toBeNull()
+    // show_in_map: POST /today/map/push is a write — read-write map keys only
+    expect(authorize(k, { method: 'POST', path: '/today/map/push' })).toBeNull()
+    expect(authorize({ ...k, access: 'read' }, { method: 'POST', path: '/today/map/push' })).not.toBeNull()
+    expect(authorize({ boards: [], access: 'readwrite', scopes: ['weather'] }, { method: 'POST', path: '/today/map/push' })).not.toBeNull()
   })
 })
 
@@ -377,9 +381,9 @@ describe('MCP over HTTP (/api/mcp)', () => {
   }
   const names = async c => (await c.listTools()).tools.map(t => t.name).sort()
 
-  it('AK-16: .env key → all 48 tools + token-saving instructions; a tool call reaches the board data', async () => {
+  it('AK-16: .env key → all 52 tools + token-saving instructions; a tool call reaches the board data', async () => {
     const c = await connect(process.env.API_KEY)
-    expect(await names(c)).toHaveLength(48)
+    expect(await names(c)).toHaveLength(52)
     expect(c.getInstructions()).toMatch(/search_cards/)
     const r = await c.callTool({ name: 'get_board', arguments: { board: 'alpha' } })
     expect(r.isError).toBeFalsy()

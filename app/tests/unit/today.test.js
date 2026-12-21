@@ -632,8 +632,56 @@ test('TU-40 _rtParseMapHash: #map=route / place links of the MCP tools; invalid 
   expect(plain(ctx._rtParseMapHash('#map=route&from=1,2&to=3,4')).from.text).toBe('1, 2')
   const p = plain(ctx._rtParseMapHash('#map=place&q=Marienplatz&lat=48.137&lon=11.575'))
   expect(p).toMatchObject({ kind: 'place', place: { lat: 48.137, lon: 11.575, label: 'Marienplatz' } })
-  for (const bad of ['', '#card:id-1', '#map=route&from=95,1&to=3,4', '#map=route&from=1,2', '#map=route&from=1,2&to=3,4&mode=plane', '#map=place&q=x', '#map=nope'])
+  // Transit: fixed departure + connection to open (same connections as the tool's answer); ignored for other modes / bad values
+  const t = plain(ctx._rtParseMapHash('#map=route&from=1,2&to=3,4&mode=transit&depart=2026-12-22T08:00:00Z&conn=1'))
+  expect(t).toMatchObject({ mode: 'transit', depart: '2026-12-22T08:00:00Z', conn: 1 })
+  expect(plain(ctx._rtParseMapHash('#map=route&from=1,2&to=3,4&mode=car&depart=2026-12-22T08:00:00Z')).depart).toBeUndefined()
+  expect(plain(ctx._rtParseMapHash('#map=route&from=1,2&to=3,4&mode=transit&depart=nonsense&conn=1')).conn).toBeUndefined()
+  expect(plain(ctx._rtParseMapHash('#map=route&from=1,2&to=3,4&mode=transit&depart=2026-12-22T08:00:00Z&conn=7')).conn).toBeUndefined()
+  expect(ctx._rtDepartLocal('2026-12-22T08:00:00Z')).toBe(ctx._rtDepartLocal(new Date('2026-12-22T08:00:00Z').toISOString()))
+  expect(ctx._rtDepartIso(ctx._rtDepartLocal('2026-12-22T08:00:00Z'))).toBe('2026-12-22T08:00:00.000Z')
+  expect(ctx._rtDepartLocal('x')).toBe('')
+  // sel: the selected connections (open_connections) — at most 3, invalid times dropped, first one = departure field, conn ignored
+  const s = plain(ctx._rtParseMapHash('#map=route&from=1,2&to=3,4&mode=transit&conn=1&sel=2026-06-23T08:20:00Z,x,2026-06-23T10:51:00Z,2026-06-23T12:00:00Z,2026-06-23T13:00:00Z'))
+  expect(s.sel).toEqual(['2026-06-23T08:20:00Z', '2026-06-23T10:51:00Z', '2026-06-23T12:00:00Z'])
+  expect(s.depart).toBe('2026-06-23T08:20:00Z')
+  expect(s.conn).toBeUndefined()
+  expect(plain(ctx._rtParseMapHash('#map=route&from=1,2&to=3,4&mode=car&sel=2026-06-23T08:20:00Z')).sel).toBeUndefined()
+  // The connection that departs at a given instant (other spellings of the same time match)
+  const list = [{ departure: '2026-06-23T08:20:00Z', n: 1 }, { departure: '2026-06-23T10:51:00+00:00', n: 2 }]
+  expect(ctx._rtFindConnection(list, '2026-06-23T10:51:00Z').n).toBe(2)
+  expect(ctx._rtFindConnection(list, '2026-06-23T09:00:00Z')).toBeNull()
+  expect(ctx._rtFindConnection(null, '2026-06-23T09:00:00Z')).toBeNull()
+  // Texts instead of coordinates: the widget searches them itself (open_in_map)
+  expect(plain(ctx._rtParseMapHash('#map=route&from=Hamburg+Hbf&to=Bad+T%C3%B6lz&mode=transit')))
+    .toEqual({ kind: 'route', mode: 'transit', from: { text: 'Hamburg Hbf', label: 'Hamburg Hbf' }, to: { text: 'Bad Tölz', label: 'Bad Tölz' } })
+  expect(plain(ctx._rtParseMapHash('#map=place&q=Marienplatz'))).toEqual({ kind: 'place', place: { text: 'Marienplatz', label: 'Marienplatz' } })
+  for (const bad of ['', '#card:id-1', '#map=route&from=95,1&to=3,4', '#map=route&from=1,2', '#map=route&from=1,2&to=3,4&mode=plane', '#map=place', '#map=place&lat=1&lon=2000', '#map=nope'])
     expect(ctx._rtParseMapHash(bad)).toBeNull()
+})
+
+test('TU-41 _rtHistAdd: back / forward history of at most 10 searches and routes', () => {
+  const pl = n => ({ kind: 'place', place: { text: `p${n}`, label: `p${n}`, lat: n, lon: n } })
+  const rt = (n, mode = 'car') => ({ kind: 'route', mode, from: { text: 'a', label: 'a', lat: 1, lon: 1 }, to: { text: 'b', label: 'b', lat: n, lon: n } })
+  let h = { items: [], idx: 0 }
+  for (let i = 1; i <= 12; i++) h = plain(ctx._rtHistAdd(h.items, h.items.length, pl(i)))
+  expect(h.items).toHaveLength(10)                       // oldest dropped
+  expect(h.items[0].place.lat).toBe(3)
+  expect(h.idx).toBe(9)
+  // The one shown is not added again; another mode of the same route is a new entry
+  expect(ctx._rtHistAdd(h.items, 9, pl(12)).same).toBe(true)
+  expect(plain(ctx._rtHistAdd(h.items, 9, pl(12))).items).toHaveLength(10)
+  h = plain(ctx._rtHistAdd([rt(5)], 0, rt(5, 'bike')))
+  expect(h.items.map(e => e.mode)).toEqual(['car', 'bike'])
+  // Pushing after going back drops the forward entries (like a browser)
+  h = plain(ctx._rtHistAdd([pl(1), pl(2), pl(3)], 0, pl(9)))
+  expect(h.items.map(e => e.place.lat)).toEqual([1, 9])
+  expect(h.idx).toBe(1)
+  // The same route with another selection of connections is another entry
+  h = plain(ctx._rtHistAdd([rt(5)], 0, { ...rt(5), sel: ['2026-06-23T08:20:00Z'] }))
+  expect(h.items).toHaveLength(2)
+  // idx = items.length: nothing shown yet → appended, even when equal to the last one
+  expect(plain(ctx._rtHistAdd([pl(1)], 1, pl(1))).items).toHaveLength(2)
 })
 
 test('TU-39 _todayMailChanged — only a moved signature counts; failed checks (null) and a new baseline never do', () => {

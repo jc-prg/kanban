@@ -27,6 +27,12 @@
 
 /* Place | Route: segmented switch below the map */
 .rt-tabbar { display: flex; gap: 6px; align-items: stretch; }
+/* Back / forward through the last searches and routes (Map widget, not on card maps) */
+.rt-hist { display: inline-flex; align-items: center; gap: 2px; }
+.rt-hist[hidden], .rt--card .rt-hist { display: none; }
+.rt-hist .rt-icon-btn { height: auto; min-height: 32px; }
+.rt-hist .rt-icon-btn:disabled { opacity: 0.35; cursor: default; }
+.rt-hist-pos { font-size: 0.72rem; color: var(--text-muted); min-width: 2.2em; text-align: center; font-variant-numeric: tabular-nums; }
 .rt-tabs { flex: 1 1 auto; display: flex; gap: 0; border: 1px solid var(--border); border-radius: 6px; overflow: hidden; }
 /* Fullscreen icon next to the tabs: only on the card dialog's map from 640 px on (phones open full screen anyway) */
 .rt-fs-btn { display: none !important; height: auto; min-height: 32px; }

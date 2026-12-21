@@ -157,6 +157,14 @@ function _svgChevronDown(w = 12, h = 12) {
   return `<svg viewBox="0 0 12 12" width="${w}" height="${h}" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 4.5 6 7.5 9 4.5"/></svg>`;
 }
 
+// Chevrons left / right — back / forward (Map widget history)
+function _svgChevronLeft(w = 12, h = 12) {
+  return `<svg viewBox="0 0 12 12" width="${w}" height="${h}" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7.5 3 4.5 6 7.5 9"/></svg>`;
+}
+function _svgChevronRight(w = 12, h = 12) {
+  return `<svg viewBox="0 0 12 12" width="${w}" height="${h}" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 3 7.5 6 4.5 9"/></svg>`;
+}
+
 // Two chevrons pointing together — collapse all
 function _svgCollapseAll(w = 12, h = 12) {
   return `<svg viewBox="0 0 12 12" width="${w}" height="${h}" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 1.5 6 4.5 9 1.5M3 10.5 6 7.5 9 10.5"/></svg>`;
@@ -485,6 +493,8 @@ const SVGICONS = {
   stats:          _svgStats,
   expandAll:      _svgExpandAll,
   chevronDown:    _svgChevronDown,
+  chevronLeft:    _svgChevronLeft,
+  chevronRight:   _svgChevronRight,
   collapseAll:    _svgCollapseAll,
   threads:        _svgThreads,
   accordion:      _svgAccordion,

@@ -347,6 +347,7 @@ async function initToday() {
   }
   await loadToday();
   if (/^#map=/.test(location.hash) && typeof handleMapHash === 'function') handleMapHash();   // link from the MCP tools / chat
+  if (typeof _rtStartPushPoll === 'function') _rtStartPushPoll();   // MCP show_in_map: loaded without a link
 }
 
 async function _todayOpenCal(mode) {
