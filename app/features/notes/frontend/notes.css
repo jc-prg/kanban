@@ -125,6 +125,9 @@
 
 .notes-tree-item:hover { background: var(--surface2); }
 .notes-tree-item:hover .notes-item-btns { opacity: 1; }
+/* the page open in the note dialog */
+.notes-tree-item--current { background: var(--accent-glow); box-shadow: inset 2px 0 0 var(--accent); }
+.notes-tree-item--current .notes-item-title { font-weight: 600; }
 .notes-tree-item--drag-over,
 .notes-tree-item--drop-into {
   background: var(--accent-glow);

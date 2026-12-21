@@ -1990,7 +1990,7 @@ async function handleUrlHash() {
     const ns = window._notesModule?.getNotesState() || {};
     if (window._notesModule?.findNotePage(noteId, ns.items || ns.pages || [])) {
       const find = _takeFindParam();
-      await window._notesModule.openNoteModal(noteId);
+      await window._notesModule.openNoteModal(noteId, false, { openSidebar: true });
       if (find) window.openModalFind?.('notePageDesc', find);
     } else {
       document.getElementById('noteModal').style.display = 'none';

@@ -177,3 +177,7 @@ All listeners use `{ capture: true }` so they intercept keystrokes before the br
 - **`closeModalFind(editorId)`** — exposed on `window`; called by `cards.js` and `notes.js` when their modals close, so the bar is reset cleanly even if it was open.
 - **No changes to `cards.js`, `notes.js`, or `index.html`** are needed to add the feature. The bar is self-contained in `editor.js`.
 - **Adding a new editor/modal pair:** register it in `_editorModalMap` and make sure `closeModalFind(editorId)` is called when that modal closes.
+
+
+## Note sidebar follows the open page
+`revealNoteInSidebar(pageId, openSidebar)` (`notes.js`, called by `openNoteModal`): expands the page's folders, marks it `.notes-tree-item--current` (removed in `closeNoteModal`) and scrolls it into view. A deep link (`handleUrlHash`, `openNoteModal(id, false, { openSidebar: true })`) also opens a closed sidebar. E2E E-N-15.

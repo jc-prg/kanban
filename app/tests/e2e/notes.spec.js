@@ -4,7 +4,7 @@
  *
  * Tests the notes sidebar tree, page/folder creation, editing, attachments,
  * linked cards, drag-to-reorder, and ZIP export.
- * Scenarios: E-N-1 … E-N-11
+ * Scenarios: E-N-1 … E-N-15
  */
 const { test, expect } = require('@playwright/test');
 const path = require('path');
@@ -457,6 +457,38 @@ test.describe('3.6 Notes sidebar', () => {
     // Clicking the link navigates to (updates the modal with) the target page
     await previewLink.click();
     await expect(page.locator('#notePageTitle')).toHaveValue('Target Page', { timeout: 5000 });
+  });
+
+  // E-N-15 -----------------------------------------------------------------
+  test('E-N-15: an opened page is shown in the sidebar (folders expanded, marked); a deep link opens a closed sidebar', async ({ page }) => {
+    await apiPut(`/api/${BOARD}/notes`, {
+      schemaVersion: 2,
+      items: [
+        { type: 'page',   id: 'n-r1', title: 'Root Page', description: 'zebra', link: '', linkedCards: [] },
+        { type: 'folder', id: 'f-d1', title: 'Outer', children: [
+          { type: 'folder', id: 'f-d2', title: 'Inner', children: [
+            { type: 'page', id: 'n-d1', title: 'Deep Page', description: 'a zebra here', link: '', linkedCards: [] },
+          ] },
+        ] },
+      ],
+    });
+    await page.goto(`${BOARD_URL}?find=zebra#note:n-d1`);
+    await expect(page.locator('#noteModal')).toBeVisible({ timeout: 10_000 });
+    // closed sidebar was opened, both folders expanded, the page marked
+    await expect(page.locator('#notesSidebar')).toHaveClass(/notes-sidebar--open/);
+    const current = page.locator('#notesTreeBody .notes-tree-item--current');
+    await expect(current).toHaveCount(1);
+    await expect(current).toContainText('Deep Page');
+    // the search phrase of the deep link is marked as well
+    await expect(page.locator('#noteModal .modal-find-bar .modal-find-input').first()).toHaveValue('zebra');
+
+    // closing the dialog removes the mark; opening another page moves it
+    await page.click('#noteModalBarClose');
+    await expect(page.locator('#noteModal')).toBeHidden();
+    await expect(page.locator('#notesTreeBody .notes-tree-item--current')).toHaveCount(0);
+    await page.locator('#notesTreeBody .notes-tree-item--page').filter({ hasText: 'Root Page' }).locator('.notes-item-title').click();
+    await expect(page.locator('#notesTreeBody .notes-tree-item--current')).toContainText('Root Page');
+    await expect(page.locator('#notesTreeBody .notes-tree-item--current')).toHaveCount(1);
   });
 
   // E-N-11 -----------------------------------------------------------------

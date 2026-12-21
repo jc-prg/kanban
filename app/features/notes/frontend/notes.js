@@ -703,6 +703,24 @@ function initNotes(cfg) {
     }, { passive: false });
   }
 
+  /**
+   * Shows the open note page in the sidebar: its folders are expanded, the page is marked (`notes-tree-item--current`)
+   * and scrolled into view. `openSidebar` (deep link): a closed sidebar is opened first.
+   */
+  function revealNoteInSidebar(pageId, openSidebar = false) {
+    if (_headless) return;
+    const path = getNotePath(pageId, notesState.items);
+    if (!path) return;
+    if (openSidebar && !notesSidebarOpen) toggleNotesSidebar();
+    let changed = false;
+    for (const it of path) {
+      if (it.type === 'folder' && !notesExpanded.has(it.id)) { notesExpanded.add(it.id); changed = true; }
+    }
+    if (changed) _saveTreeOpenState();
+    renderNotesTree();
+    document.querySelector(`#notesTreeBody [data-page-id="${CSS.escape(pageId)}"]`)?.scrollIntoView({ block: 'nearest' });
+  }
+
   function renderNotesTree() {
     const container = document.getElementById('notesTreeBody');
     if (!container) return;
@@ -797,7 +815,7 @@ function initNotes(cfg) {
 
   function _renderPageItem(page, container, depth) {
     const el = document.createElement('div');
-    el.className = 'notes-tree-item notes-tree-item--page';
+    el.className = 'notes-tree-item notes-tree-item--page' + (noteModalPageId === page.id ? ' notes-tree-item--current' : '');
     el.dataset.itemId   = page.id;
     el.dataset.pageId   = page.id;
     el.dataset.itemType = 'page';
@@ -953,7 +971,7 @@ function initNotes(cfg) {
     });
   }
 
-  async function openNoteModal(pageId, focusTitle = false, { push = false } = {}) {
+  async function openNoteModal(pageId, focusTitle = false, { push = false, openSidebar = false } = {}) {
     let page = findNotePage(pageId, notesState.items);
     if (!page && _pendingNewPage?.page.id === pageId) page = _pendingNewPage.page;
     if (!page) return;
@@ -994,6 +1012,7 @@ function initNotes(cfg) {
     if (goBtn) goBtn.style.display = cfg.goToBoard && !_pendingNewPage ? '' : 'none';
     if (!_headless && _boardName) document.title = `${_boardName} - ${page.title} (note)`;
     document.getElementById('noteModal').style.display = 'flex';
+    if (!_pendingNewPage) revealNoteInSidebar(pageId, openSidebar);
     if (!_headless && !_pendingNewPage) history[push ? 'pushState' : 'replaceState'](null, '', '#note:' + pageId);
     const nt = document.getElementById('notePageTitle');
     autoResizeTitle(nt);
@@ -1047,6 +1066,7 @@ function initNotes(cfg) {
     document.getElementById('noteCreateCardForm').style.display = 'none';
     noteModalPageId = null;
     _pendingNewPage = null;
+    document.querySelector('#notesTreeBody .notes-tree-item--current')?.classList.remove('notes-tree-item--current');
     if (cfg.onClose) cfg.onClose();
   }
 
