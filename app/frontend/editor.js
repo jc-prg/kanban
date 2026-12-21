@@ -305,6 +305,34 @@ function forgetAttachment(url) {
 
 window.attachImg = { setHtml: setAttachmentHtml, src: attachmentSrc, blobUrl: attachmentBlobUrl, load: loadAttachmentImage, forget: forgetAttachment };
 
+// Possible line breaks (<wbr>) in the preview: before / after inline `code`, before opening brackets ( [ { and
+// after closing brackets ) ] } — so long unbroken runs wrap. Not inside <pre>; no break before trailing punctuation.
+function _addBreakOpportunities(root) {
+  const skip = 'pre, script, style, textarea';
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  const nodes = [];
+  for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+    if (!n.parentElement.closest(skip) && /[()[\]{}]/.test(n.nodeValue)) nodes.push(n);
+  }
+  for (const n of nodes) {
+    const parts = n.nodeValue.split(/(?<=[)\]}])(?![\s.,;:!?)\]}])|(?<!^)(?=[([{])/);
+    if (parts.length < 2) continue;
+    const frag = document.createDocumentFragment();
+    parts.forEach((p, i) => {
+      if (i) frag.appendChild(document.createElement('wbr'));
+      frag.appendChild(document.createTextNode(p));
+    });
+    n.replaceWith(frag);
+  }
+  root.querySelectorAll('code').forEach(c => {
+    if (c.closest(skip)) return;
+    c.before(document.createElement('wbr'));
+    c.after(document.createElement('wbr'));
+  });
+}
+
+window.addBreakOpportunities = _addBreakOpportunities;
+
 function _renderPreview(entry, text) {
   const el = entry.preview;
   if (!text || !text.trim()) {
@@ -320,6 +348,7 @@ function _renderPreview(entry, text) {
     a.target = '_blank';
     a.rel = 'noopener noreferrer';
   });
+  _addBreakOpportunities(el);
   if (window.buildToc) window.buildToc(el);
   if (entry.onPreview) entry.onPreview(el);
   _annotateBlocks(el, text);

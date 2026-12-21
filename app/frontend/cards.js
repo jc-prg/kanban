@@ -343,8 +343,7 @@ function _fmtSize(bytes) {
 
 function _attachType(name) {
   const ext = name.split('.').pop().toLowerCase();
-  if (ext === 'svg') return 'svg';
-  if (['jpg','jpeg','png','gif','webp','bmp'].includes(ext)) return 'image';
+  if (['svg','jpg','jpeg','png','gif','webp','bmp'].includes(ext)) return 'image';
   if (ext === 'pdf') return 'pdf';
   if (['html','htm'].includes(ext)) return 'html';
   if (ext === 'md' || ext === 'markdown') return 'md';
@@ -369,6 +368,7 @@ function _mdAttachmentElement(text) {
     return box;
   }
   box.innerHTML = renderMarkdown(text);
+  if (window.addBreakOpportunities) window.addBreakOpportunities(box);   // editor.js: <wbr> around code / brackets
   // Tables wider than the page scroll horizontally in a wrapper of their own (not the whole page)
   for (const t of box.querySelectorAll('table')) {
     const wrap = document.createElement('div');

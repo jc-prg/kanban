@@ -33,6 +33,10 @@ describe('Markdown attachment preview', () => {
     expect(globalThis._attachType('a.txt')).toBe('other')
   })
 
+  it('MDA-5: .svg counts as an image (fullscreen preview button in the card attachment list)', () => {
+    expect(globalThis._attachType('logo.SVG')).toBe('image')
+  })
+
   it('MDA-2: renders + sanitises; external links open in a new tab, other links lose their href', () => {
     const el = globalThis._mdAttachmentElement(
       '# Hello\n\n<script>window.__x = 1</script><img src="x" onerror="window.__x = 2">\n\n' +
