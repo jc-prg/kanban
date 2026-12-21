@@ -1069,8 +1069,17 @@ describe("mail tools", () => {
     const url = new URL(fetchMock().mock.calls[0][0]);
     expect(url.pathname).toBe("/api/dashboard/mail/m1/messages");
     expect(Object.fromEntries(url.searchParams)).toEqual({ folder: "Archive/2026", q: "rent", page: "0" });
-    expect(r.messages).toEqual([{ uid: "7", subject: "Hi", from: "a", to: "b", date: "d", unread: true }]);
+    expect(r.messages).toEqual([{ uid: "7", subject: "Hi", from: "a", to: "b", date: "d", unread: true }]);   // no Message-ID → no link
     expect(r.next_page).toBe(1);
+  });
+
+  it("search_mail / get_mail: deep link to the mail view (?mail=&folder=&mid=)", async () => {
+    mockFetch({ body: { total: 1, page: 0, messages: [{ id: "7", subject: "Hi", messageId: "<a@b>" }] } }, { body: { id: "7", messageId: "<a@b>", body: "x" } });
+    const client = await createClient();
+    const r = parse(await client.callTool({ name: "search_mail", arguments: { account: "m 1", folder: "Archive" } }));
+    const want = "today?mail=m+1&folder=Archive&mid=%3Ca%40b%3E";
+    expect(r.messages[0].link).toBe(want);
+    expect(parse(await client.callTool({ name: "get_mail", arguments: { account: "m 1", uid: "7", folder: "Archive" } })).link).toBe(want);
   });
 
   it("get_mail: body limited by body_chars", async () => {
@@ -1112,7 +1121,7 @@ describe("calendar tools", () => {
     const client = await createClient();
     const r = parse(await client.callTool({ name: "get_calendar_events", arguments: { account: "c1", from: "2026-12-21", to: "2026-12-28" } }));
     expect(fetchMock().mock.calls[0][0]).toBe(`${BASE}/api/dashboard/calendar/c1?from=2026-12-21&to=2026-12-28`);
-    expect(r.events).toEqual([{ uid: "u1", title: "Dentist", start: "2026-12-22T09:00", end: "2026-12-22T10:00", recurring: true }]);
+    expect(r.events).toEqual([{ uid: "u1", title: "Dentist", start: "2026-12-22T09:00", end: "2026-12-22T10:00", recurring: true, link: "today?cal=week&date=2026-12-22" }]);
     expect((await client.callTool({ name: "get_calendar_events", arguments: { account: "c1", from: "2026-12-21" } })).isError).toBe(true);
   });
 

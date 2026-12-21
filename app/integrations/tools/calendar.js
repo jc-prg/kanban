@@ -20,6 +20,9 @@ const body = ({ all_day, ...a }) => {
   return b;
 };
 
+// App-relative deep link: the calendar view (week) on the event's day — the view cannot open a single event
+const calLink = start => /^\d{4}-\d{2}-\d{2}/.test(start || "") ? `today?cal=week&date=${start.slice(0, 10)}` : undefined;
+
 /** @returns {Array<{ name, scope, write, description, input, run }>} */
 module.exports = (z, { api }) => [
   {
@@ -42,14 +45,17 @@ module.exports = (z, { api }) => [
       const d = await api("GET", `/api/dashboard/calendar/${enc(account)}${p.size ? "?" + p : ""}`);
       if (d.error) throw new Error(d.error);
       return ok({ events: (d.events || []).map(e => ({ uid: e.uid, title: e.title, start: e.start, end: e.end, allDay: e.allDay || undefined,
-        location: e.location, recurring: e.rrule ? true : undefined })) });
+        location: e.location, recurring: e.rrule ? true : undefined, link: calLink(e.start) })) });
     },
   },
   {
     name: "get_calendar_event", scope: "calendar", write: false,
     description: "All fields of one event (description, rrule, href / etag for updates).",
     input: { account: acc(z), uid: z.string().min(1).max(500) },
-    run: async ({ account, uid }) => ok(await api("GET", `/api/dashboard/calendar/${enc(account)}/event/${enc(uid)}`)),
+    run: async ({ account, uid }) => {
+      const e = await api("GET", `/api/dashboard/calendar/${enc(account)}/event/${enc(uid)}`);
+      return ok({ ...e, link: calLink(e.start) });
+    },
   },
   {
     name: "create_event", scope: "calendar", write: true,

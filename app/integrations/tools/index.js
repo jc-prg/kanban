@@ -83,6 +83,8 @@ const INSTRUCTIONS = [
   "(summary first; view hours / week only when needed; place for other locations).",
   "Mail / calendar: list_mail_accounts / list_calendars first (account ids), then search_mail → get_mail (body_chars to limit), " +
   "mark_mail / move_mail / delete_mail by uid, create_mail_draft (mails are never sent — the user sends the draft); " +
+  "Links: search_mail / get_mail / get_mail_thread / get_calendar_event(s) return an app-relative `link` (e.g. today?mail=…); " +
+  "give it to the user as the app URL + link (mail: opens the message in the mail view, calendar: the week of the event).",
   "get_calendar_events (days or from / to) → get_calendar_event, create_event / update_event / delete_event.",
 ].join("\n");
 

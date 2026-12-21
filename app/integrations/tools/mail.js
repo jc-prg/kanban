@@ -5,8 +5,11 @@ const { ok } = require('./answer');
 const enc = encodeURIComponent;
 const acc = z => z.string().min(1).max(64).describe("Account id (list_mail_accounts)");
 const folderArg = z => z.string().min(1).max(255).optional().describe("IMAP folder path, default INBOX");
-const brief = m => ({ uid: m.id, subject: m.subject, from: m.from, to: m.to, date: m.date, unread: m.unread || undefined,
-  flagged: m.flagged || undefined, attachments: m.hasAttachments || undefined });
+// App-relative deep link (prefix with the app URL): opens the mail view on the message (frontend ?mail=&folder=&mid=)
+const mailLink = (account, folder, messageId) => messageId
+  ? "today?" + new URLSearchParams({ mail: account, folder: folder || "INBOX", mid: messageId }) : undefined;
+const brief = (m, account, folder) => ({ uid: m.id, subject: m.subject, from: m.from, to: m.to, date: m.date, unread: m.unread || undefined,
+  flagged: m.flagged || undefined, attachments: m.hasAttachments || undefined, link: mailLink(account, m.folder || folder, m.messageId) });
 const qs = o => { const p = new URLSearchParams(); for (const [k, v] of Object.entries(o)) if (v !== undefined && v !== "") p.set(k, String(v)); return p.size ? "?" + p : ""; };
 
 /** @returns {Array<{ name, scope, write, description, input, run }>} */
@@ -21,7 +24,7 @@ module.exports = (z, { api }) => [
     name: "search_mail", scope: "mail", write: false,
     description:
       "List / search messages of one folder, newest first, 50 per page (page 0, 1 …). q searches subject, sender, recipients and body; " +
-      "since / before = ISO dates. Returns uid, subject, from, date, unread; read the body with get_mail.",
+      "since / before = ISO dates. Returns uid, subject, from, date, unread and a link (app-relative; see the instructions); read the body with get_mail.",
     input: {
       account: acc(z), folder: folderArg(z),
       q: z.string().max(200).optional(), since: z.string().optional().describe("ISO date, e.g. 2026-12-01"), before: z.string().optional(),
@@ -29,7 +32,7 @@ module.exports = (z, { api }) => [
     },
     run: async ({ account, folder, q, since, before, page = 0 }) => {
       const d = await api("GET", `/api/dashboard/mail/${enc(account)}/messages${qs({ folder, q, since, before, page })}`);
-      const out = { total: d.total, page: d.page, messages: (d.messages || []).map(brief) };
+      const out = { total: d.total, page: d.page, messages: (d.messages || []).map(m => brief(m, account, folder)) };
       if ((d.page + 1) * (d.pageSize || 50) < d.total) out.next_page = d.page + 1;
       return ok(out);
     },
@@ -42,7 +45,7 @@ module.exports = (z, { api }) => [
       const m = await api("GET", `/api/dashboard/mail/${enc(account)}/message/${uid}${qs({ folder })}`);
       const text = m.body || "";
       return ok({ uid: m.id, subject: m.subject, from: m.from, to: m.to, cc: m.cc, date: m.date, messageId: m.messageId,
-        unread: m.unread, flagged: m.flagged, total_chars: text.length, body: text.slice(0, body_chars),
+        unread: m.unread, flagged: m.flagged, link: mailLink(account, folder, m.messageId), total_chars: text.length, body: text.slice(0, body_chars),
         attachments: (m.attachments || []).map(a => ({ name: a.name, type: a.type, size: a.size })) });
     },
   },
@@ -52,7 +55,7 @@ module.exports = (z, { api }) => [
     input: { account: acc(z), uid: z.string().regex(/^\d{1,10}$/), folder: folderArg(z) },
     run: async ({ account, uid, folder }) => {
       const d = await api("GET", `/api/dashboard/mail/${enc(account)}/thread/${uid}${qs({ folder })}`);
-      return ok({ messages: (d.messages || []).map(m => ({ ...brief(m), folder: m.folder })) });
+      return ok({ messages: (d.messages || []).map(m => ({ ...brief(m, account, folder), folder: m.folder })) });
     },
   },
   {
