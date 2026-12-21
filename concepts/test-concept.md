@@ -285,6 +285,9 @@ the correct WebDAV primitive is called.
 | AK-21 | Stickies key with `boards: []` (read-write): list / add / change / delete; categories, import, export; a board route | 200 / 201 / 200 / 200; 403 ×3; 403 |
 | AK-22 | Read-only stickies key writes; cards key on stickies / weather | 403; 403 / 403 |
 | AK-23 | Weather key (read-write): `GET /today/weather`, other Today routes, PUT config | 200; 403; 403 |
+| AK-24b | Map key (read-write): `GET /today/route`, `/route/geocode`, `/route/reverse`; POST, `/today/config`, weather key on `/today/route` | open; refused |
+| MCP map | `find_place`, `get_route` (names, ambiguous, lat,lon, transit legs, depart, errors), `compare_modes` (failing mode `unavailable`), `get_distance`, scope / read-only (`mcp-tools.test.js` "map tools") | links `today#map=…`, no geometry |
+| TU-40 | `_rtParseMapHash`: route / place links, default mode, invalid input | object / `null` |
 | AK-25 | Mail key: read / mark / move / delete / draft routes; send, source, folder admin, card links, attachments, calendar | open; 403 |
 | AK-26 | Calendar key: events read / create / change / delete; test, card links, mail | open; 403 |
 | AK-27 | Read-only mail / calendar key writes; cards key on mail / calendar | 403 `read-only key` / `no access to …` |

@@ -346,6 +346,7 @@ async function initToday() {
     openInboxModal(preselect, null, () => _todayRefresh('cards'));
   }
   await loadToday();
+  if (/^#map=/.test(location.hash) && typeof handleMapHash === 'function') handleMapHash();   // link from the MCP tools / chat
 }
 
 async function _todayOpenCal(mode) {

@@ -548,7 +548,7 @@ document.getElementById('twoFactorForm').addEventListener('submit', async () => 
 
   // ---- MCP & API: scoped access keys (/api/api-keys) ----
 
-  const AK_SCOPE_LABELS = { cards: 'Cards', notes: 'Notes', stickies: 'Stickies', weather: 'Weather', mail: 'Mail', calendar: 'Calendar' };
+  const AK_SCOPE_LABELS = { cards: 'Cards', notes: 'Notes', stickies: 'Stickies', weather: 'Weather', mail: 'Mail', calendar: 'Calendar', map: 'Map' };
   const AK_BOARD_SCOPES = ['cards', 'notes'];   // the others (stickies, weather, mail, calendar) are not tied to boards
   let _akKeys = [], _akScopes = ['cards', 'notes', 'stickies', 'weather', 'mail', 'calendar'], _akBoardNames = [];
 

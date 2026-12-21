@@ -207,7 +207,7 @@ const validateCardUpdate = ajv.compile({
 });
 // Data kinds an access key can be granted (api-keys.js SCOPES) — extend here and in api-keys.js ROUTES
 // stickies / weather are global (not tied to boards — api-keys.js GLOBAL_ROUTES)
-const API_KEY_SCOPES = ['cards', 'notes', 'stickies', 'weather', 'mail', 'calendar'];
+const API_KEY_SCOPES = ['cards', 'notes', 'stickies', 'weather', 'mail', 'calendar', 'map'];
 // POST / PUT /api/api-keys — scoped access keys (api-keys.js); create additionally needs label, boards, scopes
 const validateApiKey = ajv.compile({
   type: 'object', additionalProperties: false,

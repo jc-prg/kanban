@@ -104,7 +104,7 @@ describe('access key management', () => {
 
     const list = await request(app).get('/api/api-keys').set(ENV)
     expect(list.status).toBe(200)
-    expect(list.body.scopes).toEqual(['cards', 'notes', 'stickies', 'weather', 'mail', 'calendar'])
+    expect(list.body.scopes).toEqual(['cards', 'notes', 'stickies', 'weather', 'mail', 'calendar', 'map'])
     expect(list.body.keys).toHaveLength(1)
     expect(list.body.keys[0]).toMatchObject({ id: k.id, label: 'Claude', boards: ['alpha'], access: 'read', scopes: ['cards'], enabled: true })
     expect(list.body.keys[0].key).toBeUndefined()
@@ -220,7 +220,7 @@ describe('scoped key permissions', () => {
     expect(s.status).toBe(200)
     expect(s.body).toEqual({ type: 'scoped', id: k.id, label: 'Claude', boards: ['alpha'], access: 'read', scopes: ['notes'] })
     const e = await request(app).get('/api/auth/key-info').set(ENV)
-    expect(e.body).toEqual({ type: 'env', boards: '*', access: 'readwrite', scopes: ['cards', 'notes', 'stickies', 'weather', 'mail', 'calendar'] })
+    expect(e.body).toEqual({ type: 'env', boards: '*', access: 'readwrite', scopes: ['cards', 'notes', 'stickies', 'weather', 'mail', 'calendar', 'map'] })
   })
 
   it('AK-13: board rename / delete update the keys\' board lists', async () => {
@@ -285,6 +285,16 @@ describe('global data kinds', () => {
       expect((await request(app).get('/api/today/widgets/weather').set(as(k.key))).status).toBe(403)
       expect((await request(app).put('/api/today/config').set(as(k.key)).send({})).status).toBe(403)
     } finally { vi.unstubAllGlobals() }
+  })
+
+  it('AK-24b: map key → the three Map widget routes, GET only (even readwrite); other kinds / Today routes refused', () => {
+    const { authorize } = require('../../backend/api-keys')
+    const k = { boards: [], access: 'readwrite', scopes: ['map'] }
+    for (const p of ['/today/route', '/today/route/geocode', '/today/route/reverse'])
+      expect(authorize(k, { method: 'GET', path: p })).toBeNull()
+    expect(authorize(k, { method: 'POST', path: '/today/route' })).not.toBeNull()
+    expect(authorize(k, { method: 'GET', path: '/today/config' })).not.toBeNull()
+    expect(authorize({ boards: [], access: 'readwrite', scopes: ['weather'] }, { method: 'GET', path: '/today/route' })).not.toBeNull()
   })
 })
 
@@ -367,9 +377,9 @@ describe('MCP over HTTP (/api/mcp)', () => {
   }
   const names = async c => (await c.listTools()).tools.map(t => t.name).sort()
 
-  it('AK-16: .env key → all 44 tools + token-saving instructions; a tool call reaches the board data', async () => {
+  it('AK-16: .env key → all 48 tools + token-saving instructions; a tool call reaches the board data', async () => {
     const c = await connect(process.env.API_KEY)
-    expect(await names(c)).toHaveLength(44)
+    expect(await names(c)).toHaveLength(48)
     expect(c.getInstructions()).toMatch(/search_cards/)
     const r = await c.callTool({ name: 'get_board', arguments: { board: 'alpha' } })
     expect(r.isError).toBeFalsy()

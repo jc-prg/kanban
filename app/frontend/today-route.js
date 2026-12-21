@@ -993,6 +993,66 @@ function openMapAt(location) {
   else { _rtSetTab(_rtViewInst, 'place'); _rtViewInst.input('place').focus({ preventScroll: true }); }
 }
 
+/** `#map=route&from=lat,lon&to=lat,lon&mode=car[&fromLabel=&toLabel=]` / `#map=place&q=&lat=&lon=` (pure; MCP tools
+ *  `find_place` / `get_route` links) → { kind, … } or null. */
+function _rtParseMapHash(hash) {
+  const p = new URLSearchParams(String(hash || '').replace(/^#/, ''));
+  const kind = p.get('map');
+  const pt = (v, label) => {
+    const m = /^(-?\d{1,2}(?:\.\d+)?),(-?\d{1,3}(?:\.\d+)?)$/.exec(v || '');
+    if (!m || Math.abs(m[1]) > 90 || Math.abs(m[2]) > 180) return null;
+    const lat = Number(m[1]), lon = Number(m[2]);
+    return { text: _rtShortLabel(label) || `${lat}, ${lon}`, label: label || `${lat}, ${lon}`, lat, lon };
+  };
+  if (kind === 'route') {
+    const from = pt(p.get('from'), p.get('fromLabel')), to = pt(p.get('to'), p.get('toLabel'));
+    const mode = p.get('mode') || 'car';
+    return from && to && _RT_MODES[mode] ? { kind, from, to, mode } : null;
+  }
+  if (kind === 'place') {
+    const at = pt(`${p.get('lat')},${p.get('lon')}`, p.get('q'));
+    return at ? { kind, place: at } : null;
+  }
+  return null;
+}
+
+/** Link from the MCP tools / the chat: shows the place or route in the Map widget — the dashboard tile (staying
+ *  fullscreen if it is), else the full-screen panel when the tile is not on the dashboard. The hash is removed. */
+async function handleMapHash() {
+  const req = _rtParseMapHash(location.hash);
+  if (!req) return false;
+  history.replaceState(history.state, '', location.pathname + location.search);
+  let inst = _rtTileInst();
+  if (inst) document.querySelector('.today-tile[data-tile="map"]')?.scrollIntoView?.({ block: 'nearest' });
+  else {
+    await _rtEnsureHome();
+    _rtViewOpen('home');
+    document.getElementById('routeViewTitle').textContent = req.kind === 'route' ? 'Route' : 'Map';
+    inst = _rtViewInst;
+  }
+  await inst.ready;
+  if (req.kind === 'place') {
+    inst.input('place').value = req.place.text;
+    inst.ends.place = { ...req.place };
+    _rtSetTab(inst, 'place', { draw: false });
+    _rtRenderPlace(inst);
+    _rtDraw(inst, { fit: true });
+    return true;
+  }
+  _rtSetMode(inst, req.mode);
+  for (const f of ['from', 'to']) {
+    inst.input(f).value = req[f].text;
+    inst.input(f).title = req[f].label;
+    inst.ends[f] = { ...req[f] };
+  }
+  _rtSetTab(inst, 'route', { draw: false });
+  await _rtGo(inst);
+  return true;
+}
+if (typeof window !== 'undefined' && window.addEventListener) {
+  window.addEventListener('hashchange', () => { if (/^#map=/.test(location.hash) && ROUTE === 'today') handleMapHash(); });
+}
+
 /** Place tab with `text` searched and shown on the map.
  *  asDestination (card locations): the text is also the Route tab's destination — the place found is
  *  taken over, so routing needs no second search. */

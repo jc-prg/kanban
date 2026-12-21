@@ -25,7 +25,7 @@ beforeAll(() => {
     SVGICONS: {}, ICONS: {},
     escHtml: s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'),
     safeLink: u => (/^https?:\/\//i.test(u) ? u : null),
-    Intl, Date, Math, JSON, Object, Array, String, Number, Map, Set, Promise,
+    Intl, Date, Math, JSON, Object, Array, String, Number, Map, Set, Promise, URLSearchParams,
   })
   vm.runInContext(fs.readFileSync(path.join(FRONTEND, 'today.js'), 'utf8'), ctx)
   for (const w of ['agenda', 'attention', 'weather', 'cvapp', 'progress', 'quickaccess', 'boards', 'notes'])
@@ -623,6 +623,17 @@ test('TU-38 Map widget helpers: durations, OSM directions link, recent destinati
   for (const loc of ['Room 4', 'Zoologischer Garten, Berlin', 'Onlinestraße 3, Köln', 'Konferenzraum 2, Leopoldstraße 10']) {
     expect([loc, ctx._rtRouteBtnHtml(loc) !== '']).toEqual([loc, true])
   }
+})
+
+test('TU-40 _rtParseMapHash: #map=route / place links of the MCP tools; invalid values give null', () => {
+  const r = plain(ctx._rtParseMapHash('#map=route&from=53.553,10.006&to=47.76,11.56&mode=bike&fromLabel=Hamburg+Hbf%2C+Hamburg&toLabel=Bad+T%C3%B6lz'))
+  expect(r).toMatchObject({ kind: 'route', mode: 'bike', from: { lat: 53.553, lon: 10.006, label: 'Hamburg Hbf, Hamburg' }, to: { lat: 47.76, lon: 11.56 } })
+  expect(plain(ctx._rtParseMapHash('#map=route&from=1,2&to=3,4')).mode).toBe('car')   // no label: coordinates as text
+  expect(plain(ctx._rtParseMapHash('#map=route&from=1,2&to=3,4')).from.text).toBe('1, 2')
+  const p = plain(ctx._rtParseMapHash('#map=place&q=Marienplatz&lat=48.137&lon=11.575'))
+  expect(p).toMatchObject({ kind: 'place', place: { lat: 48.137, lon: 11.575, label: 'Marienplatz' } })
+  for (const bad of ['', '#card:id-1', '#map=route&from=95,1&to=3,4', '#map=route&from=1,2', '#map=route&from=1,2&to=3,4&mode=plane', '#map=place&q=x', '#map=nope'])
+    expect(ctx._rtParseMapHash(bad)).toBeNull()
 })
 
 test('TU-39 _todayMailChanged — only a moved signature counts; failed checks (null) and a new baseline never do', () => {

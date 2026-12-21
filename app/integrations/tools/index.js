@@ -13,7 +13,7 @@
 const { z: zod } = require('zod');
 const { prune, isTextType } = require('./answer');
 
-const GROUPS = [require('./cards'), require('./notes'), require('./stickies'), require('./weather'), require('./mail'), require('./calendar')];
+const GROUPS = [require('./cards'), require('./notes'), require('./stickies'), require('./weather'), require('./mail'), require('./calendar'), require('./map')];
 
 const BOARD_NAME = /^[a-z0-9][a-z0-9-]*$/;
 
@@ -87,6 +87,9 @@ const INSTRUCTIONS = [
   "give it to the user as the app URL + link (mail: opens the message in the mail view, calendar: the event's detail in the calendar view). " +
   "search_cards / search_notes hits and get_card / get_note carry `deeplink` (board/<b>?find=<query>#card:<id>): opens the card / note with the search phrase " +
   "active and every hit marked — give the user that instead of a bare card / note URL after searching (get_card / get_note: pass find for the phrase).",
+  "Map: find_place (query) → get_route (from / to as name or \"lat,lon\", mode car / bike / foot / transit) for distance and duration, " +
+  "compare_modes for all modes at once, get_distance for air + car distance; answers carry an app-relative `link` (today#map=…) that shows " +
+  "the place / route in the Map widget (dashboard tile, or fullscreen if open) — give it to the user as the app URL + link.",
   "get_calendar_events (days or from / to) → get_calendar_event, create_event / update_event / delete_event.",
 ].join("\n");
 

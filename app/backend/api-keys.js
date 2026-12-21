@@ -40,6 +40,7 @@ const GLOBAL_ROUTES = [
   [/^\/stickies$/,                    'stickies'],          // list, create
   [/^\/stickies\/s-[0-9a-f]{12}$/,      'stickies'],          // update, delete
   [/^\/today\/weather$/,              'weather', false],    // forecast (widget location / any place) — read only
+  [/^\/today\/route(?:\/geocode|\/reverse)?$/, 'map', 'get'],   // Map widget: place search, reverse lookup, routes — GET only
   // Mail accounts (account ids as in /dashboard/accounts). Closed: send, source, test, folder admin, card links,
   // trusted senders, hidden folders, attachment downloads.
   [/^\/dashboard\/mail\/[^/]+\/(?:messages|folders|locate|drafts)$/, 'mail', 'get'],

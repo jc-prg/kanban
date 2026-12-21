@@ -985,6 +985,88 @@ describe("get_weather", () => {
   });
 });
 
+// ---- map ----
+
+const HIT_A = { label: "Hamburg Hbf, Hamburg", lat: 53.553, lon: 10.006 };
+const HIT_B = { label: "Bad Tölz, Bayern", lat: 47.76, lon: 11.56 };
+
+describe("map tools", () => {
+  it("find_place: hits with a Map widget link", async () => {
+    mockFetch({ body: { results: [HIT_A] } });
+    const client = await createClient();
+    const r = parse(await client.callTool({ name: "find_place", arguments: { query: "Hamburg Hbf", limit: 3 } }));
+    expect(fetchMock().mock.calls[0][0]).toBe(`${BASE}/api/today/route/geocode?q=Hamburg+Hbf&limit=3`);
+    expect(r.places[0]).toMatchObject({ label: HIT_A.label, lat: 53.553, lon: 10.006 });
+    expect(r.places[0].link).toMatch(/^today#map=place&q=Hamburg\+Hbf%2C\+Hamburg&lat=53\.553&lon=10\.006$/);
+  });
+
+  it("get_route: names resolved (first hit, alternatives listed), no geometry, link to the route", async () => {
+    mockFetch(
+      { body: { results: [HIT_A, { label: "Hamburg Altona", lat: 53.55, lon: 9.93 }] } },
+      { body: { results: [HIT_B] } },
+      { body: { mode: "car", airKm: 600.2, km: 790.5, min: 435, geometry: { type: "LineString", coordinates: [[1, 2]] } } },
+    );
+    const client = await createClient();
+    const r = parse(await client.callTool({ name: "get_route", arguments: { from: "Hamburg Hbf", to: "Bad Tölz" } }));
+    expect(fetchMock().mock.calls[2][0]).toBe(`${BASE}/api/today/route?from=53.553%2C10.006&to=47.76%2C11.56&mode=car`);
+    expect(r).toMatchObject({ mode: "car", km: 790.5, duration: "7 h 15 min", minutes: 435, air_km: 600.2 });
+    expect(r.from.ambiguous).toEqual(["Hamburg Altona"]);
+    expect(r.to.ambiguous).toBeUndefined();
+    expect(r.geometry).toBeUndefined();
+    const q = new URLSearchParams(r.link.split("#")[1]);
+    expect([q.get("map"), q.get("from"), q.get("to"), q.get("mode")]).toEqual(["route", "53.553,10.006", "47.76,11.56", "car"]);
+  });
+
+  it("get_route: lat,lon without geocoding; transit connections with legs and depart", async () => {
+    mockFetch({ body: { mode: "transit", airKm: 5, itineraries: [{
+      min: 25, transfers: 1, departure: "2026-12-22T08:00:00Z", arrival: "2026-12-22T08:25:00Z", km: 6,
+      legs: [{ mode: "BUS", line: "X5", from: "A", to: "B", min: 10, km: 3, departure: "d", arrival: "a" }],
+      geometry: { type: "FeatureCollection", features: [] },
+    }] } });
+    const client = await createClient();
+    const r = parse(await client.callTool({ name: "get_route", arguments: { from: "53.5,10", to: "53.6, 10.1", mode: "transit", depart: "2026-12-22T08:00:00Z" } }));
+    expect(fetchMock()).toHaveBeenCalledTimes(1);
+    expect(fetchMock().mock.calls[0][0]).toContain("mode=transit&depart=2026-12-22T08%3A00%3A00Z");
+    expect(r.connections[0]).toMatchObject({ duration: "25 min", transfers: 1 });
+    expect(r.connections[0].legs[0]).toMatchObject({ mode: "BUS", line: "X5", minutes: 10 });
+    expect(r.connections[0].geometry).toBeUndefined();
+  });
+
+  it("get_route: unknown place and out-of-range coordinates are errors", async () => {
+    mockFetch({ body: { results: [] } });
+    const client = await createClient();
+    expect((await client.callTool({ name: "get_route", arguments: { from: "Nowhereville", to: "1,2" } })).isError).toBe(true);
+    expect((await client.callTool({ name: "get_route", arguments: { from: "95,10", to: "1,2" } })).isError).toBe(true);
+  });
+
+  it("compare_modes: all four modes, a failing one marked unavailable; get_distance: air + car", async () => {
+    const byMode = url => {
+      const m = /mode=(\w+)/.exec(url)[1];
+      if (m === "transit") return { ok: false, status: 404, body: { error: "No connection found" } };
+      return { body: { mode: m, airKm: 10, km: m === "foot" ? 12 : 14, min: m === "foot" ? 150 : 20 } };
+    };
+    vi.stubGlobal("fetch", vi.fn(async url => {
+      const r = byMode(String(url));
+      return { ok: r.ok !== false, status: r.status || 200, headers: new Headers({ "content-type": "application/json" }), text: async () => JSON.stringify(r.body), json: async () => r.body };
+    }));
+    const client = await createClient();
+    const r = parse(await client.callTool({ name: "compare_modes", arguments: { from: "1,2", to: "3,4" } }));
+    expect(r.modes.map(m => m.mode)).toEqual(["car", "bike", "foot", "transit"]);
+    expect(r.modes[2]).toMatchObject({ km: 12, duration: "2 h 30 min" });
+    expect(r.modes[3].unavailable).toContain("No connection");
+    const d = parse(await client.callTool({ name: "get_distance", arguments: { from: "1,2", to: "3,4" } }));
+    expect(d).toMatchObject({ air_km: 10, car_km: 14, car_duration: "20 min" });
+  });
+
+  it("map tools need the map scope, are read-only", () => {
+    for (const n of ["find_place", "get_route", "compare_modes", "get_distance"]) {
+      expect(TOOL_RIGHTS[n]).toEqual(["map", false]);
+      expect(toolAllowed(n, { scopes: ["weather"], access: "readwrite" })).toBe(false);
+      expect(toolAllowed(n, { scopes: ["map"], access: "read" })).toBe(true);
+    }
+  });
+});
+
 // ---- stickies ----
 
 const STICKIES = {
