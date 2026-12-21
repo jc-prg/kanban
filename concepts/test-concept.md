@@ -291,7 +291,7 @@ the correct WebDAV primitive is called.
 | TU-41 | `_rtHistAdd`: Map widget history — max 10, all kept after going back, new ones appended at the end, oldest drop off at the start, an entry already in the list is selected not duplicated | entries / idx |
 | MCP open_connections | selected departures (several requests) → one `sel=` link, duplicates dropped, invalid / empty → error, no routing request (TU-40: `sel` parsing, `_rtFindConnection`) | `today#map=route…&sel=…` |
 | RT-9 / RT-10 | Map push: POST stores the hash, `GET ?after=` delivers it once, no `after` = baseline only; invalid links 400; older than 10 min not delivered | `{ id, hash }` |
-| MCP get_bahn_link | bahn.de link: names encoded, `hd` in German local time (UTC → summer / winter, no offset = local), `hza` D / A, class, invalid time → error, no request; `get_route` transit + names → `bahn_link`, coordinates → none | `https://www.bahn.de/…#so=…` |
+| MCP map push default | `find_place` / `get_route` / `get_distance` / `open_in_map` / `open_connections` / `compare_modes`: the answer's `link` is also posted to `/today/map/push` (`shown`), `show: false` = no push, a failing push (read-only key) leaves the answer intact, transit link = the pushed one; no bahn.de link | 1 extra REST call |
 | MCP show_in_map | link (also inside a full URL) → `POST /today/map/push`, foreign links refused, write right needed; AK-24b: push route read-write `map` keys only | 1 REST call |
 | MCP open_in_map | `open_in_map`: place or from + to as texts → link, no REST call; both / neither → error | `today#map=…` |
 | AK-25 | Mail key: read / mark / move / delete / draft routes; send, source, folder admin, card links, attachments, calendar | open; 403 |

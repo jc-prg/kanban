@@ -1,5 +1,6 @@
 'use strict';
-/** Map tools (data kind `map`, global, read only): find places, routes, distances and durations (Map widget backend). */
+/** Map tools (data kind `map`, global): find places, routes, distances and durations (Map widget backend). Every result also
+ *  carries a `link` and — by default — is loaded into the Map widget of the open Today page (`show`, POST /api/today/map/push). */
 const { ok } = require('./answer');
 
 const MODES = ['car', 'bike', 'foot', 'transit'];
@@ -21,39 +22,18 @@ function routeLink(a, b, mode, { depart, conn } = {}) {
   return `today#${new URLSearchParams(q)}`;
 }
 
-const BAHN_URL = 'https://www.bahn.de/buchung/fahrplan/suche';
-const BAHN_ALL_PRODUCTS = '00,01,02,03,04,05,06,07,08,09';   // vm= "Verkehrsmittel": all (as in a search without filters)
-
-/** "YYYY-MM-DDTHH:MM:SS" in German local time (what bahn.de's `hd` expects) from a Date. */
-function berlinLocal(d) {
-  const p = Object.fromEntries(new Intl.DateTimeFormat('en-GB', {
-    timeZone: 'Europe/Berlin', hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit',
-    hour: '2-digit', minute: '2-digit', second: '2-digit',
-  }).formatToParts(d).map(x => [x.type, x.value]));
-  return `${p.year}-${p.month}-${p.day}T${p.hour}:${p.minute}:${p.second}`;
-}
-
-/** German wall-clock time "YYYY-MM-DDTHH:MM[:SS]" → Date (summer / winter time handled; iterated once for the offset). */
-function germanLocalToDate(s) {
-  const wall = Date.parse(`${s}Z`);
-  if (Number.isNaN(wall)) return NaN;
-  let t = wall;
-  for (let i = 0; i < 2; i++) t = wall - (Date.parse(`${berlinLocal(new Date(t))}Z`) - t);
-  return t;
-}
-
-/** Search link of bahn.de (same parameters as a search made on the site) from station names — no station IDs: the site
- *  looks the names up itself. `at` = Date, `byArrival` = the time is the arrival, `cls` 1 | 2. */
-function bahnLink(from, to, at, { byArrival = false, cls = 2 } = {}) {
-  const e = encodeURIComponent;
-  return `${BAHN_URL}#sts=true&so=${e(from)}&zo=${e(to)}&kl=${cls}&r=13:16:KLASSENLOS:1&sot=ST&zot=ST` +
-    `&hd=${berlinLocal(at)}&hza=${byArrival ? 'A' : 'D'}&hz=%5B%5D&ar=false&s=true&d=false&vm=${BAHN_ALL_PRODUCTS}&fm=false&bp=false&dlt=false&nfv=false&dltv=false`;
-}
+const SHOWN = 'Default: also loaded into the Map widget of the open Today page (shown: true) — still give the user the link. false = link only';
 
 /** @returns {Array<{ name, scope, write, description, input, run }>} */
 module.exports = (z, { api }) => {
   const geocode = async (q, limit) =>
     (await api('GET', `/api/today/route/geocode?${new URLSearchParams({ q, limit: String(limit) })}`)).results || [];
+
+  /** Loads `link` into the Map widget of the open Today page (best effort: a read-only key, no open page … → false). */
+  async function push(link, show) {
+    if (show === false || !link) return false;
+    try { await api('POST', '/api/today/map/push', { link }); return true; } catch { return false; }
+  }
 
   /** "lat,lon" or a place name (first hit; `ambiguous` when there are more) → { lat, lon, label, ambiguous? }. */
   async function resolve(text, what) {
@@ -88,35 +68,40 @@ module.exports = (z, { api }) => {
   }
 
   const place = (p, extra) => ({ label: p.label, lat: p.lat, lon: p.lon, ...extra });
+  const show = z.boolean().optional().describe(SHOWN);
 
   return [
     {
       name: 'find_place', scope: 'map', write: false,
       description:
-        'Search places / addresses (OpenStreetMap Nominatim) → label, lat, lon and a `link` that shows the place in the ' +
-        'Map widget (give it to the user as the app URL + link).',
+        'Search places / addresses (OpenStreetMap Nominatim) → label, lat, lon and a `link` per hit. The first hit is also ' +
+        'loaded into the Map widget of the open Today page (`shown`); give the user the link of the hit as well (app URL + link).',
       input: {
         query: z.string().min(2).max(200).describe('Name or address, e.g. "Marienplatz München"'),
         limit: z.number().int().min(1).max(10).optional().describe('Default 5'),
+        show,
       },
-      run: async ({ query, limit = 5 }) =>
-        ok({ places: (await geocode(query, limit)).map(p => ({ ...p, link: placeLink(p) })) }),
+      run: async ({ query, limit = 5, show }) => {
+        const places = (await geocode(query, limit)).map(p => ({ ...p, link: placeLink(p) }));
+        return ok({ places, shown: await push(places[0]?.link, show) });
+      },
     },
     {
       name: 'get_route', scope: 'map', write: false,
       description:
         'Route between two places: distance (km) and duration by car, bike, foot or public transport (transit: up to 3 ' +
         'connections with lines and transfers, from `depart`, default now). from / to = place name or "lat,lon". ' +
-        'Answer carries a `link` that shows the route in the Map widget (dashboard tile, or fullscreen if open) — ' +
-        'give it to the user as the app URL + link. If a name was ambiguous, `from` / `to` list `ambiguous` alternatives.',
+        'The route is also loaded into the Map widget of the open Today page (`shown`); the answer carries the `link` as well — ' +
+        'give it to the user (app URL + link). If a name was ambiguous, `from` / `to` list `ambiguous` alternatives.',
       input: {
         from: z.string().min(2).max(200).describe('Start: place name / address or "lat,lon"'),
         to: z.string().min(2).max(200).describe('Destination: place name / address or "lat,lon"'),
         mode: z.enum(MODES).optional().describe('Default car'),
         depart: z.string().max(40).optional().describe('ISO date / time of departure (transit), default now'),
-        connection: z.number().int().min(1).max(3).optional().describe('Transit: which connection (1–3) the link opens, default the first'),
+        connection: z.number().int().min(1).max(3).optional().describe('Transit: which connection (1–3) is opened on the map, default the first'),
+        show,
       },
-      run: async ({ from, to, mode = 'car', depart, connection }) => {
+      run: async ({ from, to, mode = 'car', depart, connection, show }) => {
         const a = await resolve(from, 'from'), b = await resolve(to, 'to');
         // Transit: one fixed time for the answer and the link, so the widget shows exactly these connections
         let when;
@@ -128,63 +113,37 @@ module.exports = (z, { api }) => {
         }
         const r = await calc(a, b, mode, when);
         if (connection && r.connections && connection > r.connections.length) throw new Error(`Only ${r.connections.length} connection(s) found`);
-        // Transit between named stations: also a bahn.de search link for the same time (booking / current timetable)
-        const named = !POINT.test(from) && !POINT.test(to);
-        return ok({ from: place(a, { ambiguous: a.ambiguous }), to: place(b, { ambiguous: b.ambiguous }), ...r,
-          link: routeLink(a, b, mode, { depart: when, conn: connection ? connection - 1 : 0 }),
-          bahn_link: mode === 'transit' && named ? bahnLink(from.trim(), to.trim(), new Date(when)) : undefined });
+        const link = routeLink(a, b, mode, { depart: when, conn: connection ? connection - 1 : 0 });
+        return ok({ from: place(a, { ambiguous: a.ambiguous }), to: place(b, { ambiguous: b.ambiguous }), ...r, link, shown: await push(link, show) });
       },
     },
     {
       name: 'compare_modes', scope: 'map', write: false,
       description:
         'Distance and duration between two places for car, bike, foot and public transport at once (a mode without a ' +
-        'result is marked unavailable). `link` shows the car route in the Map widget; modes can be switched there.',
+        'result is marked unavailable). The car route is also loaded into the Map widget of the open Today page (`shown`, modes ' +
+        'can be switched there); `link` is the same — give it to the user.',
       input: {
         from: z.string().min(2).max(200).describe('Start: place name / address or "lat,lon"'),
         to: z.string().min(2).max(200).describe('Destination: place name / address or "lat,lon"'),
         depart: z.string().max(40).optional().describe('ISO date / time of departure (transit), default now'),
+        show,
       },
-      run: async ({ from, to, depart }) => {
+      run: async ({ from, to, depart, show }) => {
         const a = await resolve(from, 'from'), b = await resolve(to, 'to');
         const modes = await Promise.all(MODES.map(m =>
           calc(a, b, m, depart).then(r => r.connections ? { ...r, connections: r.connections.slice(0, 1).map(({ legs, ...c }) => c) } : r,
             e => ({ mode: m, unavailable: e.message }))));
-        return ok({ from: place(a, { ambiguous: a.ambiguous }), to: place(b, { ambiguous: b.ambiguous }), modes, link: routeLink(a, b, 'car') });
-      },
-    },
-    {
-      name: 'get_bahn_link', scope: 'map', write: false,
-      description:
-        'Search link for bahn.de (Deutsche Bahn timetable / booking) for a connection between two stations — opens the search ' +
-        'with start, destination and time filled in; the site then shows its own connections and prices. No lookup here ' +
-        '(the names are used as given, so write them as DB knows them, e.g. "München Hbf", "Leiden Centraal"). ' +
-        'Give the link to the user. For connections inside this app use get_route / open_connections.',
-      input: {
-        from: z.string().min(2).max(120).describe('Start station / place, e.g. "München Hbf"'),
-        to: z.string().min(2).max(120).describe('Destination station / place, e.g. "Leiden Centraal"'),
-        time: z.string().max(40).optional().describe('ISO date / time (with offset or Z, else read as German local time), default now'),
-        by: z.enum(['departure', 'arrival']).optional().describe('Is `time` the departure (default) or the arrival?'),
-        travel_class: z.union([z.literal(1), z.literal(2)]).optional().describe('1st or 2nd class, default 2'),
-      },
-      run: async ({ from, to, time, by = 'departure', travel_class = 2 }) => {
-        let at = new Date();
-        if (time) {
-          // no offset → German local time (the site's own); a Z / ±hh:mm is honoured
-          const local = /^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(?::\d{2})?$/.test(time.trim());
-          at = new Date(local ? germanLocalToDate(time.trim().replace(' ', 'T')) : time);
-          if (Number.isNaN(at.getTime())) throw new Error('time must be an ISO date / time');
-        }
-        return ok({ link: bahnLink(from.trim(), to.trim(), at, { byArrival: by === 'arrival', cls: travel_class }), time: berlinLocal(at), by });
+        const link = routeLink(a, b, 'car');
+        return ok({ from: place(a, { ambiguous: a.ambiguous }), to: place(b, { ambiguous: b.ambiguous }), modes, link, shown: await push(link, show) });
       },
     },
     {
       name: 'show_in_map', scope: 'map', write: true,
       description:
-        'Loads a Map widget link directly into the Map widget of the open Today page — no click needed (the page picks it up ' +
-        'within a few seconds; the search / route is also added to the widget\'s back / forward history). Pass the `link` ' +
-        'returned by find_place, get_route, compare_modes, get_distance, open_connections or open_in_map. Use it when the user ' +
-        'asks to show / open / load something on the map; still tell the user what was loaded. Needs a read-write key.',
+        'Loads a Map widget link into the Map widget of the open Today page again — the other map tools already do this by ' +
+        'default (`shown`), so this is only for re-loading an earlier link or after `show: false`. Pass the `link` of one of ' +
+        'the map tools. Needs a read-write key.',
       input: { link: z.string().min(8).max(2000).describe('`link` of one of the map tools (today#map=…; a full app URL with it also works)') },
       run: async ({ link }) => {
         const i = link.indexOf('#map=');
@@ -196,16 +155,17 @@ module.exports = (z, { api }) => {
     {
       name: 'open_connections', scope: 'map', write: false,
       description:
-        'Link that shows exactly the public-transport connections you selected (1–3, also from different get_route requests) ' +
-        'in the Map widget: pass the `departure` (ISO, as returned by get_route) of each chosen connection. The widget fetches ' +
-        'each one by its departure time, lists only these, and opens the first on the map. Give the link to the user as the app ' +
-        'URL + link — use it for the final selection you present, instead of the link of a single get_route request.',
+        'Shows exactly the public-transport connections you selected (1–3, also from different get_route requests) in the Map ' +
+        'widget: pass the `departure` (ISO, as returned by get_route) of each chosen connection. The widget fetches each one by ' +
+        'its departure time, lists only these, and opens the first on the map; it is loaded into the open Today page (`shown`) ' +
+        'and returned as `link` — use it for the final selection you present, and give the user the link.',
       input: {
         from: z.string().min(2).max(200).describe('Start: place name / address or "lat,lon" (as in get_route)'),
         to: z.string().min(2).max(200).describe('Destination: place name / address or "lat,lon" (as in get_route)'),
         departures: z.array(z.string().max(40)).min(1).max(3).describe('`departure` of each selected connection (ISO), in the order to show'),
+        show,
       },
-      run: async ({ from, to, departures }) => {
+      run: async ({ from, to, departures, show }) => {
         const times = [];
         for (const t of departures) {
           const d = new Date(t);
@@ -215,48 +175,58 @@ module.exports = (z, { api }) => {
         }
         const a = await resolve(from, 'from'), b = await resolve(to, 'to');
         const q = { map: 'route', from: `${a.lat},${a.lon}`, to: `${b.lat},${b.lon}`, mode: 'transit', fromLabel: a.label || '', toLabel: b.label || '', sel: times.join(',') };
-        return ok({ from: place(a, { ambiguous: a.ambiguous }), to: place(b, { ambiguous: b.ambiguous }), connections: times.length, link: `today#${new URLSearchParams(q)}` });
+        const link = `today#${new URLSearchParams(q)}`;
+        return ok({ from: place(a, { ambiguous: a.ambiguous }), to: place(b, { ambiguous: b.ambiguous }), connections: times.length, link, shown: await push(link, show) });
       },
     },
     {
       name: 'open_in_map', scope: 'map', write: false,
       description:
-        'Link that loads a place search or a route directly in the Map widget — no lookup here, the widget searches the ' +
-        'texts itself and calculates the route (also added to the widget\'s back / forward history of the last 10). Use it ' +
-        'when the user only wants to see it on the map; use find_place / get_route when you need coordinates, distance or ' +
-        'duration. Give the link to the user as the app URL + link.',
+        'Loads a place search or a route into the Map widget without any lookup here — the widget searches the texts itself ' +
+        'and calculates the route (also added to its back / forward history of the last 10). Loaded into the open Today page ' +
+        '(`shown`) and returned as `link`. Use it when the user only wants to see it on the map; use find_place / get_route ' +
+        'when you need coordinates, distance or duration. Give the user the link.',
       input: {
         place: z.string().min(2).max(200).optional().describe('Place / address to search (instead of from + to)'),
         from: z.string().min(2).max(200).optional().describe('Route start: place name / address or "lat,lon"'),
         to: z.string().min(2).max(200).optional().describe('Route destination: place name / address or "lat,lon"'),
         mode: z.enum(MODES).optional().describe('Default car'),
         depart: z.string().max(40).optional().describe('Transit: ISO date / time of departure, default now (when the link is opened)'),
+        show,
       },
-      run: async ({ place: q, from, to, mode = 'car', depart }) => {
+      run: async ({ place: q, from, to, mode = 'car', depart, show }) => {
         if (q && (from || to)) throw new Error('Give either place or from + to');
-        if (q) return ok({ link: `today#${new URLSearchParams({ map: 'place', q })}` });
-        if (!from || !to) throw new Error('Give place, or from and to');
-        const p = { map: 'route', from, to, mode };
-        if (mode === 'transit' && depart) {
-          const d = new Date(depart);
-          if (Number.isNaN(d.getTime())) throw new Error('depart must be an ISO date / time');
-          d.setSeconds(0, 0);
-          p.depart = d.toISOString().replace(/\.\d{3}Z$/, 'Z');
+        let link;
+        if (q) link = `today#${new URLSearchParams({ map: 'place', q })}`;
+        else {
+          if (!from || !to) throw new Error('Give place, or from and to');
+          const p = { map: 'route', from, to, mode };
+          if (mode === 'transit' && depart) {
+            const d = new Date(depart);
+            if (Number.isNaN(d.getTime())) throw new Error('depart must be an ISO date / time');
+            d.setSeconds(0, 0);
+            p.depart = d.toISOString().replace(/\.\d{3}Z$/, 'Z');
+          }
+          link = `today#${new URLSearchParams(p)}`;
         }
-        return ok({ link: `today#${new URLSearchParams(p)}` });
+        return ok({ link, shown: await push(link, show) });
       },
     },
     {
       name: 'get_distance', scope: 'map', write: false,
-      description: 'Distance between two places: straight-line (air_km) and by car (km, duration). from / to = place name or "lat,lon".',
+      description:
+        'Distance between two places: straight-line (air_km) and by car (km, duration). from / to = place name or "lat,lon". ' +
+        'The car route is also loaded into the Map widget of the open Today page (`shown`); give the user the `link`.',
       input: {
         from: z.string().min(2).max(200).describe('Place name / address or "lat,lon"'),
         to: z.string().min(2).max(200).describe('Place name / address or "lat,lon"'),
+        show,
       },
-      run: async ({ from, to }) => {
+      run: async ({ from, to, show }) => {
         const a = await resolve(from, 'from'), b = await resolve(to, 'to');
         const r = await calc(a, b, 'car');
-        return ok({ from: place(a), to: place(b), air_km: r.air_km, car_km: r.km, car_duration: r.duration, link: routeLink(a, b, 'car') });
+        const link = routeLink(a, b, 'car');
+        return ok({ from: place(a), to: place(b), air_km: r.air_km, car_km: r.km, car_duration: r.duration, link, shown: await push(link, show) });
       },
     },
   ];
