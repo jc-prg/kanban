@@ -271,6 +271,8 @@ function _cvSetUrl(push) {
   const url = new URL(window.location.href);
   url.searchParams.delete('mail');
   url.searchParams.delete('folder');
+  url.searchParams.delete('event');
+  url.searchParams.delete('acc');
   url.searchParams.set('cal', _cvMode);
   url.searchParams.set('date', _cvYmd(_cvAnchor));
   if (push) history.pushState({ calView: true }, '', url);
@@ -344,8 +346,19 @@ function _cvInitFromUrl() {
   _cvMode = mode;
   const date = params.get('date');
   _cvAnchor = date && /^\d{4}-\d{2}-\d{2}$/.test(date) ? _cvParseYmd(date) : new Date();
-  if (_cvIsOpen()) { _cvRender(); return _cvLoad({ cached: true }); }
-  return _cvShow();
+  // ?event=<uid>&acc=<account id> (chat bot links): open that event's detail once the range is loaded
+  const want = params.get('event') ? { uid: params.get('event'), acc: params.get('acc') || '', day: date || '' } : null;
+  if (want) _cvSetUrl(false);   // drop event / acc so reloads / back navigation don't reopen it
+  const loaded = _cvIsOpen() ? (_cvRender(), _cvLoad({ cached: true })) : _cvShow();
+  return want ? Promise.resolve(loaded).then(() => _cvOpenWanted(want)) : loaded;
+}
+
+/** The loaded event with this uid (account, and for series the occurrence on `day`) → its detail dialog. */
+function _cvOpenWanted({ uid, acc, day }) {
+  const hits = [..._cvEvents.values()].filter(ev => ev.uid === uid && (!acc || ev._accountId === acc));
+  const ev = hits.find(h => day && _cvYmd(h._s) === day) || hits[0];
+  if (!ev) { showMessage('The event could not be found in this period. It may have been moved or deleted.'); return; }
+  _openEventDetail(ev._accountId, ev.uid, ev._webUrl, ev);
 }
 
 /** `focusDay` (YYYY-MM-DD): week views scroll horizontally so this day is centred (phones). */

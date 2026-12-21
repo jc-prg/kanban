@@ -1121,7 +1121,7 @@ describe("calendar tools", () => {
     const client = await createClient();
     const r = parse(await client.callTool({ name: "get_calendar_events", arguments: { account: "c1", from: "2026-12-21", to: "2026-12-28" } }));
     expect(fetchMock().mock.calls[0][0]).toBe(`${BASE}/api/dashboard/calendar/c1?from=2026-12-21&to=2026-12-28`);
-    expect(r.events).toEqual([{ uid: "u1", title: "Dentist", start: "2026-12-22T09:00", end: "2026-12-22T10:00", recurring: true, link: "today?cal=week&date=2026-12-22" }]);
+    expect(r.events).toEqual([{ uid: "u1", title: "Dentist", start: "2026-12-22T09:00", end: "2026-12-22T10:00", recurring: true, link: "today?cal=week&date=2026-12-22&event=u1&acc=c1" }]);
     expect((await client.callTool({ name: "get_calendar_events", arguments: { account: "c1", from: "2026-12-21" } })).isError).toBe(true);
   });
 

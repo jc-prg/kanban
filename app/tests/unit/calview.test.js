@@ -1,6 +1,6 @@
 'use strict'
 /**
- * Calendar view unit tests — CV-1 … CV-9
+ * Calendar view unit tests — CV-1 … CV-10
  *
  * calview.js is loaded via vm.runInContext with minimal browser-global stubs.
  * Only the pure helpers are exercised (range maths, layout, snapping, move bodies).
@@ -215,4 +215,20 @@ test('CV-13 _cvDayListTime — all day, time range, continuing ends shown as …
   expect(ctx._cvDayListTime({ _s: a, _e: b }, day)).toBe(`${t(a)} \u2013 ${t(b)}`)
   expect(ctx._cvDayListTime({ _s: new Date(2026, 10, 5, 22), _e: new Date(2026, 10, 6, 2) }, day)).toBe(`\u2026 \u2013 ${t(new Date(2026, 10, 6, 2))}`)
   expect(ctx._cvDayListTime({ _s: new Date(2026, 10, 6, 23), _e: new Date(2026, 10, 7, 1) }, day)).toBe(`${t(new Date(2026, 10, 6, 23))} \u2013 \u2026`)
+})
+
+test('CV-10 _cvOpenWanted — ?event=&acc= opens that event (series: the occurrence on the day); unknown → message', () => {
+  const opened = [], msgs = []
+  ctx._openEventDetail = (acc, uid, web, ev) => opened.push([acc, uid, ev._key])
+  ctx.showMessage = m => msgs.push(m)
+  const mk = (key, acc, uid, y, m, d) => [key, { _key: key, _accountId: acc, uid, _webUrl: '', _s: new Date(y, m, d, 9) }]
+  ctx.__evs = [mk('cv0', 'a1', 'u1', 2026, 11, 22), mk('cv1', 'a2', 'u1', 2026, 11, 22), mk('cv2', 'a1', 's1', 2026, 11, 21), mk('cv3', 'a1', 's1', 2026, 11, 28)]
+  vm.runInContext('_cvEvents = new Map(__evs)', ctx)
+  ctx._cvOpenWanted({ uid: 'u1', acc: 'a2', day: '2026-12-22' })
+  ctx._cvOpenWanted({ uid: 's1', acc: 'a1', day: '2026-12-28' })   // series: the occurrence on that day
+  ctx._cvOpenWanted({ uid: 's1', acc: '', day: '' })               // no day: the first one
+  expect(opened).toEqual([['a2', 'u1', 'cv1'], ['a1', 's1', 'cv3'], ['a1', 's1', 'cv2']])
+  ctx._cvOpenWanted({ uid: 'nope', acc: 'a1', day: '' })
+  expect(opened).toHaveLength(3)
+  expect(msgs[0]).toMatch(/could not be found/)
 })

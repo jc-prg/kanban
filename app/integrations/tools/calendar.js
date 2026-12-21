@@ -20,8 +20,9 @@ const body = ({ all_day, ...a }) => {
   return b;
 };
 
-// App-relative deep link: the calendar view (week) on the event's day — the view cannot open a single event
-const calLink = start => /^\d{4}-\d{2}-\d{2}/.test(start || "") ? `today?cal=week&date=${start.slice(0, 10)}` : undefined;
+// App-relative deep link: the calendar view (week) on the event's day, with the event's detail opened (frontend ?event=&acc=)
+const calLink = (start, account, uid) => /^\d{4}-\d{2}-\d{2}/.test(start || "")
+  ? "today?" + new URLSearchParams({ cal: "week", date: start.slice(0, 10), ...(uid ? { event: uid, acc: account } : {}) }) : undefined;
 
 /** @returns {Array<{ name, scope, write, description, input, run }>} */
 module.exports = (z, { api }) => [
@@ -45,7 +46,7 @@ module.exports = (z, { api }) => [
       const d = await api("GET", `/api/dashboard/calendar/${enc(account)}${p.size ? "?" + p : ""}`);
       if (d.error) throw new Error(d.error);
       return ok({ events: (d.events || []).map(e => ({ uid: e.uid, title: e.title, start: e.start, end: e.end, allDay: e.allDay || undefined,
-        location: e.location, recurring: e.rrule ? true : undefined, link: calLink(e.start) })) });
+        location: e.location, recurring: e.rrule ? true : undefined, link: calLink(e.start, account, e.uid) })) });
     },
   },
   {
@@ -54,7 +55,7 @@ module.exports = (z, { api }) => [
     input: { account: acc(z), uid: z.string().min(1).max(500) },
     run: async ({ account, uid }) => {
       const e = await api("GET", `/api/dashboard/calendar/${enc(account)}/event/${enc(uid)}`);
-      return ok({ ...e, link: calLink(e.start) });
+      return ok({ ...e, link: calLink(e.start, account, e.uid || uid) });
     },
   },
   {
