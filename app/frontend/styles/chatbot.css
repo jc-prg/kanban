@@ -100,6 +100,9 @@ body.cv-chat-docked .modal-backdrop {
   padding-left: calc(var(--safe-left, 0px) + var(--chat-dock-l, 0px));
 }
 body.cv-chat-docked dialog[open] { right: var(--chat-dock-r, 0px); left: var(--chat-dock-l, 0px); }
+/* Board page: the calendar / mail host is fixed (body padding doesn't move it) → it ends at the column too;
+   on Today it sits in the page flow and shrinks with the body padding */
+body.cv-chat-docked #dashboard.dashboard--board { right: var(--chat-dock-r, 0px); left: var(--chat-dock-l, 0px); }
 
 /* Login dialog open (not signed in): no chat (chatbot-host.js) */
 body.kb-chat-hidden :is(#cv-chat-bubble, #cv-chat-panel, #cv-chat-side, #cv-chat-offline-tip) { display: none !important; }
