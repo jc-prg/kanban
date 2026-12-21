@@ -1,6 +1,6 @@
 'use strict'
 /**
- * Today page unit tests — TU-1 … TU-38
+ * Today page unit tests — TU-1 … TU-39
  *
  * today.js is loaded via vm.runInContext with minimal browser-global stubs; only the pure
  * helpers are exercised (layout resolution / folding, agenda model, weather mapping, ISO week).
@@ -623,4 +623,14 @@ test('TU-38 Map widget helpers: durations, OSM directions link, recent destinati
   for (const loc of ['Room 4', 'Zoologischer Garten, Berlin', 'Onlinestraße 3, Köln', 'Konferenzraum 2, Leopoldstraße 10']) {
     expect([loc, ctx._rtRouteBtnHtml(loc) !== '']).toEqual([loc, true])
   }
+})
+
+test('TU-39 _todayMailChanged — only a moved signature counts; failed checks (null) and a new baseline never do', () => {
+  const ch = (p, n) => plain(ctx._todayMailChanged(p, n))
+  expect(ch({ a: '1', view: 'x' }, { a: '1', view: 'x' })).toEqual({ accounts: false, view: false })
+  expect(ch({ a: '1' }, { a: '2' })).toEqual({ accounts: true, view: false })
+  expect(ch({ a: '1', view: 'x' }, { a: '1', view: 'y' })).toEqual({ accounts: false, view: true })
+  expect(ch({ a: '1' }, { a: null })).toEqual({ accounts: false, view: false })       // IMAP error
+  expect(ch({ a: '1' }, { a: '1', view: 'y' })).toEqual({ accounts: false, view: false }) // view just opened
+  expect(ch({}, { b: '1' })).toEqual({ accounts: false, view: false })                // new account
 })

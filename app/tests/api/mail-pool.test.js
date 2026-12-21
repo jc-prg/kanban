@@ -1,6 +1,6 @@
 'use strict'
 /**
- * IMAP connection pool + overview cache — MPL-1 … MPL-6 (features/mail/backend/mail.js)
+ * IMAP connection pool + overview cache — MPL-1 … MPL-7 (features/mail/backend/mail.js)
  *
  * imapflow is replaced by a mock that behaves like a real connection: `usable` after connect,
  * a selected mailbox, SELECT / EXAMINE / CLOSE recorded per connection.
@@ -39,6 +39,10 @@ class MockImapFlow {
     for (let uid = 1; uid <= server.exists; uid++) {
       yield { uid, envelope: { subject: `S${uid}`, from: [{ address: 'a@x' }], date: new Date(2026, 0, uid) }, flags: new Set(), size: 10 }
     }
+  }
+  async status(path) {
+    this.log.push(`STATUS ${path}`)
+    return { path, messages: server.exists, uidNext: server.uidNext, uidValidity: 1, unseen: server.unseen ?? 0, highestModseq: server.modseq }
   }
   async search() { return [] }
   async list() { this.log.push('LIST'); return [] }
@@ -126,4 +130,23 @@ test('MPL-6 closeMailPool (settings saved) closes idle connections; changed cred
   await mail.fetchFolderSize(ACC, 'INBOX'); await tick()
   await mail.fetchFolderSize({ ...ACC, password: 'new' }, 'INBOX')
   expect(connections).toHaveLength(3)
+})
+
+test('MPL-7 checkMailAccount: STATUS only (no SELECT / FETCH); signature moves with new mail, read state and flag changes', async () => {
+  const s0 = await mail.checkMailAccount(ACC)
+  await tick()
+  const c = connections[0]
+  expect(c.log).toContain('STATUS INBOX')
+  expect(c.log.some(l => /^(SELECT|EXAMINE|FETCH)/.test(l))).toBe(false)
+  expect(await mail.checkMailAccount(ACC)).toBe(s0)               // unchanged
+  server.exists = 4; server.uidNext = 5
+  const s1 = await mail.checkMailAccount(ACC)                      // new mail
+  expect(s1).not.toBe(s0)
+  server.unseen = 1
+  const s2 = await mail.checkMailAccount(ACC)                      // read state
+  expect(s2).not.toBe(s1)
+  server.modseq = 11n
+  expect(await mail.checkMailAccount(ACC)).not.toBe(s2)            // flag change
+  await mail.checkMailAccount(ACC, 'Archive')
+  expect(c.log).toContain('STATUS Archive')                        // explicit folder
 })

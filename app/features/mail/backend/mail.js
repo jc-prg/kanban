@@ -260,6 +260,18 @@ async function fetchMailAccount(account, { withFlagged = false, fresh = false } 
   });
 }
 
+/**
+ * Cheap change check for the auto-refresh: one IMAP STATUS (no SELECT, no FETCH) of the folder →
+ * a signature string that moves with new mail, deletions, read-state changes (UNSEEN) and — with
+ * CONDSTORE — any flag change (HIGHESTMODSEQ). Compared by the browser only, never parsed.
+ */
+async function checkMailAccount(account, folder) {
+  return _withClient(account, async client => {
+    const st = await client.status(_folderOf(account, folder), { messages: true, uidNext: true, uidValidity: true, unseen: true, highestModseq: true });
+    return `${st.uidValidity}:${st.uidNext}:${st.messages}:${st.unseen ?? ''}:${st.highestModseq ?? ''}`;
+  });
+}
+
 async function _fetchSummary(client, { maxMessages, withFlagged }) {
   const total = client.mailbox?.exists ?? 0;
   if (total === 0) return { messages: [], flagged: [], flaggedTotal: 0 };
@@ -1547,6 +1559,7 @@ module.exports = {
   MAIL_FLAG_COLORS,
   invalidateMailSummary,
   closeMailPool,
+  checkMailAccount,
   saveDraft,
   deleteDraft,
   findDrafts,

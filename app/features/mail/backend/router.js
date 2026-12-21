@@ -9,7 +9,7 @@ const { withHandler } = require('../../../backend/db');
 const { parseEvents } = require('../../calendar/backend/calendar');
 const { decodeText } = require('../../../backend/charset');
 const { validateMailCardLink, validateMailSend, validateMailDraft, validMailFolderPath, schemaError } = require('../../../backend/schemas');
-const { fetchMailAccount, invalidateMailSummary, fetchMailMessage, fetchMessageId, findMailByMessageId, fetchMailSource, fetchMailAttachment, fetchMailAttachments, fetchFolderMessages, fetchFolderSize, fetchMailboxSize, fetchThread, MAIL_SORTS, testMailAccount, listMailFolders, createMailFolder, deleteMailFolder, renameMailFolder, emptyMailFolder, markMailMessage, flagMailMessage, MAIL_FLAG_COLORS, markFolderRead, findDuplicateMessages, moveMailMessage, deleteMailMessage, sendMail, saveDraft, deleteDraft, findDrafts } = require('./mail');
+const { fetchMailAccount, checkMailAccount, invalidateMailSummary, fetchMailMessage, fetchMessageId, findMailByMessageId, fetchMailSource, fetchMailAttachment, fetchMailAttachments, fetchFolderMessages, fetchFolderSize, fetchMailboxSize, fetchThread, MAIL_SORTS, testMailAccount, listMailFolders, createMailFolder, deleteMailFolder, renameMailFolder, emptyMailFolder, markMailMessage, flagMailMessage, MAIL_FLAG_COLORS, markFolderRead, findDuplicateMessages, moveMailMessage, deleteMailMessage, sendMail, saveDraft, deleteDraft, findDrafts } = require('./mail');
 const { withTimeout } = require('../../../backend/account-helpers');
 
 // ---- Mail recent folders ----
@@ -78,6 +78,22 @@ const _sendUpload = multer({
   storage: multer.memoryStorage(),
   limits:  { fileSize: 25 * 1024 * 1024, files: 10, fields: 5, fieldSize: 6 * 1024 * 1024 },
 }).array('files', 10);
+
+// GET /api/dashboard/mail-check[?view=<accountId>&folder=<path>] — change signatures for the
+// browser's 10 s poll: { [accountId]: sig | null } (account folder, STATUS only). With `view` the
+// open mail view's folder is added as `view`. The browser reloads only when a signature moved.
+router.get('/dashboard/mail-check', withHandler(async (req, res) => {
+  const config   = await getDashboardConfig();
+  const accounts = config.mailAccounts || [];
+  const folder   = _folderParam(req);
+  if (folder === null) return res.status(400).json({ error: 'Invalid folder' });
+  const sig = (acc, f) => withTimeout(checkMailAccount(acc, f), 8000).catch(() => null);
+  const out = {};
+  await Promise.all(accounts.map(async acc => { out[acc.id] = await sig(acc); }));
+  const view = accounts.find(a => a.id === req.query.view);
+  if (view && folder) out.view = await sig(view, folder);
+  res.json(out);
+}));
 
 // GET /api/dashboard/mail — aggregate all mail accounts
 router.get('/dashboard/mail', withHandler(async (req, res) => {

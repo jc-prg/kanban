@@ -303,7 +303,7 @@ async function initToday() {
   ]);
   _todayCfg = cfg || { showBar: true, refreshMinutes: 1, widgets: {}, layouts: {} };
   _todaySchedule();
-  window.addEventListener('pagehide', () => clearInterval(_todayTimer), { once: true });
+  window.addEventListener('pagehide', () => { clearInterval(_todayTimer); clearInterval(_todayMailTimer); }, { once: true });
   // A hidden tab skips its refreshes; catch up as soon as it is visible again
   document.addEventListener('visibilitychange', () => {
     if (!document.hidden && _todayStale && !_todayEdit) loadToday({ quiet: true });
@@ -381,11 +381,59 @@ function _todayRefreshMinutes(cfg) {
   return Number.isInteger(m) && m >= 0 && m <= 60 ? m : 1;
 }
 
+// ---- New-mail check ----
+// Every _TODAY_MAIL_CHECK_MS a tiny request (`/api/dashboard/mail-check`: one IMAP STATUS per
+// account) returns a signature per account folder (and the open mail view's folder). Only when one
+// moved are Needs attention and / or the mail view reloaded, so new mail shows within seconds
+// while the full refresh stays at its (slower) interval. Off together with the auto-refresh.
+const _TODAY_MAIL_CHECK_MS = 10_000;
+let _todayMailTimer = null;
+let _todayMailSigs  = null;   // last signatures; null = no baseline yet
+let _todayMailBusy  = false;
+
+/** Compare fresh signatures with the last ones → { accounts, view } (changed; failed checks (null) never count). */
+function _todayMailChanged(prev, next) {
+  const moved = k => next[k] != null && prev[k] != null && next[k] !== prev[k];
+  const accounts = Object.keys(next).some(k => k !== 'view' && moved(k));
+  return { accounts, view: moved('view') };
+}
+
+async function _todayMailCheck() {
+  if (_todayMailBusy || document.hidden || _todayEdit) return;
+  const viewOpen  = typeof _mvIsOpen === 'function' && _mvIsOpen() && !!_mvAccountId;
+  const attention = _todayActiveTileIds().includes('attention');
+  if (!viewOpen && !attention) { _todayMailSigs = null; return; }
+  _todayMailBusy = true;
+  try {
+    const q = viewOpen ? `?view=${encodeURIComponent(_mvAccountId)}&folder=${encodeURIComponent(_mvFolder)}` : '';
+    const res = await fetch(`/api/dashboard/mail-check${q}`);
+    if (!res.ok) return;
+    const next = await res.json();
+    const key  = viewOpen ? `${_mvAccountId}\n${_mvFolder}` : '';
+    const prev = _todayMailSigs;
+    // Merge: a failed check keeps the old signature; another folder in the view starts a new baseline
+    _todayMailSigs = { key, ...Object.fromEntries(Object.entries(next).map(([k, v]) => [k, v ?? prev?.[k] ?? null])) };
+    if (!prev) return;
+    if (prev.key !== key) delete prev.view;
+    const ch = _todayMailChanged(prev, next);
+    if (!ch.accounts && !ch.view) return;
+    if (attention) _todayRefresh('mail');
+    if (viewOpen && _mvIsOpen()) {
+      if (ch.view && !_mvQuery) _mvRefresh();
+      else _mvAccounts.forEach(a => _mvLoadFolders(a.accountId));   // unread counts of the folder trees
+    }
+  } catch { /* offline / server busy: next tick */ }
+  finally { _todayMailBusy = false; }
+}
+
 function _todaySchedule() {
   clearInterval(_todayTimer);
-  _todayTimer = null;
+  clearInterval(_todayMailTimer);
+  _todayTimer = _todayMailTimer = null;
+  _todayMailSigs = null;
   const min = _todayRefreshMinutes(_todayCfg);
   if (!min) return;
+  _todayMailTimer = setInterval(_todayMailCheck, _TODAY_MAIL_CHECK_MS);
   _todayTimer = setInterval(() => {
     if (document.hidden) { _todayStale = true; return; }
     if (!_todayEdit) loadToday({ quiet: true });
