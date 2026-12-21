@@ -105,7 +105,10 @@ All buttons have `mousedown` → `e.preventDefault()` to prevent them from steal
 ### `_createFindBar(editorId)`
 Called once per editor on first open. Builds the DOM, registers all event listeners, stores the state in `_findState`. Returns the state object.
 
-### `_openFindBar(editorId, mode = 'find')`
+### `window.openModalFind(editorId, phrase)` — open with a search phrase
+Opens the find bar on `phrase` (a multi-word phrase that does not occur as such falls back to its first word that does) and marks every hit. Used by search results (`search.js`, cards and pages) and by the `?find=<phrase>` deep link (`_takeFindParam` / `handleUrlHash` in `settings.js`: `/board/<b>?find=…#card:<id>` / `#note:<id>`; the param is removed after use). In preview mode a phrase that only occurs in a link's URL marks the complete link text. E2E E-S-11.
+
+### `_openFindBar(editorId, mode = 'find', query = '')`
 1. Calls `_createFindBar` (no-op if already created).
 2. **Pre-fills from selection:** reads the CodeMirror selection (editor mode) or `window.getSelection()` scoped to the preview element (preview mode). Only uses single-line text ≤ 200 chars.
 3. Calls `_runFind(st)` if there is a value (pre-filled or leftover from last open).

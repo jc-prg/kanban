@@ -262,10 +262,14 @@ describe("get_card", () => {
     mockFetch({ body: BIG }, { body: BIG });
     const client = await createClient();
     const r = parse(await client.callTool({ name: "get_card", arguments: { board: "work", card_id: "k1", fields: ["moves", "text"] } }));
-    expect(r).toEqual({ column: "Inbox", id: "k1", text: "Fix bug", moves: [{ at: "t", from: "A", to: "B" }] });
+    expect(r).toEqual({ column: "Inbox", id: "k1", text: "Fix bug", moves: [{ at: "t", from: "A", to: "B" }], deeplink: "board/work#card:k1" });
     expect(fetchMock()).toHaveBeenCalledTimes(1);
     const d = parse(await client.callTool({ name: "get_card", arguments: { board: "work", card_id: "k1", fields: ["description"] } }));
     expect(d.unread).toBeUndefined();
+    // find = the phrase the deep link marks in the opened card
+    mockFetch({ body: BIG });
+    const f = parse(await client.callTool({ name: "get_card", arguments: { board: "work", card_id: "k1", fields: ["text"], find: "bug fix" } }));
+    expect(f.deeplink).toBe("board/work?find=bug+fix#card:k1");
   });
 });
 
@@ -290,7 +294,8 @@ describe("search_cards", () => {
     const client = await createClient();
     const r = parse(await client.callTool({ name: "search_cards", arguments: { query: "CAFE meeting" } }));
     expect(fetchMock().mock.calls.map(c => c[0])).toEqual([`${BASE}/api/boards`, `${BASE}/api/work/board`]);
-    expect(r).toEqual({ hits: [{ board: "work", column: "Inbox", id: "s1", text: "Café meeting", p: 1, due: "2026-12-20", unread: true }], total: 1 });
+    expect(r).toEqual({ hits: [{ board: "work", column: "Inbox", id: "s1", text: "Café meeting", p: 1, due: "2026-12-20", unread: true,
+      deeplink: "board/work?find=CAFE+meeting#card:s1" }], total: 1 });
   });
 
   it("match full finds description with a snippet around the word; match title does not", async () => {
@@ -797,10 +802,10 @@ describe("search_notes", () => {
     const r = parse(await client.callTool({ name: "search_notes", arguments: { query: "plan" } }));
     expect(fetchMock().mock.calls.map(c => c[0])).toEqual([`${BASE}/api/boards`, `${BASE}/api/work/notes?wait=1`, `${BASE}/api/dav/notes?wait=1`]);
     expect(r.hits).toEqual([
-      { board: "work", id: "n-3", title: "Ideas", modified: "2026-12-12", snippet: "plan a trip" },
-      { board: "work", id: "n-1", title: "Plan", path: "Projekte", modified: "2026-12-10", att: true },
-      { board: "dav", id: "n-w1", title: "Plan B", modified: "2026-12-01" },
-      { board: "work", id: "n-2", title: "Old plan", path: "Projekte/Archiv", modified: "2026-01-05" },
+      { board: "work", id: "n-3", title: "Ideas", modified: "2026-12-12", snippet: "plan a trip", deeplink: "board/work?find=plan#note:n-3" },
+      { board: "work", id: "n-1", title: "Plan", path: "Projekte", modified: "2026-12-10", att: true, deeplink: "board/work?find=plan#note:n-1" },
+      { board: "dav", id: "n-w1", title: "Plan B", modified: "2026-12-01", deeplink: "board/dav?find=plan#note:n-w1" },
+      { board: "work", id: "n-2", title: "Old plan", path: "Projekte/Archiv", modified: "2026-01-05", deeplink: "board/work?find=plan#note:n-2" },
     ]);
     expect(r).toMatchObject({ total: 4, stale: ["dav"], unindexed: 1 });
     expect(r.warning).toMatch(/MAY BE OUTDATED/);

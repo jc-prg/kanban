@@ -586,7 +586,11 @@
       if (dashMode) {
         el.addEventListener('click', () => { closeSearch(); _todayEditCard(boardName, card.id); });
       } else {
-        el.addEventListener('click', () => { closeSearch(); openEditModal(col.id, card); });
+        el.addEventListener('click', () => {
+          const q = document.getElementById('searchText').value.trim();   // read before closeSearch
+          closeSearch(); openEditModal(col.id, card);
+          if (q) window.openModalFind?.('cardDesc', q);
+        });
         el.addEventListener('contextmenu', e => { e.preventDefault(); e.stopPropagation(); showContextMenu(e.clientX, e.clientY, col.id, card); });
       }
       box.appendChild(el);
@@ -619,7 +623,12 @@
       if (dashMode) {
         el.addEventListener('click', () => { closeSearch(); _todayEditNote(boardName, page.id); });
       } else {
-        el.addEventListener('click', () => { closeSearch(); window._notesModule?.openNoteModal(page.id); });
+        el.addEventListener('click', async () => {
+          const q = document.getElementById('searchText').value.trim();
+          closeSearch();
+          await window._notesModule?.openNoteModal(page.id);
+          if (q) window.openModalFind?.('notePageDesc', q);
+        });
       }
       box.appendChild(el);
     });

@@ -1,7 +1,7 @@
 'use strict';
 /** Note tools (data kind `notes`) — DB boards and WebDAV boards; the server picks the store. */
 const { queryWords, matchesAll, fold, noteFields, walkNotes } = require('../../backend/text-match');
-const { newId, ok, DAY, day, inRange, excerpt, sortBy, page, attachmentResult, attachmentUpload, withAttachmentLink } = require('./answer');
+const { boardLink, newId, ok, DAY, day, inRange, excerpt, sortBy, page, attachmentResult, attachmentUpload, withAttachmentLink } = require('./answer');
 
 /** A notes item by id in the tree (pages and folders). */
 function findItem(items, id) {
@@ -67,19 +67,21 @@ module.exports = (z, { api }) => {
     input: {
       board:   z.string().describe("Board name as in list_boards (lowercase, e.g. \"jobs\")"),
       page_id: z.string().describe("Page id, e.g. n-abc123"),
+      find:    z.string().optional().describe("Search phrase to mark: the returned link opens the page with this phrase searched"),
     },
-    run: async ({ board, page_id }) => {
+    run: async ({ board, page_id, find }) => {
+      const link = boardLink(board, "note", page_id, find);
       const notes = await api("GET", `/api/${b(board)}/notes`);
       if (notes.source === "webdav") {
         const p = await api("GET", `/api/${b(board)}/notes/pages/${encodeURIComponent(page_id)}/content`);
-        const out = { source: "webdav", stale: !!p.stale, id: p.id, title: p.title, path: p.path, content: p.content,
+        const out = { source: "webdav", stale: !!p.stale, id: p.id, title: p.title, path: p.path, deeplink: link, content: p.content,
           link: p.link, linkedCards: p.linkedCards, properties: p.properties, lastModified: p.lastModified };
         if (p.stale) out.warning = "WARNING: The WebDAV server answered too slowly; this is the last copy stored by the app and MAY BE OUTDATED.";
         return ok(out);
       }
       const page = findItem(notes.items, page_id);
       if (!page || page.type !== "page") throw new Error(`Page "${page_id}" not found`);
-      return ok({ source: "database", stale: false, id: page.id, title: page.title, content: page.description || "",
+      return ok({ source: "database", stale: false, id: page.id, title: page.title, deeplink: link, content: page.description || "",
         link: page.link || "", linkedCards: page.linkedCards || [], lastModified: page.lastModified || null });
     }
   },
@@ -89,7 +91,7 @@ module.exports = (z, { api }) => {
       "Find note pages across the key's boards (or one board). query: all words must match, case- and accent-insensitive, " +
       "in title + folder names (match:\"title\") or also text and link (match:\"full\", default). Filters: folder_id " +
       "(with subfolders), date range on last change, has_attachments, linked_card. Needs query or a filter. " +
-      "Hits {board, id, title, path, modified, att, snippet}; paged (total, next_offset). Text: get_note.",
+      "Hits {board, id, title, path, modified, att, snippet, deeplink}; deeplink opens the page with the query searched and marked; paged (total, next_offset). Text: get_note.",
     input: {
       query:           z.string().optional().describe("Search words"),
       match:           z.enum(["title", "full"]).optional().describe("title = title + folders; full (default) adds text and link"),
@@ -128,7 +130,8 @@ module.exports = (z, { api }) => {
             return;
           }
           const hit = { board: names[i], id: p.id, title: p.title, path: path.join("/") || undefined,
-            modified: day(p.lastModified) || undefined, att: p.hasAttachments ? true : undefined };
+            modified: day(p.lastModified) || undefined, att: p.hasAttachments ? true : undefined,
+            deeplink: boardLink(names[i], "note", p.id, query) };
           if (full && words.length && !matchesAll(noteFields(p, path, false), words)) hit.snippet = excerpt(p.description, words);
           hits.push({ hit, p });
         });

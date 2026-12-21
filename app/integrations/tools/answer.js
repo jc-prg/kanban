@@ -153,5 +153,14 @@ async function attachmentResult(api, listPath, name, max_chars, offset, as_base6
   return okWithContent(out, out.image ? [out.image] : []);
 }
 
-module.exports = { newId, prune, ok, okWithContent, SNIPPET, snippet, DAY, day, inRange, excerpt, sortBy, page, isTextType,
+/**
+ * App-relative deep link (prefix with the app URL) to a card / note of a board: `board/<b>?find=<phrase>#card:<id>` opens
+ * the dialog with the in-text search active and every hit marked (frontend `?find=`, handleUrlHash).
+ */
+function boardLink(board, kind, id, find) {
+  const q = String(find || "").trim();
+  return `board/${encodeURIComponent(board)}${q ? "?" + new URLSearchParams({ find: q }) : ""}#${kind}:${encodeURIComponent(id)}`;
+}
+
+module.exports = { boardLink, newId, prune, ok, okWithContent, SNIPPET, snippet, DAY, day, inRange, excerpt, sortBy, page, isTextType,
   attachmentAnswer, attachmentResult, attachmentUpload, withAttachmentLink };

@@ -3,7 +3,7 @@
  * E2E — 3.5 Search
  *
  * Tests the Find dialog (Ctrl+F) with text, column, and page filters, plus events / mail (server-side, mocked).
- * Scenarios: E-S-1 … E-S-10
+ * Scenarios: E-S-1 … E-S-11
  */
 const { test, expect } = require('@playwright/test');
 const path = require('path');
@@ -51,7 +51,7 @@ const SEED_STATE = {
       id: 'col-alpha',
       title: 'Alpha',
       cards: [
-        { id: 'id-s1', text: 'Unique Alpha Card',  created: '2024-01-01' },
+        { id: 'id-s1', text: 'Unique Alpha Card',  created: '2024-01-01', description: 'Notes about a zebra crossing and another zebra. See [the docs](https://example.com/quokka/page).' },
         { id: 'id-s2', text: 'Shared Word Card',   created: '2024-01-01' },
       ],
     },
@@ -126,6 +126,32 @@ test.describe('3.5 Search', () => {
     await page.click('#searchResults .search-result-item');
     await expect(page.locator('#modal')).toBeVisible();
     await expect(page.locator('#cardText')).toHaveValue('Beta Card');
+  });
+
+  // E-S-11 -----------------------------------------------------------------
+  test('E-S-11: a search result and a ?find= deep link open the card with the phrase searched and marked', async ({ page }) => {
+    // search result: the query is searched in the opened card
+    await openFind(page);
+    await page.fill('#searchText', 'zebra');
+    await page.click('#searchResults .search-result-item');
+    await expect(page.locator('#modal')).toBeVisible();
+    const bar = page.locator('#modal .modal-find-bar');
+    await expect(bar).toBeVisible();
+    await expect(bar.locator('.modal-find-input').first()).toHaveValue('zebra');
+    await expect(bar.locator('.modal-find-counter')).toHaveText('1 / 2');
+    await expect(page.locator('#modal .modal-find-hl')).toHaveCount(2);
+
+    // deep link (what the MCP tools return): ?find= is consumed, the card opens with the phrase marked
+    await page.goto(`${BOARD_URL}?find=zebra#card:id-s1`);
+    await expect(page.locator('#modal .modal-find-bar .modal-find-input').first()).toHaveValue('zebra');
+    await expect(page.locator('#modal .modal-find-hl')).toHaveCount(2);
+    expect(new URL(page.url()).searchParams.has('find')).toBe(false);
+
+    // phrase only in a link's URL: the complete link text is marked
+    await page.goto(`${BOARD_URL}?find=quokka#card:id-s1`);
+    await expect(page.locator('#modal .modal-find-hl')).toHaveCount(1);
+    await expect(page.locator('#modal a .modal-find-hl')).toHaveText('the docs');
+    expect(page.url()).toContain('#card:id-s1');
   });
 
   // E-S-4 ------------------------------------------------------------------

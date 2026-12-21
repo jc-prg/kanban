@@ -84,7 +84,9 @@ const INSTRUCTIONS = [
   "Mail / calendar: list_mail_accounts / list_calendars first (account ids), then search_mail → get_mail (body_chars to limit), " +
   "mark_mail / move_mail / delete_mail by uid, create_mail_draft (mails are never sent — the user sends the draft); " +
   "Links: search_mail / get_mail / get_mail_thread / get_calendar_event(s) return an app-relative `link` (e.g. today?mail=…); " +
-  "give it to the user as the app URL + link (mail: opens the message in the mail view, calendar: the event's detail in the calendar view).",
+  "give it to the user as the app URL + link (mail: opens the message in the mail view, calendar: the event's detail in the calendar view). " +
+  "search_cards / search_notes hits and get_card / get_note carry `deeplink` (board/<b>?find=<query>#card:<id>): opens the card / note with the search phrase " +
+  "active and every hit marked — give the user that instead of a bare card / note URL after searching (get_card / get_note: pass find for the phrase).",
   "get_calendar_events (days or from / to) → get_calendar_event, create_event / update_event / delete_event.",
 ].join("\n");
 

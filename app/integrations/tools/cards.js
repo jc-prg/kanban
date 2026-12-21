@@ -1,7 +1,7 @@
 'use strict';
 /** Card tools (data kind `cards`) and list_boards (offered to keys with cards or notes). */
 const { queryWords, matchesAll, fold, isSectionHeader, cardFields } = require('../../backend/text-match');
-const { ok, snippet, DAY, day, inRange, excerpt, sortBy, page, attachmentResult, attachmentUpload, withAttachmentLink } = require('./answer');
+const { boardLink, ok, snippet, DAY, day, inRange, excerpt, sortBy, page, attachmentResult, attachmentUpload, withAttachmentLink } = require('./answer');
 
 // Extra card fields get_board can include on request (`fields`)
 const CARD_EXTRA = ["description", "link", "startDate", "endDate", "location", "color", "created", "lastModified"];
@@ -109,18 +109,19 @@ module.exports = (z, { api }) => {
       board:   z.string().describe("Board name as in list_boards (lowercase, e.g. \"jobs\")"),
       card_id: z.string().describe("Card id"),
       fields:  z.array(z.string()).optional().describe("Only these fields, e.g. [\"description\",\"attachments\",\"moves\"]"),
+      find:    z.string().optional().describe("Search phrase to mark: the returned link opens the card with this phrase searched"),
     },
-    run: async ({ board, card_id, fields }) => {
+    run: async ({ board, card_id, fields, find }) => {
       const data = await api("GET", `/api/${b(board)}/board`);
       for (const col of data.columns || []) {
         const c = col.cards.find(x => x.id === card_id);
         if (!c) continue;
-        let out = { column: col.title, ...cardFull(c, !!fields?.includes("moves")) };
+        let out = { column: col.title, ...cardFull(c, !!fields?.includes("moves")), deeplink: boardLink(board, "card", c.id, find) };
         if (!fields || fields.includes("attachments")) {
           const att = await api("GET", `/api/${b(board)}/cards/attachments/${encodeURIComponent(card_id)}`).catch(() => null);
           if (Array.isArray(att)) out.attachments = att.map(f => ({ name: f.name, size: f.size }));
         }
-        if (fields) out = Object.fromEntries(Object.entries(out).filter(([k]) => k === "id" || k === "column" || fields.includes(k)));
+        if (fields) out = Object.fromEntries(Object.entries(out).filter(([k]) => k === "id" || k === "column" || k === "deeplink" || fields.includes(k)));
         return ok(out);
       }
       throw new Error(`Card "${card_id}" not found`);
@@ -132,8 +133,8 @@ module.exports = (z, { api }) => {
       "Find cards across the key's boards (or one board). query: all words must match, case- and accent-insensitive, " +
       "in title + column (match:\"title\") or also description / link / location (match:\"full\", default). Filters: " +
       "column, priority, status (open default / done / all), unread, date range on due / start / created / moved, " +
-      "has_attachments. Needs query or a filter. Hits {board, column, id, text, p, done, due, unread, att, snippet}; " +
-      "paged (total, next_offset).",
+      "has_attachments. Needs query or a filter. Hits {board, column, id, text, p, done, due, unread, att, snippet, deeplink}; " +
+      "deeplink opens the card with the query searched and marked; paged (total, next_offset).",
     input: {
       query:           z.string().optional().describe("Search words"),
       match:           z.enum(["title", "full"]).optional().describe("title = title + column; full (default) adds description, link, location"),
@@ -178,7 +179,7 @@ module.exports = (z, { api }) => {
             if (attCount && attCount.has(c.id) !== has_attachments) continue;
             if (words.length && !matchesAll(cardFields(c, col, full), words)) continue;
             const hit = { board: names[i], column: col.title, ...cardBrief(c, fields), unread: c.unread ? true : undefined,
-              att: attCount?.get(c.id) };
+              att: attCount?.get(c.id), deeplink: boardLink(names[i], "card", c.id, query) };
             // Matched outside the title: show where
             if (full && words.length && !words.some(w => fold(c.text).includes(w)) && !fields.includes("description")) hit.snippet = excerpt(c.description, words);
             hits.push({ hit, c });

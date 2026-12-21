@@ -1958,14 +1958,29 @@ function convertTrelloExport(trello) {
 }
 
 // ---- URL hash routing ----
-function handleUrlHash() {
+/** `?find=<phrase>` of a deep link (/board/<b>?find=…#card:<id>) — read once and removed from the URL. */
+function _takeFindParam() {
+  const u = new URL(location.href);
+  const q = u.searchParams.get('find');
+  if (q === null) return '';
+  u.searchParams.delete('find');
+  history.replaceState(null, '', u.pathname + u.search + u.hash);
+  return q;
+}
+
+async function handleUrlHash() {
   const hash = location.hash.slice(1);
   if (!hash) return;
   if (hash.startsWith('card:')) {
     const cardId = hash.slice(5);
     for (const col of state.columns) {
       const card = col.cards.find(c => c.id === cardId);
-      if (card) { openEditModal(col.id, card); return; }
+      if (card) {
+        const find = _takeFindParam();
+        openEditModal(col.id, card);
+        if (find) window.openModalFind?.('cardDesc', find);
+        return;
+      }
     }
   } else if (hash === 'settings') {
     history.replaceState(null, '', location.pathname + location.search);
@@ -1974,7 +1989,9 @@ function handleUrlHash() {
     const noteId = hash.slice(5);
     const ns = window._notesModule?.getNotesState() || {};
     if (window._notesModule?.findNotePage(noteId, ns.items || ns.pages || [])) {
-      window._notesModule.openNoteModal(noteId);
+      const find = _takeFindParam();
+      await window._notesModule.openNoteModal(noteId);
+      if (find) window.openModalFind?.('notePageDesc', find);
     } else {
       document.getElementById('noteModal').style.display = 'none';
       const loadingEl = document.getElementById('noteModalLoading');

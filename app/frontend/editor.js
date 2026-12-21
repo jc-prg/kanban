@@ -781,7 +781,7 @@ function _showReplaceRow(st) {
   st.replaceRow.style.display = 'flex';
 }
 
-function _openFindBar(editorId, mode = 'find') {
+function _openFindBar(editorId, mode = 'find', query = '') {
   const entry = _editors.get(editorId);
   if (!entry) return;
   const st = _createFindBar(editorId);
@@ -799,6 +799,7 @@ function _openFindBar(editorId, mode = 'find') {
   }
   if (selectedText && !selectedText.includes('\n') && selectedText.length <= 200)
     st.input.value = selectedText;
+  if (query) st.input.value = query;   // deep link / search result: the phrase wins over a selection
 
   // Run find if there's a value — in editor mode this also positions the cursor
   if (st.input.value) _runFind(st);
@@ -949,6 +950,19 @@ function _applyFindHighlights(entry, st, currentIdx) {
     re.lastIndex = 0;
   }
 
+  // Phrase only in a link's URL (link text differs): mark the complete link text instead
+  for (const a of entry.preview.querySelectorAll('a[href]')) {
+    if (a.querySelector('.modal-find-hl')) continue;
+    let href = a.getAttribute('href') || '';
+    try { href = decodeURI(href); } catch { /* keep raw */ }
+    re.lastIndex = 0;
+    if (!re.test(href) || !a.textContent.trim()) continue;
+    const sp = document.createElement('span');
+    sp.className = entry.preview.querySelector('.modal-find-hl--current') ? 'modal-find-hl' : 'modal-find-hl modal-find-hl--current';
+    while (a.firstChild) sp.appendChild(a.firstChild);
+    a.appendChild(sp);
+  }
+
   entry.preview.querySelector('.modal-find-hl--current')
     ?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
 }
@@ -1032,6 +1046,20 @@ window.appendToEditor       = appendToEditor;
 window.addAttachmentLink    = addAttachmentLink;
 window.scrollEditorToTop    = scrollEditorToTop;
 window._editorLoaded?.();   // startup code waiting for these globals (state.js: editorReady) may go on
+/**
+ * Opens the in-modal find bar on a search phrase (search result, `?find=` deep link): every hit is marked, the first one
+ * is scrolled to. A multi-word phrase that does not occur as such falls back to its first word that does.
+ */
+window.openModalFind        = (editorId, phrase) => {
+  const entry = _editors.get(editorId);
+  const q = String(phrase || '').trim();
+  if (!entry || !q) return false;
+  const text = entry.view.state.doc.toString().toLowerCase();
+  let use = q;
+  if (!text.includes(q.toLowerCase())) use = q.split(/\s+/).find(w => w && text.includes(w.toLowerCase())) || q;
+  _openFindBar(editorId, 'find', use);
+  return true;
+};
 window.closeModalFind       = editorId => {
   const st = _findState.get(editorId);
   if (st) _closeFindBar(st);
