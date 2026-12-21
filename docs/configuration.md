@@ -18,6 +18,7 @@ All configuration is via `.env` (forwarded to both containers by `docker-compose
 | `APP_PASSWORD` | `kanban-pwd` | Password for the web UI login — change it with `./change-password.sh` in the project root (asks twice or `--stdin`; min. 8 characters, no `'`; writes it single-quoted into `.env` / `--env-file`, revokes all sessions via `data/session-revocation.json`, recreates the `kanban` container unless `--no-restart`) |
 | `API_KEY` | _(empty)_ | Static key for external API access; if unset, only session tokens are accepted |
 | `MCP_ATTACH_URL_HOSTS` | _(empty)_ | Comma-separated host names the MCP attachment tools (`add_*_attachment` with `url`) may download from although they resolve to private addresses (the host of `CHATBOT_URL` is always allowed); all other private / loopback / link-local addresses are refused |
+| `MAP_TZ` | `Europe/Berlin` | IANA time zone of the MCP map tools' times: transit answers carry local times (`departure_local`, `train_departs`, …) and a `depart` / `departures` argument without zone ("2026-12-24T12:00") is read in this zone — not in the server's (UTC in a container). Invalid → default |
 | `MCP_ALLOWED_ORIGINS` | _(empty)_ | Comma-separated browser origins allowed to call `POST /api/mcp` besides the app's own (MCP clients send no `Origin`; other origins → 403) |
 | `PORT` | `3000` | HTTP port the server listens on |
 | `HOST` | `localhost` | Bind address logged on startup |

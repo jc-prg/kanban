@@ -1108,6 +1108,50 @@ describe("map tools", () => {
     expect(r.shown).toBeFalsy();
   });
 
+  it("transit times for the user are local (not UTC) — door to door and the trains' own times apart; ISO only as `departure`", async () => {
+    // Winter (UTC+1): the ICE leaves 06:30Z = 07:30; the itinerary starts with a walk at 06:24Z = 07:24 and ends with one at 10:26Z = 11:26
+    const it = {
+      min: 242, transfers: 0, departure: "2026-12-24T06:24:00Z", arrival: "2026-12-24T10:26:00Z", km: 500,
+      legs: [
+        { mode: "WALK", from: "Start", to: "München Hbf", min: 4, km: 0.3, departure: "2026-12-24T06:24:00Z", arrival: "2026-12-24T06:28:00Z" },
+        { mode: "HIGHSPEED_RAIL", line: "ICE 1102", from: "München Hbf", to: "Berlin Hbf", min: 235, km: 500, departure: "2026-12-24T06:30:00Z", arrival: "2026-12-24T10:24:00Z" },
+        { mode: "WALK", from: "Berlin Hbf", to: "Destination", min: 2, km: 0.1, departure: "2026-12-24T10:24:00Z", arrival: "2026-12-24T10:26:00Z" },
+      ],
+    };
+    mockFetch({ body: { mode: "transit", airKm: 504, itineraries: [it] } }, { body: { ok: true } });
+    const client = await createClient();
+    const r = parse(await client.callTool({ name: "get_route", arguments: { from: "1,2", to: "3,4", mode: "transit", depart: "2026-12-24T06:00:00Z" } }));
+    const c = r.connections[0];
+    expect(r.timezone).toBe("Europe/Berlin");
+    expect([c.departure_local, c.arrival_local]).toEqual(["2026-12-24 07:24", "2026-12-24 11:26"]);   // as the map lists it
+    expect([c.train_departs, c.train_arrives]).toEqual(["07:30", "11:24"]);                           // the ICE itself
+    expect(c.departure).toBe("2026-12-24T06:24:00Z");                                                  // ISO for open_connections
+    expect(c.legs.map(l => [l.departs, l.arrives])).toEqual([["07:24", "07:28"], ["07:30", "11:24"], ["11:24", "11:26"]]);
+    expect(c.legs[1].departure).toBeUndefined();   // no UTC times on the legs
+    // Summer (UTC+2)
+    mockFetch({ body: { mode: "transit", airKm: 5, itineraries: [{ ...it, departure: "2026-06-23T12:20:00Z", arrival: "2026-06-23T16:20:00Z",
+      legs: [{ mode: "RAIL", line: "RE 1", from: "A", to: "B", min: 240, km: 5, departure: "2026-06-23T12:20:00Z", arrival: "2026-06-23T16:20:00Z" }] }] } }, { body: { ok: true } });
+    const s = parse(await client.callTool({ name: "get_route", arguments: { from: "1,2", to: "3,4", mode: "transit", depart: "2026-06-23T12:00:00Z" } }));
+    expect([s.connections[0].departure_local, s.connections[0].train_arrives]).toEqual(["2026-06-23 14:20", "18:20"]);
+  });
+
+  it("a time without zone is local time (MAP_TZ, default Europe/Berlin), not the server's: winter +1 h, summer +2 h", async () => {
+    mockFetch({ body: { mode: "transit", airKm: 5, itineraries: [] } }, { body: { ok: true } }, { body: { mode: "transit", airKm: 5, itineraries: [] } }, { body: { ok: true } });
+    const client = await createClient();
+    await client.callTool({ name: "get_route", arguments: { from: "1,2", to: "3,4", mode: "transit", depart: "2026-12-24T12:00" } });
+    expect(new URL(fetchMock().mock.calls[0][0]).searchParams.get("depart")).toBe("2026-12-24T11:00:00Z");
+    await client.callTool({ name: "get_route", arguments: { from: "1,2", to: "3,4", mode: "transit", depart: "2026-06-23 12:00" } });
+    expect(new URL(fetchMock().mock.calls[2][0]).searchParams.get("depart")).toBe("2026-06-23T10:00:00Z");
+    // given with a zone: as is
+    mockFetch({ body: { mode: "transit", airKm: 5, itineraries: [] } }, { body: { ok: true } });
+    await client.callTool({ name: "get_route", arguments: { from: "1,2", to: "3,4", mode: "transit", depart: "2026-12-24T12:00:00+01:00" } });
+    expect(new URL(fetchMock().mock.calls[0][0]).searchParams.get("depart")).toBe("2026-12-24T11:00:00Z");
+    // open_connections: the same rule for the departures
+    mockFetch({ body: { ok: true } });
+    const o = parse(await client.callTool({ name: "open_connections", arguments: { from: "1,2", to: "3,4", departures: ["2026-12-24T07:24", "2026-12-24T13:21:00"] } }));
+    expect(new URLSearchParams(o.link.split("#")[1]).get("sel")).toBe("2026-12-24T06:24:00Z,2026-12-24T12:21:00Z");
+  });
+
   it("get_route transit: the pushed link is the one in the answer (fixed time)", async () => {
     mockFetch({ body: { mode: "transit", airKm: 5, itineraries: [{ min: 20, transfers: 0, departure: "d", arrival: "a", km: 5, legs: [] }] } }, { body: { ok: true } });
     const client = await createClient();

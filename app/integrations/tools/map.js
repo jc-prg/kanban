@@ -22,7 +22,41 @@ function routeLink(a, b, mode, { depart, conn } = {}) {
   return `today#${new URLSearchParams(q)}`;
 }
 
-const SHOWN = 'Default: also loaded into the Map widget of the open Today page (shown: true) — still give the user the link. false = link only';
+// Times for the user: the upstream answers in UTC ("…Z") — shown as plain clock times they are an hour (or two) off.
+// Local time of the app's region (`MAP_TZ`, default Europe/Berlin), like the Map widget shows it in the browser.
+const TZ = (() => {
+  const tz = process.env.MAP_TZ || 'Europe/Berlin';
+  try { new Intl.DateTimeFormat('en', { timeZone: tz }); return tz; } catch { return 'Europe/Berlin'; }
+})();
+const _fmt = new Intl.DateTimeFormat('en-GB', {
+  timeZone: TZ, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit',
+});
+function localParts(iso) {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return null;
+  const p = Object.fromEntries(_fmt.formatToParts(d).map(x => [x.type, x.value]));
+  return { date: `${p.year}-${p.month}-${p.day}`, time: `${p.hour}:${p.minute}` };
+}
+/** Time argument → Date. With a zone ("…Z", "+01:00") as given; without ("2026-12-24T12:00") as local time of `MAP_TZ` —
+ *  not the server's zone (UTC in a container), which would shift it by an hour or two. Invalid → Invalid Date. */
+function parseTime(s) {
+  const t = String(s || '').trim();
+  if (!/^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(?::\d{2})?$/.test(t)) return new Date(t);
+  const wall = Date.parse(`${t.replace(' ', 'T')}${t.length === 16 ? ':00' : ''}Z`);
+  if (Number.isNaN(wall)) return new Date(NaN);
+  let at = wall;
+  for (let i = 0; i < 2; i++) {   // the zone's offset at that moment (summer / winter), found by iterating
+    const p = localParts(new Date(at));
+    at = wall - (Date.parse(`${p.date}T${p.time}:00Z`) - at);
+  }
+  return new Date(at);
+}
+/** "HH:MM" local, undefined for an invalid time. */
+const hm = iso => localParts(iso)?.time;
+/** "YYYY-MM-DD HH:MM" local. */
+const dt = iso => { const p = localParts(iso); return p ? `${p.date} ${p.time}` : undefined; };
+
+const SHOWN ='Default: also loaded into the Map widget of the open Today page (shown: true) — still give the user the link. false = link only';
 
 /** @returns {Array<{ name, scope, write, description, input, run }>} */
 module.exports = (z, { api }) => {
@@ -48,7 +82,22 @@ module.exports = (z, { api }) => {
     return { ...hits[0], ambiguous: hits.length > 1 ? hits.slice(1).map(h => h.label) : undefined };
   }
 
-  const briefLeg = l => ({ mode: l.mode, line: l.line || undefined, from: l.from, to: l.to, minutes: l.min, km: l.km, departure: l.departure, arrival: l.arrival });
+  // Legs: local clock times only (departs / arrives) — the ISO UTC times stay on the connection (open_connections needs them there)
+  const briefLeg = l => ({ mode: l.mode, line: l.line || undefined, from: l.from, to: l.to, minutes: l.min, km: l.km, departs: hm(l.departure), arrives: hm(l.arrival) });
+
+  /** One transit itinerary → local times: door to door as the widget lists it (incl. walks to / from the stops) and the train
+   *  times (first / last leg that is not a walk), which is what a timetable or the user's ticket shows. */
+  function briefConnection(i) {
+    const rides = (i.legs || []).filter(l => l.mode !== 'WALK');
+    return {
+      departure: i.departure,   // ISO UTC — only to pass to open_connections
+      departure_local: dt(i.departure), arrival_local: dt(i.arrival),
+      train_departs: rides.length ? hm(rides[0].departure) : undefined,
+      train_arrives: rides.length ? hm(rides[rides.length - 1].arrival) : undefined,
+      duration: fmtMin(i.min), minutes: i.min, transfers: i.transfers, km: i.km,
+      legs: (i.legs || []).map(briefLeg),
+    };
+  }
 
   /** One REST route call → compact answer (no geometry). */
   async function calc(a, b, mode, depart) {
@@ -56,13 +105,7 @@ module.exports = (z, { api }) => {
     if (depart) qs.set('depart', depart);
     const r = await api('GET', `/api/today/route?${qs}`);
     if (mode === 'transit') {
-      return {
-        mode, air_km: r.airKm,
-        connections: (r.itineraries || []).map(i => ({
-          departure: i.departure, arrival: i.arrival, duration: fmtMin(i.min), minutes: i.min,
-          transfers: i.transfers, km: i.km, legs: (i.legs || []).map(briefLeg),
-        })),
-      };
+      return { mode, air_km: r.airKm, timezone: TZ, connections: (r.itineraries || []).map(briefConnection) };
     }
     return { mode, km: r.km, duration: fmtMin(r.min), minutes: r.min, air_km: r.airKm };
   }
@@ -91,6 +134,9 @@ module.exports = (z, { api }) => {
       description:
         'Route between two places: distance (km) and duration by car, bike, foot or public transport (transit: up to 3 ' +
         'connections with lines and transfers, from `depart`, default now). from / to = place name or "lat,lon". ' +
+        'Times: tell the user the *_local / train_* / departs / arrives values (local time, `timezone`) — never the ISO ' +
+        '`departure` (UTC, only for open_connections). `departure_local` / `arrival_local` are door to door, as the map lists them ' +
+        '(incl. walking to / from the stations); `train_departs` / `train_arrives` are the trains\' own times — name which you give. ' +
         'The route is also loaded into the Map widget of the open Today page (`shown`); the answer carries the `link` as well — ' +
         'give it to the user (app URL + link). If a name was ambiguous, `from` / `to` list `ambiguous` alternatives.',
       input: {
@@ -106,7 +152,7 @@ module.exports = (z, { api }) => {
         // Transit: one fixed time for the answer and the link, so the widget shows exactly these connections
         let when;
         if (mode === 'transit') {
-          const d = depart ? new Date(depart) : new Date();
+          const d = depart ? parseTime(depart) : new Date();
           if (Number.isNaN(d.getTime())) throw new Error('depart must be an ISO date / time');
           d.setSeconds(0, 0);   // the widget's time field has minute resolution — same request on both sides
           when = d.toISOString().replace(/\.\d{3}Z$/, 'Z');
@@ -131,8 +177,14 @@ module.exports = (z, { api }) => {
       },
       run: async ({ from, to, depart, show }) => {
         const a = await resolve(from, 'from'), b = await resolve(to, 'to');
+        let when;
+        if (depart) {
+          const d = parseTime(depart);
+          if (Number.isNaN(d.getTime())) throw new Error('depart must be an ISO date / time');
+          when = d.toISOString().replace(/\.\d{3}Z$/, 'Z');
+        }
         const modes = await Promise.all(MODES.map(m =>
-          calc(a, b, m, depart).then(r => r.connections ? { ...r, connections: r.connections.slice(0, 1).map(({ legs, ...c }) => c) } : r,
+          calc(a, b, m, when).then(r => r.connections ? { ...r, connections: r.connections.slice(0, 1).map(({ legs, ...c }) => c) } : r,
             e => ({ mode: m, unavailable: e.message }))));
         const link = routeLink(a, b, 'car');
         return ok({ from: place(a, { ambiguous: a.ambiguous }), to: place(b, { ambiguous: b.ambiguous }), modes, link, shown: await push(link, show) });
@@ -162,13 +214,13 @@ module.exports = (z, { api }) => {
       input: {
         from: z.string().min(2).max(200).describe('Start: place name / address or "lat,lon" (as in get_route)'),
         to: z.string().min(2).max(200).describe('Destination: place name / address or "lat,lon" (as in get_route)'),
-        departures: z.array(z.string().max(40)).min(1).max(3).describe('`departure` of each selected connection (ISO), in the order to show'),
+        departures: z.array(z.string().max(40)).min(1).max(3).describe('`departure` (the ISO value, not the local time) of each selected connection, in the order to show'),
         show,
       },
       run: async ({ from, to, departures, show }) => {
         const times = [];
         for (const t of departures) {
-          const d = new Date(t);
+          const d = parseTime(t);
           if (Number.isNaN(d.getTime())) throw new Error(`Invalid departure "${t}" — use the ISO \`departure\` from get_route`);
           const iso = d.toISOString().replace(/\.\d{3}Z$/, 'Z');
           if (!times.includes(iso)) times.push(iso);
@@ -202,7 +254,7 @@ module.exports = (z, { api }) => {
           if (!from || !to) throw new Error('Give place, or from and to');
           const p = { map: 'route', from, to, mode };
           if (mode === 'transit' && depart) {
-            const d = new Date(depart);
+            const d = parseTime(depart);
             if (Number.isNaN(d.getTime())) throw new Error('depart must be an ISO date / time');
             d.setSeconds(0, 0);
             p.depart = d.toISOString().replace(/\.\d{3}Z$/, 'Z');
