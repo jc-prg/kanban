@@ -309,7 +309,7 @@ A local HTTP server plays the chatbot service (records method, URL, headers, bod
 | # | Test | Expected |
 |---|---|---|
 | CB-1 | No `CHATBOT_URL` | `widget.js` 404, `/api/chat/config` 503 (`CHATBOT_URL` in detail), service not called |
-| CB-2 | Widget files without login | 200 from the service, no `X-Api-Key` / `X-Chat-Mcp-Key` sent, ETag / Cache-Control passed, 304 on `If-None-Match`; other chat routes 401 |
+| CB-2 | Widget files without login | 200 from the service, no `X-Api-Key` / `X-Chat-Mcp-Key` sent, ETag / Cache-Control passed, 304 on `If-None-Match`; `settings.js` public too (404 without `CHATBOT_URL`, CB-1); other chat routes 401 |
 | CB-3 | Chat request with app key + forged `X-Chat-Mcp-Key` / `Authorization` | Service gets `CHATBOT_API_KEY` and the real `internalKey()`; no Authorization / cookie; query kept |
 | CB-4 | `POST /chat/message` | JSON body forwarded; service status + JSON (409) passed back |
 | CB-5 | `DELETE /chat/job/:id`, `PUT /chat/config` | Same method + path at the service, DELETE without body |
@@ -482,6 +482,7 @@ Run against a live server (local or CI Docker Compose). Each test file gets a fr
 | E-N-12 | Rename folder → reload → new name persists (regression: was reverting before fix) |
 | E-N-13 | Drag page into adjacent folder → reload → page nested inside folder (regression: move was lost before fix) |
 | E-N-14 | `[[Page Title]]` in note description → preview renders clickable link → click opens target page |
+| E-N-16 | × in the notes sidebar header (`#notesCloseBtn`) closes the sidebar like the toggle button |
 
 ### 3.7 Attachment uploads (`attachments.spec.js`)
 

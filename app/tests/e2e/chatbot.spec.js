@@ -6,7 +6,7 @@
  * kanban checkout) and every /api/chat/* call is mocked with page.route — no chatbot container, no Claude.
  * Skipped when the chatbot repo is not checked out.
  *
- * Scenarios: E-CB-1 … E-CB-8
+ * Scenarios: E-CB-1 … E-CB-9
  */
 const { test, expect } = require('@playwright/test');
 const fs   = require('fs');
@@ -16,6 +16,7 @@ const AUTH_STATE  = path.join(__dirname, '.auth-state.json');
 const CHATBOT_SRC = process.env.CHATBOT_SRC || path.resolve(__dirname, '../../../../chatbot');
 const WIDGET_JS   = path.join(CHATBOT_SRC, 'widget', 'chat-widget.js');
 const WIDGET_CSS  = path.join(CHATBOT_SRC, 'widget', 'chat-widget.css');
+const SETTINGS_JS = path.join(CHATBOT_SRC, 'widget', 'chat-settings.js');
 
 test.skip(!fs.existsSync(WIDGET_JS), `chatbot repo not found at ${CHATBOT_SRC} (set CHATBOT_SRC)`);
 
@@ -30,6 +31,7 @@ async function mockChat(page, state) {
     const json = body => r.fulfill({ json: body });
     if (p === 'widget.js')  return r.fulfill({ body: fs.readFileSync(WIDGET_JS),  contentType: 'text/javascript' });
     if (p === 'widget.css') return r.fulfill({ body: fs.readFileSync(WIDGET_CSS), contentType: 'text/css' });
+    if (p === 'settings.js') return r.fulfill({ body: fs.readFileSync(SETTINGS_JS), contentType: 'text/javascript' });
     if (p === 'config' && r.request().method() === 'PUT') {
       state.put = JSON.parse(r.request().postData());
       return json({ ...(state.config || {}), enabled: true });
@@ -54,6 +56,12 @@ async function mockChat(page, state) {
     }
     if (p === 'reset') { state.history = []; state.rev += 1; return json({ rev: state.rev, history: [], pending: null, timeout_s: 1800 }); }
     if (p === 'log') return json({ entries: [] });
+    if (p === 'system-prompt') return json({ template: 'You help with {{app_url}}.', values: { app_url: 'http://x/' }, chars: 22 });
+    if (p === 'config/test') {
+      state.test = JSON.parse(r.request().postData());
+      return json({ ok: true, checks: [{ key: 'container', label: 'Container', ok: true, detail: 'running' },
+                                      { key: 'ollama_proxy', label: 'Ollama proxy', ok: false, detail: 'refused', hint: 'Start `ollama`' }] });
+    }
     return r.fulfill({ status: 404, json: { detail: 'not mocked' } });
   });
 }
@@ -107,7 +115,9 @@ test.describe('chat bot widget', () => {
     expect(state.sent[0]).toMatchObject({ message: 'How many boards?', context: { view: 'today', area: 'Today' } });
     expect(state.sent[0].app_url).toMatch(/^http:\/\/localhost:\d+\/$/);
     expect(state.sent[0].context.url).toMatch(/^http:\/\/localhost:\d+\/today/);   // page URL (no card / note open)
-    // "New" clears the conversation for everyone (POST /reset)
+    // "New" clears the conversation for everyone (POST /reset); default width 360 px < 455: in the burger menu
+    await expect(page.locator('.cv-chat-hactions #cv-chat-clear')).toBeAttached();
+    await page.locator('#cv-chat-burger').click();
     await page.locator('#cv-chat-clear').click();
     await expect(page.locator('.cv-msg.assistant')).toHaveCount(0);
   });
@@ -123,10 +133,39 @@ test.describe('chat bot widget', () => {
       pad: parseFloat(getComputedStyle(document.body).paddingRight),
       w: document.getElementById('cv-chat-panel').getBoundingClientRect().width,
       top: document.getElementById('cv-chat-panel').getBoundingClientRect().top,
+      hdr: document.querySelector('body > header').getBoundingClientRect(),
     }));
     expect(Math.round(r.pad)).toBe(Math.round(r.w));
     expect(r.w).toBeLessThanOrEqual(Math.floor(1600 / 3));
-    expect(r.top).toBe(0);
+    // the column starts below the app header, which keeps the full window width above it
+    expect(r.hdr.bottom).toBeGreaterThan(0);
+    expect(Math.round(r.top)).toBe(Math.round(r.hdr.bottom));
+    expect(Math.round(r.hdr.right)).toBe(1600);
+  });
+
+  test('E-CB-9 docked chat + notes sidebar on a board: both start below the app header with equally high headers', async ({ page, request }) => {
+    const board = 'e2e-chatnotes';
+    await request.post(`/api/boards/${board}`);
+    try {
+      await page.setViewportSize({ width: 1800, height: 900 });
+      await mockChat(page, {});
+      await page.addInitScript(() => localStorage.setItem('kb_chat_ui', JSON.stringify({ open: true, dock: true, dockW: 500 })));
+      await page.goto(`/board/${board}`);
+      await expect(page.locator('#cv-chat-panel')).toHaveClass(/cv-docked/);
+      const toggle = page.locator('#notesToggleBtn');
+      await toggle.waitFor({ state: 'visible' });
+      if (!(await page.locator('#notesSidebar').evaluate(el => el.classList.contains('notes-sidebar--open')))) await toggle.click();
+      await expect(page.locator('#notesSidebar')).toHaveClass(/notes-sidebar--open/);
+      const r = await page.evaluate(() => {
+        const box = sel => document.querySelector(sel).getBoundingClientRect();
+        return { hdr: box('body > header'), chat: box('#cv-chat-header'), notes: box('.notes-sidebar-header') };
+      });
+      expect(Math.round(r.chat.top)).toBe(Math.round(r.hdr.bottom));
+      expect(Math.round(r.notes.top)).toBe(Math.round(r.hdr.bottom));
+      expect(Math.round(r.notes.height)).toBe(Math.round(r.chat.height));
+    } finally {
+      await request.delete(`/api/boards/${board}`).catch(() => {});
+    }
   });
 
   test('E-CB-7 phone: fullscreen chat, only model + burger in the header, hidden while a modal is open', async ({ page }) => {
@@ -208,6 +247,14 @@ test.describe('chat bot widget — open dialogs', () => {
     await expect(page.getByTestId('chatbot-claude-ok')).toBeHidden();
     await page.getByTestId('chatbot-save').click();
     await expect.poll(() => state.put).toMatchObject({ claude_enabled: false, ollama: { enabled: true, timeout: 300, tools: true, file_mode: 'session' } });
+    // form from the chatbot service (/api/chat/settings.js): the app's classes, prompt from the template, per-group test
+    await expect(page.getByTestId('chatbot-save')).toHaveClass(/\bbtn-accent\b/);
+    await expect(page.getByTestId('chatbot-prompt')).toHaveValue('You help with http://x/.');
+    await page.getByTestId('chatbot-ollama-test').click();
+    await expect(page.getByTestId('chatbot-ollama-result')).toContainText('Ollama proxy');
+    await expect(page.getByTestId('chatbot-ollama-result')).not.toContainText('Container');
+    await expect(page.getByTestId('chatbot-ollama-result')).toHaveClass(/settings-webdav-result--err/);
+    expect(state.test).toMatchObject({ ollama_url: '' });
   });
 });
 
@@ -218,7 +265,7 @@ test.describe('chat bot widget — signed out', () => {
     await mockChat(page, {});
     await page.goto('/today');
     await expect(page.locator('#loginBackdrop')).toBeVisible();
-    await expect(page.locator('body')).toHaveClass(/kb-chat-hidden/);
+    await expect(page.locator('body')).toHaveClass(/cv-chat-host-hidden/);
     await expect(page.locator('#cv-chat-bubble')).toBeHidden();
   });
 
@@ -230,10 +277,10 @@ test.describe('chat bot widget — signed out', () => {
       document.getElementById('loginBackdrop').style.display = 'none';
       document.getElementById('twoFactorBackdrop').style.display = 'flex';
     });
-    await expect(page.locator('body')).toHaveClass(/kb-chat-hidden/);
+    await expect(page.locator('body')).toHaveClass(/cv-chat-host-hidden/);
     await expect(page.locator('#cv-chat-bubble')).toBeHidden();
     await expect(page.locator('#cv-chat-panel')).toBeHidden();
     await page.evaluate(() => { document.getElementById('twoFactorBackdrop').style.display = 'none'; });
-    await expect(page.locator('body')).not.toHaveClass(/kb-chat-hidden/);
+    await expect(page.locator('body')).not.toHaveClass(/cv-chat-host-hidden/);
   });
 });

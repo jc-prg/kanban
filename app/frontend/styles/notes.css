@@ -56,7 +56,11 @@
 
 /* Header: bar and colours from .panel-hdr; title and buttons like a widget header (.today-tile-title,
    .today-tile-btn) */
-.notes-sidebar-header { gap: 2px; white-space: nowrap; }
+/* .panel-hdr (panel.css, loaded later) sets padding / min-height: the double class wins. Height --kb-side-hdr-h
+   (36 px) like the chat header next to it (chatbot.css) */
+.notes-sidebar-header { white-space: nowrap; }
+/* gap 4 px between the buttons like the chat header icons (.cv-chat-hicons) */
+.notes-sidebar-header.panel-hdr { gap: 4px; box-sizing: border-box; min-height: var(--kb-side-hdr-h, 36px); padding-top: 4px; padding-bottom: 4px; }
 
 .notes-sidebar-label {
   font-family: 'Syne', sans-serif;
@@ -69,28 +73,41 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
+/* WebDAV board: network-folder icon before "Notes" (notes.js) */
+.notes-sidebar-label svg { margin-right: 7px; vertical-align: -1px; }
 
 .notes-sidebar-add-btn {
+  /* formatted like the chat widget's header icons (.cv-chat-hicons > .cv-mi): 16 px icon, 4 px padding, square-ish
+     4 px corners, muted header colour, faint tint on hover */
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 26px;
+  width: 24px;
   height: 24px;
   flex-shrink: 0;
-  padding: 0;
+  padding: 4px;
   background: none;
   border: none;
-  color: var(--text-muted);
+  color: color-mix(in srgb, var(--text) 60%, transparent);
   cursor: pointer;
-  font-size: 0.9rem;
+  font-size: 16px;
   line-height: 1;
-  border-radius: 6px;
-  opacity: 0.6;
-  transition: color 0.15s, background 0.15s, opacity 0.15s;
+  border-radius: 4px;
+  transition: color 0.15s, background 0.15s;
 }
+.notes-sidebar-add-btn svg { width: 16px; height: 16px; }
+#notesSyncBtn svg { width: 13px; height: 13px; }   /* the sync arrow reads larger than the other icons */
+#notesAddFolderBtn svg { width: 14px; height: 14px; }   /* the folder fills its box more than the line icons */
+/* Close "×" like the chat header's #cv-chat-close (chat-widget.css): text glyph 22 px, a little apart from the icons */
+.notes-sidebar-close-btn {
+  display: block; flex-shrink: 0; margin-left: 10px; padding: 0 4px;   /* + the 4 px gap = 14 px, as in the chat header */
+  background: none; border: none; cursor: pointer;
+  font-size: 22px; line-height: 1;
+  color: color-mix(in srgb, var(--text) 70%, transparent);
+}
+.notes-sidebar-close-btn:hover, .notes-sidebar-close-btn:focus-visible { color: var(--text); outline: none; }
 
-.notes-sidebar-header:hover .notes-sidebar-add-btn { opacity: 1; }
-.notes-sidebar-add-btn:hover { color: var(--text); background: var(--surface2); }
+.notes-sidebar-add-btn:hover, .notes-sidebar-add-btn:focus-visible { color: var(--text); background: color-mix(in srgb, var(--text) 10%, transparent); outline: none; }
 
 .notes-sync-btn--spinning {
   animation: notes-spin 0.8s linear infinite;
@@ -331,15 +348,7 @@
   border-bottom-color: var(--accent);
 }
 
-/* ---- Sidebar font-size toggle button ---- */
-.notes-font-btn {
-  font-family: 'Syne', sans-serif;
-  font-weight: 700;
-  font-size: 0.72rem;
-  transition: color 0.12s, background 0.12s, font-size 0.15s;
-}
-.notes-sidebar--font-md .notes-font-btn { font-size: 0.88rem; }
-.notes-sidebar--font-lg .notes-font-btn { font-size: 1.05rem; }
+/* ---- Sidebar font-size toggle button: the chat widget's font-size icon (two A, inline SVG in index.html) ---- */
 
 /* Font size overrides for sidebar tree titles */
 .notes-sidebar--font-md .notes-item-title,

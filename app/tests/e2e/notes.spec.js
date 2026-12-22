@@ -4,7 +4,7 @@
  *
  * Tests the notes sidebar tree, page/folder creation, editing, attachments,
  * linked cards, drag-to-reorder, and ZIP export.
- * Scenarios: E-N-1 … E-N-15
+ * Scenarios: E-N-1 … E-N-16
  */
 const { test, expect } = require('@playwright/test');
 const path = require('path');
@@ -521,5 +521,12 @@ test.describe('3.6 Notes sidebar', () => {
     ]);
 
     expect(download.suggestedFilename()).toMatch(/\.zip$/);
+  });
+
+  test('E-N-16: the × in the sidebar header closes the notes sidebar (like the toggle button)', async ({ page }) => {
+    await openSidebar(page);
+    await page.locator('#notesCloseBtn').click();
+    await expect(page.locator('#notesSidebar')).not.toHaveClass(/notes-sidebar--open/);
+    await expect(page.locator('#notesToggleBtn')).not.toHaveClass(/\bopen\b/);
   });
 });

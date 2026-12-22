@@ -41,7 +41,9 @@
   --chat-font: 'DM Mono', monospace;
   --chat-mono: 'DM Mono', monospace;
   --chat-shadow: 0 16px 48px rgba(0, 0, 0, 0.45);
-  --chat-dock-top: 0px;          /* docked column: full height next to the app (the header moves aside) */
+  /* docked column: starts below the app header (its bottom edge, measured by chatbot-host.js → --kb-header-h) */
+  --chat-dock-top: var(--kb-header-h, 0px);
+  --kb-side-hdr-h: 36px;         /* chat header = notes sidebar header = fullscreen bars next to the docked chat */
 }
 @media (prefers-color-scheme: light) {
   :root {
@@ -54,9 +56,19 @@
 }
 
 /* Header: panel.css's tinted bar (.panel-hdr sets --hdr-bg on the element itself) */
-#cv-chat-header.panel-hdr { --chat-header-bg: var(--hdr-bg); padding: 8px 10px 8px 14px; min-height: 40px; }
-#cv-chat-header .cv-chat-brand { font-family: 'Syne', sans-serif; font-weight: 800; font-size: 14px; letter-spacing: -0.02em; color: var(--text); }
-#cv-chat-header .panel-hdr-title { color: var(--text); }
+/* Height --kb-side-hdr-h (36 px) like the notes sidebar header (notes.css), so the two bars line up side by side */
+#cv-chat-header.panel-hdr {
+  --chat-header-bg: var(--hdr-bg);
+  box-sizing: border-box; padding: 4px 10px 4px 14px; min-height: var(--kb-side-hdr-h, 36px);
+}
+/* "Assistant" in the notes sidebar label's type (.notes-sidebar-label, notes.css); colour from .panel-hdr-title
+   (the widget adds the class, panel.css / skins colour it like every header title) */
+#cv-chat-header .cv-chat-brand {
+  font-family: 'Syne', sans-serif; font-size: 0.7rem; font-weight: 700; letter-spacing: 0.09em; text-transform: uppercase;
+}
+/* Burger: smaller icon (16 px like the header icons) */
+#cv-chat-burger { padding: 4px; margin: 0 0 0 -6px; }
+#cv-chat-burger svg { width: 16px; height: 16px; }
 #cv-chat-header #cv-chat-model { border-bottom-color: color-mix(in srgb, var(--text-muted) 50%, transparent); }
 
 /* Round button in the accent colour, like the app's own primary actions */
@@ -86,11 +98,20 @@
 /* Message area: own, lighter background, so the answer bubbles stand out */
 #cv-chat-messages { background: var(--chat-messages-bg); }
 
-/* Docked column: the app shrinks by the column's width (the widget sets --chat-dock-r / -l on <body>) */
+/* Docked column: the app shrinks by the column's width (the widget sets --chat-dock-r / -l on <body>) — except the
+   app header, which keeps the full window width above the column */
 body.cv-chat-docked { padding-right: var(--chat-dock-r, 0px); padding-left: var(--chat-dock-l, 0px); }
+body.cv-chat-docked > header {
+  margin-right: calc(-1 * var(--chat-dock-r, 0px));
+  margin-left: calc(-1 * var(--chat-dock-l, 0px));
+}
+/* Fullscreen views (Stickies / Map tile, calendar / mail full-screen mode) cover the app header: the column runs
+   the full height again, so its header lines up with theirs (--kb-side-hdr-h bars below) */
+body:has(#today .today-tile.today-tile--fs),
+:root.views-fs body:is(.calview-open, .mailview-open) { --chat-dock-top: 0px; }
 /* Settings open and the chat not docked (floating panel / bubble): the settings dialog overlaps the chat */
-body.kb-settings-open #cv-chat-panel:not(.cv-docked),
-body.kb-settings-open #cv-chat-bubble { z-index: 90; }
+body.cv-chat-host-overlap #cv-chat-panel:not(.cv-docked),
+body.cv-chat-host-overlap #cv-chat-bubble { z-index: 90; }
 #cv-chat-panel.cv-docked { z-index: 250; }   /* above the card / note modals (200), below dialogs (300) */
 /* …and every modal centres in the window width without the chat column: overlays (.modal-backdrop — card / note
    editors, detail panel, settings, dialogs, attachment viewer) get the column as extra padding, native <dialog>s
@@ -99,9 +120,9 @@ body.cv-chat-docked .modal-backdrop {
   padding-right: calc(var(--safe-right, 0px) + var(--chat-dock-r, 0px));
   padding-left: calc(var(--safe-left, 0px) + var(--chat-dock-l, 0px));
 }
-/* Login / 2FA shown: the chat is hidden (body.kb-chat-hidden), so the column's space is gone too — the app uses the
+/* Login / 2FA shown: the chat is hidden (body.cv-chat-host-hidden), so the column's space is gone too — the app uses the
    full width again and the login dialogs centre in the whole window */
-body.cv-chat-docked.kb-chat-hidden { padding-right: 0; padding-left: 0; }
+body.cv-chat-docked.cv-chat-host-hidden { padding-right: 0; padding-left: 0; }
 body.cv-chat-docked :is(#loginBackdrop, #twoFactorBackdrop).modal-backdrop {
   padding-right: var(--safe-right, 0px);
   padding-left: var(--safe-left, 0px);
@@ -110,9 +131,9 @@ body.cv-chat-docked :is(#loginBackdrop, #twoFactorBackdrop).modal-backdrop {
 body.cv-chat-docked #today :is(.today-col, .today-more-tiles) > .today-tile.today-tile--fs {
   right: var(--chat-dock-r, 0px); left: var(--chat-dock-l, 0px);
 }
-/* …and their header bars match the chat header (43 px, no rounded corners) so the two bars line up */
+/* …and their header bars match the chat header (--kb-side-hdr-h, no rounded corners) so the two bars line up */
 body.cv-chat-docked #today :is(.today-col, .today-more-tiles) > .today-tile.today-tile--fs > .today-tile-header {
-  box-sizing: border-box; min-height: 43px; border-radius: 0;
+  box-sizing: border-box; min-height: var(--kb-side-hdr-h, 36px); border-radius: 0;
 }
 /* Glass skin: statusbar.css flattens these bars for the iOS status bar — with the chat docked they show the glass header like the chat's own */
 :root[data-skin="glass"] body.cv-chat-docked #today :is(.today-col, .today-more-tiles) > .today-tile.today-tile--fs > .today-tile-header,
@@ -123,7 +144,7 @@ body.cv-chat-docked #today :is(.today-col, .today-more-tiles) > .today-tile.toda
   backdrop-filter: blur(10px) saturate(160%);
 }
 body.cv-chat-docked.calview-open :is(#calView, #mailView) > .calview-bar,
-body.cv-chat-docked.mailview-open :is(#calView, #mailView) > .calview-bar { box-sizing: border-box; min-height: 43px; border-radius: 0; }
+body.cv-chat-docked.mailview-open :is(#calView, #mailView) > .calview-bar { box-sizing: border-box; min-height: var(--kb-side-hdr-h, 36px); border-radius: 0; }
 :root.views-fs body.cv-chat-docked :is(.calview, .mailview) {
   right: var(--chat-dock-r, 0px); left: var(--chat-dock-l, 0px);
 }
@@ -132,26 +153,16 @@ body.cv-chat-docked dialog[open] { right: var(--chat-dock-r, 0px); left: var(--c
    on Today it sits in the page flow and shrinks with the body padding */
 body.cv-chat-docked #dashboard.dashboard--board { right: var(--chat-dock-r, 0px); left: var(--chat-dock-l, 0px); }
 
-/* Login dialog open (not signed in): no chat (chatbot-host.js) */
-body.kb-chat-hidden :is(#cv-chat-bubble, #cv-chat-panel, #cv-chat-side, #cv-chat-offline-tip) { display: none !important; }
-
 /* Phones: the bubble stays clear of the iOS home indicator */
 @media (max-width: 600px) {
   #cv-chat-bubble { bottom: calc(16px + env(safe-area-inset-bottom, 0px)); right: 16px; }
 }
-/* Phones (same query as the widget's "compact" mode): while a card / note page / other modal is open, no bubble and no
-   panel (body.kb-modal-open, chatbot-host.js) — they come back when the modal closes */
-@media (max-width: 600px), (pointer: coarse) and (max-height: 640px) {
-  body.kb-modal-open :is(#cv-chat-bubble, #cv-chat-panel, #cv-chat-side, #cv-chat-offline-tip) { display: none !important; }
-}
-
-/* Print: no chat */
-@media print {
-  #cv-chat-bubble, #cv-chat-panel, #cv-chat-side, #cv-chat-offline-tip { display: none !important; }
-}
+/* Hiding the chat over the login / 2FA dialog (body.cv-chat-host-hidden), on phones while a modal is open
+   (body.cv-chat-host-modal) and in print: rules in the widget's CSS (ChatbotHost.hideWhenVisible / modalSelector) */
 
 /* Settings → Chat bot: diagnosis stages and the read-only system prompt */
 #chatbotSection .settings-item-info { margin-bottom: 8px; }
+#chatbotSection .settings-item { padding-top: 8px; padding-bottom: 8px; }
 .chatbot-checks { display: flex; flex-direction: column; gap: 6px; }
 .chatbot-check { display: grid; grid-template-columns: 1.2em 9em 1fr; gap: 2px 8px; align-items: baseline; color: var(--text); }
 .chatbot-check--ok  .chatbot-check-icon { color: var(--unread); }
@@ -172,6 +183,6 @@ body.kb-chat-hidden :is(#cv-chat-bubble, #cv-chat-panel, #cv-chat-side, #cv-chat
 .chatbot-group > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
 .chatbot-group-ok { margin-left: auto; color: var(--unread); font-weight: 700; }
 .chatbot-group-ok[hidden] { display: none; }
-.chatbot-group-body { padding: 4px 12px 12px; border-top: 1px solid var(--border); }
+.chatbot-group-body { padding: 8px 12px 16px; border-top: 1px solid var(--border); }
 .chatbot-save-row { align-items: center; gap: 16px; }
 .chatbot-group-body > .settings-item { margin-bottom: 6px; }   /* Use Claude / Use Ollama / Tools / Skills boxes */

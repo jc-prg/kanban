@@ -54,6 +54,7 @@ describe('chat bot proxy (/api/chat/*)', () => {
   it('CB-1: without CHATBOT_URL the widget files are 404 and the chat API 503 (feature off)', async () => {
     delete process.env.CHATBOT_URL
     await request(app).get('/api/chat/widget.js').expect(404)
+    await request(app).get('/api/chat/settings.js').expect(404)
     const r = await request(app).get('/api/chat/config').set('x-api-key', APP_KEY).expect(503)
     expect(r.body.detail).toMatch(/CHATBOT_URL/)
     expect(seen).toHaveLength(0)
@@ -71,7 +72,11 @@ describe('chat bot proxy (/api/chat/*)', () => {
     expect(seen[0].headers['x-api-key']).toBeUndefined()
     expect(seen[0].headers['x-chat-mcp-key']).toBeUndefined()
     await request(app).get('/api/chat/widget.js').set('If-None-Match', '"abc"').expect(304)
-    // only the two widget files are public
+    // the settings form (window.cvChatSettings) is public like the widget, without keys
+    await request(app).get('/api/chat/settings.js').expect(200)
+    expect(seen.at(-1).url).toBe('/api/chat/settings.js')
+    expect(seen.at(-1).headers['x-api-key']).toBeUndefined()
+    // only the widget files are public
     await request(app).get('/api/chat/history').expect(401)
   })
 

@@ -3,8 +3,8 @@
  * Chat bot: the shared chatbot service (chatbot repo, own container, profile "kanban") behind /api/chat/*.
  * Express is the auth bridge (in the CV-App nginx does this):
  *
- * - `widgetRouter` (mounted before `authenticate`): GET /api/chat/widget.js + widget.css — the widget's code
- *   and stylesheet from the service, no data. 404 while the chat bot is not configured, so no widget appears.
+ * - `widgetRouter` (mounted before `authenticate`): GET /api/chat/widget.js + widget.css + settings.js — the
+ *   widget's code and stylesheet and the settings form (window.cvChatSettings) from the service, no data. 404 while the chat bot is not configured, so no widget appears.
  * - `chatRouter` (after `authenticate`, i.e. session or .env API_KEY; access keys get 403 because /chat/* is not
  *   in api-keys.js ROUTES): every other /api/chat/* request is forwarded with the service key `X-Api-Key:
  *   CHATBOT_API_KEY` and `X-Chat-Mcp-Key` = the internal access key (api-keys.js internalKey, memory only)
@@ -15,7 +15,7 @@
 const express = require('express');
 const { internalKey } = require('../../../backend/api-keys');
 
-const WIDGET_FILES = new Set(['widget.js', 'widget.css']);
+const WIDGET_FILES = new Set(['widget.js', 'widget.css', 'settings.js']);
 // /message returns at once (the job runs in the service); the slowest call is the status diagnosis (≤ 40 s + MCP)
 const TIMEOUT_MS = 90 * 1000;
 // Response headers passed back to the browser

@@ -175,7 +175,7 @@ function initNotes(cfg) {
     const labelEl  = document.getElementById('notesSidebarLabel');
     const syncBtn  = document.getElementById('notesSyncBtn');
     if (labelEl) labelEl.innerHTML = webdavOn
-      ? (_icons.svgNetworkFolder ? _icons.svgNetworkFolder(12, 12) : '') + '\u00a0Notes'
+      ? (_icons.svgNetworkFolder ? _icons.svgNetworkFolder(12, 12) : '') + 'Notes'   // gap: notes.css
       : 'Notes';
     if (syncBtn)  syncBtn.style.display = webdavOn ? '' : 'none';
   }
@@ -2114,6 +2114,7 @@ function initNotes(cfg) {
     document.getElementById('notesAddFolderBtn')?.addEventListener('click', () => addNoteFolder(null));
     document.getElementById('notesSidebarFontBtn')?.addEventListener('click', toggleNotesFontSize);
     document.getElementById('notesSyncBtn')?.addEventListener('click', syncNotesWithWebdav);
+    document.getElementById('notesCloseBtn')?.addEventListener('click', () => { if (notesSidebarOpen) toggleNotesSidebar(); });
 
     document.getElementById('noteToggleLink')        ?.addEventListener('click', () => toggleNoteSection('noteLinkSection',        'noteToggleLink'));
     document.getElementById('noteToggleLinkedCards') ?.addEventListener('click', () => toggleNoteSection('noteLinkedCardsSection', 'noteToggleLinkedCards'));
