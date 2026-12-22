@@ -56,3 +56,4 @@ The app is then reachable at `https://subdomain.domain.de/folder/`. The MCP endp
 - WebDAV sync: sync notes with a WebDAV server (e.g. Nextcloud) per board — credentials stored server-side
 - Webhook trigger: configure a URL and label per board; fires a server-side HTTP request and shows the response
 - Auto-save (debounced 600 ms); print view for cards and notes
+- **Chat bot** (optional) — assistant (Claude, Ollama) working with boards, notes, mail and calendar through the app's MCP endpoint; the chatbot service lives in a separate repository: [jc-prg/chatbot-proxies](https://github.com/jc-prg/chatbot-proxies)
