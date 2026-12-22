@@ -81,15 +81,7 @@ function isTextType(type, name = "") {
   return (!type || /^application\/octet-stream/i.test(type)) && TEXT_EXT.test(name);
 }
 
-const IMAGE_TYPES = /^image\/(png|jpe?g|gif|webp)$/i;
 const MAX_UPLOAD_BYTES = 10 * 1024 * 1024;
-
-/** Like `ok`, plus extra MCP content blocks (e.g. an image the model can see). */
-function okWithContent(data, extra = []) {
-  const r = ok(data);
-  r.content.push(...extra);
-  return r;
-}
 
 /**
  * Uploads a file from `text`, `base64` or `url` (exactly one; url = fetched by the server, so large files such as
@@ -125,33 +117,52 @@ function withAttachmentLink(text, name, link) {
   return e ? (text || '').slice(0, e.from) + e.insert + (text || '').slice(e.to) : null;
 }
 
-/** List of attachments, or one attachment's text (paged) / metadata for binaries (as_base64: the content). */
-async function attachmentAnswer(api, listPath, name, max_chars, offset, as_base64 = false) {
+// The workspace file tool that reads a downloaded file — the same tools the model uses for files attached to the chat
+const DOC_EXT  = /\.(pdf|docx?|odt|rtf|xlsx?|ods|pptx?|odp|epub)$/i;
+const VIEW_EXT = /\.(png|jpe?g|webp)$/i;
+function readHint(name, path) {
+  const tool = VIEW_EXT.test(name) ? "view_image" : DOC_EXT.test(name) ? "read_document" : "read_file";
+  return `Saved to your workspace. Read it now with ${tool} (path "${path}").`;
+}
+const BINARY_HINT = "Binary file: call again with download:true, then read it from your workspace (read_document / view_image).";
+
+/**
+ * List of attachments, or one attachment's text (paged) / metadata for binaries (+ `hint` to download). `download`: the file is saved in one
+ * piece to the chat bot's workspace (session folder or workspace root — `api.saveToWorkspace`, server to server, the
+ * bytes never pass through the model) → { name, size, type, path, link: "workspace:<path>" }.
+ */
+async function attachmentAnswer(api, listPath, name, max_chars, offset, download = false) {
   const list = await api("GET", listPath);
   const files = (Array.isArray(list) ? list : []).map(f => ({ name: f.name, size: f.size, scope: f.scope === "folder" ? "folder" : undefined }));
   if (!name) return { attachments: files };
   const f = files.find(x => x.name === name);
   if (!f) throw new Error(`Attachment "${name}" not found. Attachments: ${files.map(x => x.name).join(", ") || "none"}`);
-  if (as_base64) {
+  if (download) {
     const b = await api.raw("GET", `${listPath}/${encodeURIComponent(name)}`, { binary: true });
-    const base64 = b.buffer.toString("base64");
-    const out = { name, size: b.size, type: b.type, base64 };
-    if (IMAGE_TYPES.test(b.type)) Object.defineProperty(out, "image", { value: { type: "image", data: base64, mimeType: b.type } });
-    return out;
+    const w = await api.saveToWorkspace(name, b.buffer, b.type);
+    return { name, size: w.size, type: b.type, path: w.path, link: `workspace:${w.path}`, next: readHint(name, w.path) };
   }
   const r = await api.raw("GET", `${listPath}/${encodeURIComponent(name)}`);
-  if (r.text === null || r.text === undefined) return { name, size: f.size, type: r.type, binary: true };
+  if (r.text === null || r.text === undefined) return { name, size: f.size, type: r.type, binary: true, hint: BINARY_HINT };
   const out = { name, size: f.size, type: r.type, total_chars: r.text.length, content: r.text.slice(offset, offset + max_chars) };
   if (offset + max_chars < r.text.length) out.next_offset = offset + max_chars;
   return out;
 }
 
 
-/** attachmentAnswer as a tool result — images (as_base64) also as an image block. */
-async function attachmentResult(api, listPath, name, max_chars, offset, as_base64) {
-  const out = await attachmentAnswer(api, listPath, name, max_chars, offset, as_base64);
-  return okWithContent(out, out.image ? [out.image] : []);
+/** attachmentAnswer as a tool result. */
+async function attachmentResult(api, listPath, name, max_chars, offset, download) {
+  return ok(await attachmentAnswer(api, listPath, name, max_chars, offset, download));
 }
+
+/** The shared input / description parts of get_card_attachments / get_note_attachments. */
+const ATTACH_READ_DESC =
+  "with name: that file's text (text files, max_chars per call, next_offset to continue) or only its type for binary files. " +
+  "For PDFs, images, office files or anything large use download:true + name: the file is saved in one piece to your " +
+  "workspace (this conversation's session folder) and you get its path — then read it like a file attached to the chat " +
+  "(PDF / office: read_document, images: view_image). Never ask for the content as base64. Max 20 MB.";
+const downloadInput = z => z.boolean().optional()
+  .describe("With name: save the file to your workspace instead of reading it; returns {path, link: workspace:<path>}");
 
 /**
  * App-relative deep link (prefix with the app URL) to a card / note of a board: `board/<b>?find=<phrase>#card:<id>` opens
@@ -162,5 +173,5 @@ function boardLink(board, kind, id, find) {
   return `board/${encodeURIComponent(board)}${q ? "?" + new URLSearchParams({ find: q }) : ""}#${kind}:${encodeURIComponent(id)}`;
 }
 
-module.exports = { boardLink, newId, prune, ok, okWithContent, SNIPPET, snippet, DAY, day, inRange, excerpt, sortBy, page, isTextType,
-  attachmentAnswer, attachmentResult, attachmentUpload, withAttachmentLink };
+module.exports = { boardLink, newId, prune, ok, SNIPPET, snippet, DAY, day, inRange, excerpt, sortBy, page, isTextType,
+  attachmentAnswer, attachmentResult, attachmentUpload, withAttachmentLink, ATTACH_READ_DESC, downloadInput };

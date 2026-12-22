@@ -1,7 +1,7 @@
 'use strict';
 /** Card tools (data kind `cards`) and list_boards (offered to keys with cards or notes). */
 const { queryWords, matchesAll, fold, isSectionHeader, cardFields } = require('../../backend/text-match');
-const { boardLink, ok, snippet, DAY, day, inRange, excerpt, sortBy, page, attachmentResult, attachmentUpload, withAttachmentLink } = require('./answer');
+const { boardLink, ok, snippet, DAY, day, inRange, excerpt, sortBy, page, attachmentResult, attachmentUpload, withAttachmentLink, ATTACH_READ_DESC, downloadInput } = require('./answer');
 
 // Extra card fields get_board can include on request (`fields`)
 const CARD_EXTRA = ["description", "link", "startDate", "endDate", "location", "color", "created", "lastModified"];
@@ -194,19 +194,17 @@ module.exports = (z, { api }) => {
   },
   {
     name: "get_card_attachments", scope: "cards", write: false,
-    description:
-      "Files attached to a card as {name, size}; with name: that file's text (text files, max_chars per call, " +
-      "next_offset to continue) or only its type for binary files.",
+    description: "Files attached to a card as {name, size}; " + ATTACH_READ_DESC,
     input: {
       board:     z.string().describe("Board name as in list_boards (lowercase, e.g. \"jobs\")"),
       card_id:   z.string().describe("Card id"),
       name:      z.string().optional().describe("File name to read"),
       max_chars: z.number().int().min(100).max(50000).optional().describe("Characters per call (default 4000)"),
       offset:    z.number().int().min(0).optional().describe("Start at this character"),
-      base64:    z.boolean().optional().describe("With name: return the file's content as base64 (≤ 5 MB; images also as image)"),
+      download:  downloadInput(z),
     },
-    run: async ({ board, card_id, name, max_chars = 4000, offset = 0, base64 = false }) =>
-      attachmentResult(api, `/api/${b(board)}/cards/attachments/${encodeURIComponent(card_id)}`, name, max_chars, offset, base64 && !!name)
+    run: async ({ board, card_id, name, max_chars = 4000, offset = 0, download = false }) =>
+      attachmentResult(api, `/api/${b(board)}/cards/attachments/${encodeURIComponent(card_id)}`, name, max_chars, offset, download && !!name)
   },
   {
     name: "add_card_attachment", scope: "cards", write: true,

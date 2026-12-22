@@ -28,6 +28,12 @@ function buildServer(base, key, perms = null) {
   };
   // As routes/mcp.js (backend/url-fetch.js): the server fetches the file named by `url`
   api.fetchFile = async (url, opts) => ({ buffer: Buffer.from("IMG"), type: "image/png", name: url.split("/").pop(), opts });
+  // As routes/mcp.js (backend/url-fetch.js saveToWorkspace): recorded, answers like the chat bot's upload route
+  api.saveToWorkspace = async (name, buffer, type) => {
+    saved.push({ name, data: buffer.toString(), type });
+    if (name.startsWith("fail")) throw new Error("Saving to the workspace failed: chat bot not reachable");
+    return { path: `uploads/20261222-120000-${name}`, name, size: buffer.length };
+  };
   api.upload = async (path, name, buffer, type) => {
     const r = await fetch(`${base}${path}`, { method: "POST", headers: { "x-api-key": key }, body: { name, buffer, type } });
     const data = await r.json();
@@ -77,7 +83,8 @@ function parse(result) {
   return JSON.parse(result.content[0].text);
 }
 
-afterEach(() => vi.unstubAllGlobals());
+let saved = [];
+afterEach(() => { vi.unstubAllGlobals(); saved = []; });
 
 // ---- Fixtures ----
 
@@ -381,20 +388,50 @@ describe("get_card_attachments", () => {
     expect(fetchMock().mock.calls[2][0]).toBe(`${BASE}/api/work/cards/attachments/k1/a.md`);
     expect(t).toMatchObject({ name: "a.md", total_chars: 300, next_offset: 200 });
     expect(t.content).toHaveLength(100);
-    expect(parse(await call({ name: "b.pdf" }))).toEqual({ name: "b.pdf", size: 99, type: "application/pdf", binary: true });
+    expect(parse(await call({ name: "b.pdf" }))).toEqual({ name: "b.pdf", size: 99, type: "application/pdf", binary: true,
+      hint: expect.stringMatching(/download:true.*read_document/) });
     expect((await call({ name: "nope.txt" })).isError).toBe(true);
   });
 
-  it("base64: binary content; images also as an image block", async () => {
+  it("MCP-D1 download: the whole file goes to the workspace in one piece; the answer is only its path (no content, no base64)", async () => {
     const list = [{ name: "b.pdf", size: 3 }, { name: "p.png", size: 3 }];
-    mockFetch({ body: list }, { type: "application/pdf", text: "abc" }, { body: list }, { type: "image/png", text: "abc" });
+    mockFetch({ body: list }, { type: "application/pdf", text: "abc" }, { body: list }, { type: "image/png", text: "PNG" });
     const client = await createClient();
-    const call = a => client.callTool({ name: "get_card_attachments", arguments: { board: "work", card_id: "k1", base64: true, ...a } });
+    const call = a => client.callTool({ name: "get_card_attachments", arguments: { board: "work", card_id: "k1", download: true, ...a } });
     const pdf = await call({ name: "b.pdf" });
-    expect(parse(pdf)).toEqual({ name: "b.pdf", size: 3, type: "application/pdf", base64: "YWJj" });
+    expect(fetchMock().mock.calls[1][0]).toBe(`${BASE}/api/work/cards/attachments/k1/b.pdf`);
+    expect(parse(pdf)).toEqual({ name: "b.pdf", size: 3, type: "application/pdf",
+      path: "uploads/20261222-120000-b.pdf", link: "workspace:uploads/20261222-120000-b.pdf",
+      next: 'Saved to your workspace. Read it now with read_document (path "uploads/20261222-120000-b.pdf").' });
     expect(pdf.content).toHaveLength(1);
-    const png = await call({ name: "p.png" });
-    expect(png.content[1]).toMatchObject({ type: "image", data: "YWJj", mimeType: "image/png" });
+    expect(pdf.content[0].text).not.toMatch(/YWJj/);
+    expect(parse(await call({ name: "p.png" })).next).toMatch(/view_image/);
+    expect(saved).toEqual([{ name: "b.pdf", data: "abc", type: "application/pdf" }, { name: "p.png", data: "PNG", type: "image/png" }]);
+  });
+
+  it("MCP-D2 download: without name → the list (nothing saved); workspace error → tool error; get_note_attachments too", async () => {
+    const list = [{ name: "fail.pdf", size: 3 }, { name: "n.docx", size: 4 }];
+    mockFetch({ body: list }, { body: list }, { type: "application/pdf", text: "abc" }, { body: list }, { type: "application/msword", text: "docx" });
+    const client = await createClient();
+    const card = a => client.callTool({ name: "get_card_attachments", arguments: { board: "work", card_id: "k1", download: true, ...a } });
+    expect(parse(await card({}))).toEqual({ attachments: list });
+    expect(saved).toEqual([]);
+    const err = await card({ name: "fail.pdf" });
+    expect(err.isError).toBe(true);
+    expect(err.content[0].text).toMatch(/workspace failed/);
+    const note = parse(await client.callTool({ name: "get_note_attachments", arguments: { board: "work", page_id: "n-1", name: "n.docx", download: true } }));
+    expect(fetchMock().mock.calls[4][0]).toBe(`${BASE}/api/work/notes/attachments/n-1/n.docx`);
+    expect(note).toMatchObject({ name: "n.docx", size: 4, path: "uploads/20261222-120000-n.docx" });
+  });
+
+  it("the base64 option is gone from the attachment read tools", async () => {
+    const client = await createClient();
+    const { tools } = await client.listTools();
+    for (const n of ["get_card_attachments", "get_note_attachments"]) {
+      const t = tools.find(x => x.name === n);
+      expect(Object.keys(t.inputSchema.properties)).toContain("download");
+      expect(Object.keys(t.inputSchema.properties)).not.toContain("base64");
+    }
   });
 });
 

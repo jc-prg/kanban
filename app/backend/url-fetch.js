@@ -9,6 +9,7 @@
  *   except for hosts in the allow list: `MCP_ATTACH_URL_HOSTS` (comma-separated host names) and the host of CHATBOT_URL.
  * - `workspace:<path>` = a file of the chat bot's workspace: GET <CHATBOT_URL>/api/chat/file?path=<path> with CHATBOT_API_KEY.
  * - Size capped while streaming (`maxBytes`), 30 s timeout. The URL is never logged or returned in errors beyond its host.
+ * The other direction — an attachment saved into the chat bot's workspace — is `saveToWorkspace`.
  */
 const dns   = require('dns');
 const net   = require('net');
@@ -101,4 +102,27 @@ function fetchFileByUrl(raw, { maxBytes = 10 * 1024 * 1024, timeoutMs = 30000 } 
   });
 }
 
-module.exports = { fetchFileByUrl, isPrivateIp, resolveUrl, allowedHosts };
+/**
+ * Saves a file in one piece to the chat bot's workspace — the conversation's session folder or the workspace root,
+ * as the chat bot's file mode says: POST <CHATBOT_URL>/api/chat/upload?name=<name> (raw body, CHATBOT_API_KEY) →
+ * `uploads/<time>-<name>`. For the MCP `get_*_attachments` `download`, so the bytes never pass through the model.
+ * @returns {Promise<{ path: string, name: string, size: number }>}
+ */
+async function saveToWorkspace(name, buffer, type, { timeoutMs = 60000 } = {}) {
+  if (!chatBase()) throw new Error('download needs the chat bot\'s workspace (CHATBOT_URL) — not available here');
+  const headers = { 'Content-Type': type || 'application/octet-stream' };
+  if (process.env.CHATBOT_API_KEY) headers['x-api-key'] = process.env.CHATBOT_API_KEY;
+  let r;
+  try {
+    r = await fetch(`${chatBase()}/api/chat/upload?name=${encodeURIComponent(name)}`,
+      { method: 'POST', headers, body: buffer, signal: AbortSignal.timeout(timeoutMs) });
+  } catch (e) {
+    throw new Error(`Saving to the workspace failed: ${e.name === 'TimeoutError' ? 'timed out' : 'chat bot not reachable'}`);
+  }
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(`Saving to the workspace failed: ${typeof data.detail === 'string' ? data.detail : `HTTP ${r.status}`}`);
+  if (typeof data.path !== 'string' || !data.path) throw new Error('Saving to the workspace failed: no path returned');
+  return { path: data.path, name: data.name || name, size: Number.isInteger(data.size) ? data.size : buffer.length };
+}
+
+module.exports = { fetchFileByUrl, saveToWorkspace, isPrivateIp, resolveUrl, allowedHosts };

@@ -20,7 +20,7 @@ const { registerTools, INSTRUCTIONS, isTextType } = require('../../integrations/
 const { SCOPES } = require('../api-keys');
 const { BASE_PATH, MCP_ALLOWED_ORIGINS } = require('../config');
 const { secEvent } = require('../seclog');
-const { fetchFileByUrl } = require('../url-fetch');
+const { fetchFileByUrl, saveToWorkspace } = require('../url-fetch');
 const { version } = require('../../package.json');
 
 const router = express.Router();
@@ -56,7 +56,7 @@ function makeApi(req) {
     return data;
   };
   // Attachment downloads: the text of text files (≤ MAX_TEXT_BYTES), else only type / size (body not read)
-  // opts.binary: the whole body as `buffer` (≤ MAX_BINARY_BYTES, else an error with the size)
+  // opts.binary: the whole body as `buffer` (≤ MAX_BINARY_BYTES, else an error with the size) — for `download`
   api.raw = async (method, path, opts = {}) => {
     const r = await fetch(base + path, { method, headers: { 'x-api-key': key } });
     if (!r.ok) {
@@ -68,10 +68,10 @@ function makeApi(req) {
     if (opts.binary) {
       if (size > MAX_BINARY_BYTES) {
         await r.body?.cancel().catch(() => {});
-        throw new Error(`File too large to download via MCP (${size} bytes, max ${MAX_BINARY_BYTES})`);
+        throw new Error(`File too large to download (${size} bytes, max ${MAX_BINARY_BYTES})`);
       }
       const buffer = Buffer.from(await r.arrayBuffer());
-      if (buffer.length > MAX_BINARY_BYTES) throw new Error(`File too large to download via MCP (max ${MAX_BINARY_BYTES} bytes)`);
+      if (buffer.length > MAX_BINARY_BYTES) throw new Error(`File too large to download (max ${MAX_BINARY_BYTES} bytes)`);
       return { type, size: buffer.length, buffer };
     }
     if (!isTextType(type, decodeURIComponent(path.split('/').pop())) || size > MAX_TEXT_BYTES) {
@@ -82,6 +82,8 @@ function makeApi(req) {
   };
   // Attachment source by URL (SSRF-guarded, backend/url-fetch.js)
   api.fetchFile = fetchFileByUrl;
+  // Attachment download into the chat bot's workspace / session folder (backend/url-fetch.js)
+  api.saveToWorkspace = saveToWorkspace;
   // Attachment upload: multipart field `file`
   api.upload = async (path, name, buffer, type) => {
     const form = new FormData();
@@ -104,7 +106,7 @@ function makeApi(req) {
 }
 
 const MAX_TEXT_BYTES = 2 * 1024 * 1024;
-const MAX_BINARY_BYTES = 5 * 1024 * 1024;
+const MAX_BINARY_BYTES = 20 * 1024 * 1024;   // = the chat bot's default upload limit (CHATBOT_UPLOAD_MAX_BYTES)
 
 function jsonRpcError(res, status, message) {
   res.status(status).json({ jsonrpc: '2.0', error: { code: -32000, message }, id: null });

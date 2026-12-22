@@ -1,7 +1,7 @@
 'use strict';
 /** Note tools (data kind `notes`) — DB boards and WebDAV boards; the server picks the store. */
 const { queryWords, matchesAll, fold, noteFields, walkNotes } = require('../../backend/text-match');
-const { boardLink, newId, ok, DAY, day, inRange, excerpt, sortBy, page, attachmentResult, attachmentUpload, withAttachmentLink } = require('./answer');
+const { boardLink, newId, ok, DAY, day, inRange, excerpt, sortBy, page, attachmentResult, attachmentUpload, withAttachmentLink, ATTACH_READ_DESC, downloadInput } = require('./answer');
 
 /** A notes item by id in the tree (pages and folders). */
 function findItem(items, id) {
@@ -151,18 +151,17 @@ module.exports = (z, { api }) => {
   {
     name: "get_note_attachments", scope: "notes", write: false,
     description:
-      "Files attached to a note page as {name, size, scope} (scope folder = other files of its folder); with name: " +
-      "that file's text (text files, max_chars per call, next_offset to continue) or only its type for binary files.",
+      "Files attached to a note page as {name, size, scope} (scope folder = other files of its folder); " + ATTACH_READ_DESC,
     input: {
       board:     z.string().describe("Board name as in list_boards (lowercase, e.g. \"jobs\")"),
       page_id:   z.string().describe("Page id"),
       name:      z.string().optional().describe("File name to read"),
       max_chars: z.number().int().min(100).max(50000).optional().describe("Characters per call (default 4000)"),
       offset:    z.number().int().min(0).optional().describe("Start at this character"),
-      base64:    z.boolean().optional().describe("With name: return the file's content as base64 (≤ 5 MB; images also as image)"),
+      download:  downloadInput(z),
     },
-    run: async ({ board, page_id, name, max_chars = 4000, offset = 0, base64 = false }) =>
-      attachmentResult(api, `/api/${b(board)}/notes/attachments/${encodeURIComponent(page_id)}`, name, max_chars, offset, base64 && !!name)
+    run: async ({ board, page_id, name, max_chars = 4000, offset = 0, download = false }) =>
+      attachmentResult(api, `/api/${b(board)}/notes/attachments/${encodeURIComponent(page_id)}`, name, max_chars, offset, download && !!name)
   },
   {
     name: "add_note_attachment", scope: "notes", write: true,
