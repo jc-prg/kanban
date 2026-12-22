@@ -99,6 +99,13 @@ body.cv-chat-docked .modal-backdrop {
   padding-right: calc(var(--safe-right, 0px) + var(--chat-dock-r, 0px));
   padding-left: calc(var(--safe-left, 0px) + var(--chat-dock-l, 0px));
 }
+/* Login / 2FA shown: the chat is hidden (body.kb-chat-hidden), so the column's space is gone too — the app uses the
+   full width again and the login dialogs centre in the whole window */
+body.cv-chat-docked.kb-chat-hidden { padding-right: 0; padding-left: 0; }
+body.cv-chat-docked :is(#loginBackdrop, #twoFactorBackdrop).modal-backdrop {
+  padding-right: var(--safe-right, 0px);
+  padding-left: var(--safe-left, 0px);
+}
 /* Fullscreen widgets (Stickies / Map tile, calendar / mail full-screen mode) fill only the space the docked column leaves */
 body.cv-chat-docked #today :is(.today-col, .today-more-tiles) > .today-tile.today-tile--fs {
   right: var(--chat-dock-r, 0px); left: var(--chat-dock-l, 0px);
