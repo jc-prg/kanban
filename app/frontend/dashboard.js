@@ -296,6 +296,7 @@ function _openMailDetail(accountId, msgId, folder) {
   };
   editBtn.title = 'Open in mail view';
   editBtn.style.display = '';
+  const item = _detailItem = { type: 'mail', accountId, id: String(msgId), folder: folder || _mailAccountFolder(accountId), title: '' };
   document.getElementById('dashboardDetailTitle').textContent = 'Loading\u2026';
   body.innerHTML = '';
   detail.style.display = '';
@@ -311,6 +312,8 @@ function _openMailDetail(accountId, msgId, folder) {
     .then(msg => {
       if (!msg) { body.innerHTML = '<p class="dashboard-empty">Message not found.</p>'; return; }
       document.getElementById('dashboardDetailTitle').textContent = msg.subject;
+      item.title = msg.subject || '';
+      item.messageId = msg.messageId || '';
       if (msg.messageId) {
         const qs = new URLSearchParams({ mail: accountId, folder: folder || _mailAccountFolder(accountId), mid: msg.messageId });
         editBtn.href = `${BASE_PATH}/today?${qs}`;
@@ -1098,6 +1101,7 @@ async function _openCardDetail(board, card) {
   if (card.color) _cardTitlebar.style.setProperty('--detail-accent', card.color);
   else _cardTitlebar.style.removeProperty('--detail-accent');
 
+  _detailItem = { type: 'card', board, id: card.id, title: card.text || '' };
   document.getElementById('dashboardDetailTitle').textContent = card.text || '';
   // href kept for middle-click / new tab; a plain click edits in place (Today)
   editBtn.href = `${BASE_PATH}/board/${encodeURIComponent(board)}#card:${encodeURIComponent(card.id)}`;
@@ -1303,6 +1307,7 @@ async function _openNoteDetail(board, pageId) {
   };
   editBtn.title = 'Edit note';
   editBtn.style.display = '';
+  const item = _detailItem = { type: 'note', board, id: pageId, title: '' };
   // Marker: another panel (or a newer note) replaces the body, so a slow load then stops
   body.innerHTML = `<span hidden data-note-detail="${seq}"></span>`;
   const current = () => detail.style.display !== 'none' && !!body.querySelector(`[data-note-detail="${seq}"]`);
@@ -1330,6 +1335,7 @@ async function _openNoteDetail(board, pageId) {
     return;
   }
   document.getElementById('dashboardDetailTitle').textContent = page.title || 'Untitled';
+  item.title = page.title || '';
 
   const rows = [['Board', escHtml(board)]];
   if (path.length) rows.push(['Folder', escHtml(path.join(' / '))]);
@@ -1666,6 +1672,7 @@ function _openEventDetail(accountId, uid, webUrl, evOverride) {
   const body      = document.getElementById('dashboardDetailBody');
   const editBtn   = document.getElementById('dashboardDetailEditBtn');
   editBtn.style.display = 'none';
+  const item = _detailItem = { type: 'event', accountId, id: uid, title: '', start: '' };
   document.getElementById('dashboardDetailTitle').textContent = 'Loading\u2026';
   detail.querySelector('.dash-detail-footer')?.remove();
   body.innerHTML = '';
@@ -1678,6 +1685,8 @@ function _openEventDetail(accountId, uid, webUrl, evOverride) {
 
   function _renderEventDetail(ev) {
     document.getElementById('dashboardDetailTitle').textContent = ev.title;
+    item.title = ev.title || '';
+    item.start = ev.start || '';
     const titlebar = detail.querySelector('.dashboard-detail-titlebar');
     if (ev._color) titlebar.style.setProperty('--detail-accent', ev._color);
     else titlebar.style.removeProperty('--detail-accent');
@@ -1847,9 +1856,27 @@ function _detailFullscreen() {
 // A panel that saves on close (Stickies) registers a flush here; it runs once on the next close
 let _detailCloseHook = null;
 
+// What the detail dialog / the event edit dialog shows — the chat bot's view context (chatbot-host.js).
+// Set by _openMailDetail / _openCardDetail / _openNoteDetail / _openEventDetail (title etc. filled in once
+// loaded), cleared by _closeDetail and by panels without an item (stickies: _setDetailItem(null)).
+let _detailItem   = null;   // { type: 'mail' | 'card' | 'note' | 'event', id, title, accountId?, folder?, messageId?, board?, start? }
+let _calModalItem = null;   // event being edited in #calEventModal: { type: 'event', accountId, id, title, start, scope? }
+
+function _setDetailItem(item) { _detailItem = item; }
+
+/** The item open on top: the event edit dialog (editing: true), else the detail dialog's item; null if none. */
+function dashboardOpenItem() {
+  const modal = document.getElementById('calEventModal');
+  if (modal?.open && _calModalItem) return { ..._calModalItem, editing: true };
+  const detail = document.getElementById('dashboardDetail');
+  if (_detailItem && detail && detail.style.display !== 'none') return { ..._detailItem };
+  return null;
+}
+
 function _closeDetail() {
   const hook = _detailCloseHook;
   _detailCloseHook = null;
+  _detailItem = null;
   hook?.();
   document.getElementById('dashboardDetail').style.display = 'none';
   const modal = document.querySelector('#dashboardDetail .modal');
@@ -2358,6 +2385,7 @@ async function openCalEventModal(accountId, ev, acc, scope, prefill) {
   const recurInfo         = document.getElementById('calEventRecurInfo');
   const repeatToggleRow   = document.getElementById('calEventRepeatToggleRow');
 
+  _calModalItem = ev?.uid ? { type: 'event', accountId, id: ev.uid, title: ev.title || '', start: ev.start || '', ...(scope ? { scope } : {}) } : null;
   errEl.hidden = true; errEl.textContent = '';
   saveBtn.textContent = 'Save event'; saveBtn.disabled = false;
   _calModalOnSaved = (!ev && prefill?.onSaved) || null;

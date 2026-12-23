@@ -1085,6 +1085,7 @@ function _stkOpenDetail(sticky, { category } = {}) {
   const body    = document.getElementById('dashboardDetailBody');
   detail.querySelector('.dash-detail-footer')?.remove();
   document.getElementById('dashboardDetailEditBtn').style.display = 'none';
+  if (typeof _setDetailItem === 'function') _setDetailItem(null);   // no mail / card / note / event in the chat context
   // A previous sticky still waiting for its save goes out first
   if (_stkEdit?.timer) _stkFlush();
   _stkEdit = {

@@ -35,7 +35,70 @@
     return { id, title: page?.title || '' };
   }
 
-  /** What is open: Today or a board, open card / note (id + title), the calendar / mail overlay and the URL. */
+  const MAX_SELECTED = 30;   // uids listed of a multi-selection (the service caps each detail at 400 chars)
+
+  /** Mail view (mailViewContext, mailview.js): open message → record { type: 'mail', id: uid, title: subject };
+   *  account (only with several accounts), folder and marked uids → details (service: free-form parts of [View: …]). */
+  function addMailContext(ctx) {
+    const mv = typeof mailViewContext === 'function' ? mailViewContext() : null;
+    if (!mv) return;
+    const details = [];
+    if (mv.account) details.push(`mail account ${mv.account.label} (id ${mv.account.id})`);
+    details.push(`mail folder ${mv.folder}`);
+    if (mv.message) {
+      ctx.record = { type: 'mail', id: mv.message.uid, title: mv.message.subject };
+      if (mv.message.folder !== mv.folder) details.push(`open mail in folder ${mv.message.folder}`);
+    }
+    if (mv.selected?.length > 1) {
+      const n = mv.selected.length;
+      const more = n > MAX_SELECTED ? ` … (+${n - MAX_SELECTED})` : '';
+      details.push(`${n} mails selected, uids ${mv.selected.slice(0, MAX_SELECTED).join(',')}${more}`);
+    }
+    ctx.details = details;
+  }
+
+  /** Account part of a mail / event: only with several accounts of that kind (else the tools take the only one). */
+  function accountDetail(kind, list, id) {
+    if (!id || !Array.isArray(list) || list.length < 2) return null;
+    const label = list.find(a => a.accountId === id)?.label || id;
+    return `${kind} account ${label} (id ${id})`;
+  }
+
+  /** Item of Today's detail dialog or the event edit dialog (dashboardOpenItem, dashboard.js) → record / note,
+   *  board, details (account, folder, start) and the item's deep link where it has one. */
+  function addItemContext(ctx, item, base) {
+    const details = ctx.details || [];
+    const onBoard = () => {
+      if (!ctx.board) ctx.board = item.board;
+      else if (item.board && item.board !== ctx.board) details.push(`${item.type} on board ${item.board}`);
+    };
+    if (item.type === 'card') {
+      ctx.record = { type: 'card', id: item.id, title: item.title };
+      onBoard();
+      ctx.url = `${base}/board/${encodeURIComponent(item.board)}#card:${item.id}`;
+    } else if (item.type === 'note') {
+      ctx.note = item.title ? `${item.title} (${item.id})` : item.id;
+      onBoard();
+      ctx.url = `${base}/board/${encodeURIComponent(item.board)}#note:${item.id}`;
+    } else if (item.type === 'mail') {
+      ctx.record = { type: 'mail', id: item.id, title: item.title };
+      const acc = accountDetail('mail', typeof _mailAccountsMeta !== 'undefined' ? _mailAccountsMeta : [], item.accountId);
+      if (acc) details.push(acc);
+      if (item.folder) details.push(`mail folder ${item.folder}`);
+      if (item.messageId) ctx.url = `${base}/today?${new URLSearchParams({ mail: item.accountId, folder: item.folder || 'INBOX', mid: item.messageId })}`;
+    } else if (item.type === 'event') {
+      ctx.record = { type: 'event', id: item.id, title: item.title };
+      const acc = accountDetail('calendar', typeof _calAccountsMeta !== 'undefined' ? _calAccountsMeta : [], item.accountId);
+      if (acc) details.push(acc);
+      if (item.start) details.push(`event start ${item.start}`);
+      if (item.editing) details.push(item.scope === 'series' ? 'editing the entire series' : item.scope === 'occurrence' ? 'editing this occurrence' : 'editing the event');
+    }
+    if (details.length) ctx.details = details;
+  }
+
+  /** What is open: Today or a board, the calendar / mail overlay, the open item (topmost first: event edit dialog,
+   *  card edit / info dialog, note page, Today's detail dialog — card / note / mail / event —, the mail view's mail)
+   *  and the URL (deep link of the open card / note / mail, else the page). */
   function viewContext() {
     const board = typeof BOARD_NAME !== 'undefined' ? BOARD_NAME : null;
     const isBoard = typeof ROUTE !== 'undefined' && ROUTE === 'board';
@@ -43,15 +106,20 @@
     if (shown($('calView'))) ctx.area += ' › Calendar';
     else if (shown($('mailView'))) ctx.area += ' › Mail';
     if (board) ctx.board = board;
-    const card = openCard();
-    if (card) ctx.record = { type: 'card', ...card };
-    const note = openNote();
-    if (note) ctx.note = note.title ? `${note.title} (${note.id})` : note.id;
-    // URL of the open object (deep link, also when its dialog is open on Today), else of the page
     const base = location.origin + (typeof BASE_PATH !== 'undefined' ? BASE_PATH : '');
-    if (board && card)      ctx.url = `${base}/board/${encodeURIComponent(board)}#card:${card.id}`;
-    else if (board && note) ctx.url = `${base}/board/${encodeURIComponent(board)}#note:${note.id}`;
-    else                    ctx.url = location.href;
+    const item = typeof dashboardOpenItem === 'function' ? dashboardOpenItem() : null;
+    const card = item?.editing ? null : openCard();
+    const note = item?.editing ? null : openNote();
+    if (note) ctx.note = note.title ? `${note.title} (${note.id})` : note.id;
+    if (item?.editing) addItemContext(ctx, item, base);
+    else if (card) {
+      ctx.record = { type: 'card', ...card };
+      if (board) ctx.url = `${base}/board/${encodeURIComponent(board)}#card:${card.id}`;
+    } else if (note) {
+      if (board) ctx.url = `${base}/board/${encodeURIComponent(board)}#note:${note.id}`;
+    } else if (item) addItemContext(ctx, item, base);
+    else if (shown($('mailView'))) addMailContext(ctx);
+    if (!ctx.url) ctx.url = location.href;
     return ctx;
   }
 

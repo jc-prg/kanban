@@ -27,13 +27,14 @@
   --chat-disabled: var(--border);
   --chat-error-bg: color-mix(in srgb, var(--danger) 14%, var(--surface));
   --chat-error-fg: var(--danger);
+  --chat-error-accent: var(--danger);
   --chat-warn-bg: color-mix(in srgb, #f59e0b 14%, var(--surface));
   --chat-warn-fg: color-mix(in srgb, #b45309 60%, var(--text));
   --chat-warn-accent: #f59e0b;
   --chat-hint-bg: color-mix(in srgb, var(--accent) 10%, var(--surface));
   --chat-hint-fg: var(--text);
   --chat-ok-bg: color-mix(in srgb, var(--unread) 14%, var(--surface));
-  --chat-ok-fg: var(--text);
+  --chat-ok-fg: color-mix(in srgb, #047857 60%, var(--text));   /* green text, like --chat-warn-fg for hints */
   --chat-ok-border: var(--unread);
   --chat-info-bg: color-mix(in srgb, var(--accent) 12%, var(--surface));
   --chat-info-fg: var(--text);
@@ -50,6 +51,7 @@
     --chat-code-fg: #f2f2fa;
     --chat-shadow: 0 12px 36px rgba(0, 0, 0, 0.16);
     --chat-warn-fg: #92400e;
+    --chat-ok-fg: #065f46;
     --chat-assistant-bg: var(--surface2);
     --chat-messages-bg: var(--surface);   /* white: the grey answer bubbles stand out */
   }

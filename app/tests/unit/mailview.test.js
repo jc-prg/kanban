@@ -1,6 +1,6 @@
 'use strict'
 /**
- * Mail view unit tests — MV-1 … MV-24
+ * Mail view unit tests — MV-1 … MV-26
  *
  * mailview.js is loaded via vm.runInContext with minimal browser-global stubs.
  * Only the pure helpers are exercised (folder tree, addresses, reply fields, URL state).
@@ -484,4 +484,38 @@ test('MV-25 list rows — answered / forwarded icons only outside conversation m
   const grouped = ctx._mvListItemHtml(m, new Set())
   expect(grouped).not.toContain('mv-msg-answered')
   vm.runInContext(`_mvOpts = _mvDefaultListOpts()`, ctx)
+})
+
+test('MV-26 mailViewContext — folder; account only with several; open mail (uid, folder, subject); uids only when several are marked', () => {
+  const doc = ctx.document
+  ctx.document = { ...doc, getElementById: id => (id === 'mailView' ? { style: { display: '' } } : null) }
+  try {
+    vm.runInContext(`
+      _mvOpts = _mvDefaultListOpts(); _mvQuery = ''; _mvCompose = null;
+      _mvAccounts = [{ accountId: 'work', label: 'Work' }];
+      _mvAccountId = 'work'; _mvFolder = 'INBOX';
+      _mvMsgs = [{ id: '11', subject: 'Hello' }, { id: '12', subject: 'Offer' }, { id: '13', subject: 'Bye' }];
+      _mvSelId = null; _mvExtSel = null; _mvMsg = null; _mvChecked = new Set();
+    `, ctx)
+    expect(plain(ctx.mailViewContext())).toEqual({ folder: 'INBOX' })
+
+    vm.runInContext(`_mvAccounts.push({ accountId: 'home', label: 'Home' }); _mvSelId = '12'; _mvChecked = new Set(['12']);
+                     _mvMsg = { id: '12', subject: 'Offer (full)' }`, ctx)
+    expect(plain(ctx.mailViewContext())).toEqual({
+      folder: 'INBOX', account: { id: 'work', label: 'Work' }, message: { uid: '12', folder: 'INBOX', subject: 'Offer (full)' },
+    })
+
+    vm.runInContext(`_mvChecked = new Set(['13', '11', '12'])`, ctx)
+    expect(plain(ctx.mailViewContext().selected)).toEqual(['11', '12', '13'])   // list order
+
+    // Message of another folder (from a conversation); while composing no open mail
+    vm.runInContext(`_mvSelId = null; _mvExtSel = { id: '5', folder: 'Sent' }; _mvMsg = null; _mvChecked = new Set()`, ctx)
+    expect(plain(ctx.mailViewContext().message)).toEqual({ uid: '5', folder: 'Sent', subject: '' })
+    vm.runInContext(`_mvCompose = { files: [] }`, ctx)
+    expect(ctx.mailViewContext().message).toBeUndefined()
+    vm.runInContext(`_mvCompose = null`, ctx)
+  } finally {
+    ctx.document = doc
+  }
+  expect(ctx.mailViewContext()).toBe(null)   // closed
 })

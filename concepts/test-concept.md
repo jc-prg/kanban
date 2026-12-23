@@ -316,6 +316,16 @@ A local HTTP server plays the chatbot service (records method, URL, headers, bod
 | CB-6 | Not logged in | 401, nothing reaches the service |
 | CB-7 | Access key (the internal one) on `/api/chat/*` | 403 "route not available" |
 | CB-8 | Service unreachable | 502 `{ detail }` |
+
+**View context (`tests/unit/chatbot-context.test.js`, real Today page in JSDOM via `tests/setup/boardDom.js`)**
+
+| ID | Case | Expected |
+|---|---|---|
+| CBH-1 | Nothing open | `area` Today, page URL, no `record` / `details` |
+| CBH-2 | Event in the detail dialog; closed; sticky in the same dialog | `record` event (uid, title), `calendar account …` with several accounts, `event start`; nothing after `_closeDetail` / `_setDetailItem(null)` |
+| CBH-3 | Mail / card / note in the detail dialog | mail: subject + `mail folder`, no account with one, URL `today?mail=&folder=&mid=`; card: `record`, `board`, `#card:` link; note: `note` "title (id)", `#note:` link |
+| CBH-4 | Event edit dialog above the detail dialog | its event + `editing the entire series`; gone once the dialog is closed |
+| CBH-5 | Calendar view + event opened | `area` Today › Calendar + `record` event |
 | CB-9 | `internalKey()` | `jck_…`, stable, all boards / scopes, read-write, survives `reloadApiKeys`, not listed, authorised for `/mcp` and board writes |
 | CB-10 | `PUT /api/chat/config` | `admin.change` row "chat bot config changed" |
 

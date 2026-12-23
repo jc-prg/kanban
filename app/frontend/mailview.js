@@ -542,6 +542,27 @@ function _mvIsOpen() {
   return !!el && el.style.display !== 'none';
 }
 
+/** Chat bot context of the open mail view (chatbot-host.js viewContext), null when closed:
+ *  { account?: { id, label } (only with more than one account), folder, message?: { uid, folder, subject },
+ *    selected?: [uid] (only when several messages are marked) }. uid / account id / folder = the MCP mail tools' args. */
+function mailViewContext() {
+  if (!_mvIsOpen()) return null;
+  const ctx = { folder: _mvFolder };
+  if (_mvAccounts.length > 1) {
+    const acc = _mvAccounts.find(a => a.accountId === _mvAccountId);
+    if (_mvAccountId) ctx.account = { id: _mvAccountId, label: acc?.label || _mvAccountId };
+  }
+  const openId = _mvExtSel?.id || _mvSelId;
+  if (openId && !_mvCompose) {
+    const folder = _mvExtSel?.folder || _mvFolder;
+    const summary = _mvMsgs.find(m => m.id === openId);
+    const subject = (_mvMsg && String(_mvMsg.id) === String(openId) ? _mvMsg.subject : summary?.subject) || '';
+    ctx.message = { uid: String(openId), folder, subject };
+  }
+  if (_mvChecked.size > 1) ctx.selected = _mvSelectedIds().map(String);
+  return ctx;
+}
+
 function _mvSetUrl(push) {
   const url = new URL(window.location.href);
   url.searchParams.delete('cal');
