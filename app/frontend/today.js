@@ -310,7 +310,9 @@ async function initToday() {
   ]);
   _todayCfg = cfg || { showBar: true, refreshMinutes: 1, widgets: {}, layouts: {} };
   _todaySchedule();
-  window.addEventListener('pagehide', () => { clearInterval(_todayTimer); clearInterval(_todayMailTimer); }, { once: true });
+  // Leaving (or into the back-forward cache): stop the timers; pageshow from that cache starts them again
+  window.addEventListener('pagehide', () => { clearInterval(_todayTimer); clearInterval(_todayMailTimer); _todayTimer = _todayMailTimer = null; });
+  window.addEventListener('pageshow', e => { if (e.persisted) _todaySchedule(); });
   // A hidden tab skips its refreshes; catch up as soon as it is visible again
   document.addEventListener('visibilitychange', () => {
     if (!document.hidden && _todayStale && !_todayEdit) loadToday({ quiet: true });
@@ -353,6 +355,8 @@ async function initToday() {
     openInboxModal(preselect, null, () => _todayRefresh('cards'));
   }
   await loadToday();
+  // The first new-mail check (baseline) once the layout is known — _todaySchedule above ran before it
+  if (_todayMailTimer) _todayMailCheck();
   if (/^#map=/.test(location.hash) && typeof handleMapHash === 'function') handleMapHash();   // link from the MCP tools / chat
   if (typeof _rtStartPushPoll === 'function') _rtStartPushPoll();   // MCP show_in_map: loaded without a link
 }
@@ -413,10 +417,12 @@ function _todayRefreshMinutes(cfg) {
 
 // ---- New-mail check ----
 // Every _TODAY_MAIL_CHECK_MS a tiny request (`/api/dashboard/mail-check`: one IMAP STATUS per
-// account) returns a signature per account folder (and the open mail view's folder). Only when one
-// moved are Needs attention and / or the mail view reloaded, so new mail shows within seconds
-// while the full refresh stays at its (slower) interval. Off together with the auto-refresh.
-const _TODAY_MAIL_CHECK_MS = 10_000;
+// account, ~40 ms) returns a signature per account folder (and the open mail view's folder). Only when
+// one moved are Needs attention and / or the mail view reloaded, so new mail shows within seconds
+// while the full refresh stays at its (slower) interval. Started by _todayMailWatch — on Today with the
+// auto-refresh (off together with it), on a board page for the mail view; the first check runs at once
+// (baseline), another one whenever the page becomes visible again (tab / Home-Screen app resumed).
+const _TODAY_MAIL_CHECK_MS = 5_000;
 let _todayMailTimer = null;
 let _todayMailSigs  = null;   // last signatures; null = no baseline yet
 let _todayMailBusy  = false;
@@ -431,7 +437,7 @@ function _todayMailChanged(prev, next) {
 async function _todayMailCheck() {
   if (_todayMailBusy || document.hidden || _todayEdit) return;
   const viewOpen  = typeof _mvIsOpen === 'function' && _mvIsOpen() && !!_mvAccountId;
-  const attention = _todayActiveTileIds().includes('attention');
+  const attention = ROUTE === 'today' && _todayActiveTileIds().includes('attention');   // board page: the mail view only
   if (!viewOpen && !attention) { _todayMailSigs = null; return; }
   _todayMailBusy = true;
   try {
@@ -456,14 +462,35 @@ async function _todayMailCheck() {
   finally { _todayMailBusy = false; }
 }
 
+/** Start (or restart) the new-mail check: the interval, a check right away (baseline) and — wired once — a
+ *  check as soon as the page is visible again. `on` false stops it. */
+let _todayMailWired = false;
+function _todayMailWatch(on = true) {
+  clearInterval(_todayMailTimer);
+  _todayMailTimer = null;
+  if (!on) { _todayMailSigs = null; return; }
+  // a restart keeps the last signatures as the baseline (mail that arrived meanwhile still counts as new)
+  _todayMailTimer = setInterval(_todayMailCheck, _TODAY_MAIL_CHECK_MS);
+  _todayMailCheck();
+  if (_todayMailWired) return;
+  _todayMailWired = true;
+  // Visible again (tab, Home-Screen app resumed): check at once instead of waiting for the next tick; the
+  // signatures from before stay the baseline, so mail that arrived meanwhile counts as new
+  const resume = () => { if (_todayMailTimer && !document.hidden) _todayMailCheck(); };
+  document.addEventListener('visibilitychange', resume);
+  window.addEventListener('focus', resume);
+  window.addEventListener('pageshow', e => {
+    if (e.persisted && ROUTE !== 'today' && !_todayMailTimer) _todayMailWatch();   // board page from the back-forward cache
+    else resume();
+  });
+}
+
 function _todaySchedule() {
   clearInterval(_todayTimer);
-  clearInterval(_todayMailTimer);
-  _todayTimer = _todayMailTimer = null;
-  _todayMailSigs = null;
+  _todayTimer = null;
   const min = _todayRefreshMinutes(_todayCfg);
+  _todayMailWatch(!!min);
   if (!min) return;
-  _todayMailTimer = setInterval(_todayMailCheck, _TODAY_MAIL_CHECK_MS);
   _todayTimer = setInterval(() => {
     if (document.hidden) { _todayStale = true; return; }
     if (!_todayEdit) loadToday({ quiet: true });

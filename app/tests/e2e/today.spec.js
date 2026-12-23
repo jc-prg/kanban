@@ -2404,6 +2404,66 @@ test.describe('Today page', () => {
     }
   });
 
+  test('E-T-92 new-mail check: first check right after loading, every 5 s, at once when the page is visible again; also on a board page with the mail view open', async ({ page }) => {
+    const state = { layouts: LAYOUTS };
+    await mockApis(page, state);
+    await mockBoard(page, 'e2e-today', BOARD_TODAY, state);
+    const msg = (id, subject) => ({ id, subject, messageId: `<${id}@ex.com>`, from: 'Jane <jane@ex.com>', to: 'me@ex.com',
+      date: '2026-11-01T10:00:00.000Z', size: 500, unread: true, flagged: false, flagColor: null });
+    const mail = { list: [msg('1', 'First mail')], sig: 's1' };
+    const checks = [];
+    await page.route('**/api/dashboard/config', r => r.fulfill({ json: { calendarAccounts: [], mailAccounts: [{ id: 'ma-o', label: 'Work', color: '#0a0' }] } }));
+    await page.route(/\/api\/dashboard\/mail(\?.*)?$/, r => r.fulfill({ json: [{ accountId: 'ma-o', label: 'Work', folder: 'INBOX',
+      messages: mail.list, flagged: [], flaggedTotal: 0, drafts: [], draftsTotal: 0, error: null }] }));
+    await page.route(/\/api\/dashboard\/mail-check/, r => {
+      const u = new URL(r.request().url());
+      checks.push({ t: Date.now(), view: u.searchParams.get('view') });
+      return r.fulfill({ json: { 'ma-o': mail.sig, ...(u.searchParams.get('view') ? { view: mail.sig } : {}) } });
+    });
+    await page.route('**/api/dashboard/mail/ma-o/**', r => {
+      const p = new URL(r.request().url()).pathname.replace('/api/dashboard/mail/ma-o', '');
+      if (p === '/folders') return r.fulfill({ json: { folders: [{ path: 'INBOX', name: 'INBOX', delimiter: '/', parent: '', specialUse: '\\Inbox', messages: mail.list.length, unseen: mail.list.length }] } });
+      if (p === '/messages') return r.fulfill({ json: { messages: mail.list, total: mail.list.length, page: 0, pageSize: 50 } });
+      if (p === '/folder-size') return r.fulfill({ json: { size: 0, messages: 0 } });
+      return r.fulfill({ status: 404, json: { error: 'nf' } });
+    });
+    await page.route('**/api/dashboard/mail-hidden-folders', r => r.fulfill({ json: { folders: {} } }));
+    await page.route('**/api/dashboard/mail-trusted-senders', r => r.fulfill({ json: { senders: [] } }));
+    await page.addInitScript(() => localStorage.setItem('today-att-open', JSON.stringify({ mail: true })));
+    const t0 = Date.now();
+    await page.goto('/today');
+    const rows = page.locator('.today-tile[data-tile="attention"] .today-mail-row');
+    await expect(rows).toHaveCount(1);
+    // First check right away (the baseline), not after one interval
+    await expect.poll(() => checks.length).toBeGreaterThan(0);
+    expect(checks[0].t - t0).toBeLessThan(4000);
+
+    // New mail: shows with the next tick (≤ 5 s + reload)
+    mail.list = [msg('2', 'Second mail'), ...mail.list]; mail.sig = 's2';
+    const tNew = Date.now();
+    await expect(rows).toHaveCount(2, { timeout: 8000 });
+    expect(Date.now() - tNew).toBeLessThan(7000);
+    await expect(rows.first()).toContainText('Second mail');
+
+    // Back in the window (focus / visible again): checked at once, no waiting for the tick
+    await expect.poll(() => checks.length, { timeout: 7000 }).toBeGreaterThan(checks.length);   // a tick just ran
+    mail.list = [msg('3', 'Third mail'), ...mail.list]; mail.sig = 's3';
+    const tFocus = Date.now();
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+    await expect(rows).toHaveCount(3, { timeout: 8000 });
+    expect(Date.now() - tFocus).toBeLessThan(2500);
+
+    // Board page, mail view open over it: the view's folder is checked too and its list follows
+    await page.goto('/board/e2e-today?mail=ma-o&folder=INBOX');
+    await expect(page.locator('#mailView')).toBeVisible();
+    await expect.poll(() => checks.some(c => c.view === 'ma-o')).toBe(true);
+    mail.list = [msg('4', 'Fourth mail'), ...mail.list]; mail.sig = 's4';
+    await expect(page.locator('#mailView')).not.toContainText('Fourth mail');
+    const tBoard = Date.now();
+    await expect(page.locator('#mailView')).toContainText('Fourth mail', { timeout: 8000 });
+    expect(Date.now() - tBoard).toBeLessThan(7000);
+  });
+
   test('E-T-46 Needs attention mail: detail header icon opens the mail view; context menu Open / Reply / Forward, no webmail', async ({ page }) => {
     const state = { layouts: LAYOUTS };
     await mockApis(page, state);

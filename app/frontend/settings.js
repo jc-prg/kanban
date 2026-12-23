@@ -2092,6 +2092,8 @@ async function afterAuth() {
   if (window.matchMedia('(min-width: 640px)').matches) document.getElementById('schedToggleBtn').style.display = '';
   // ?cal= / ?mail= on a board URL (reload, back / forward, card links): the view first, then the board behind it
   await _overlayViewsFromUrl();
+  // New mail in the mail view (open over the board): the same check as on Today (today.js)
+  if (typeof _todayMailWatch === 'function') _todayMailWatch();
   if (attachSet) cardAttachMap = await attachSet;
   await load();
   if (typeof ensureScheduledColumn === 'function' && state.settings?.scheduledColumnId && state.columns.find(c => c.id === state.settings.scheduledColumnId)) ensureScheduledColumn();
