@@ -283,9 +283,9 @@ function _openMailDetail(accountId, msgId, folder) {
   const editBtn   = document.getElementById('dashboardDetailEditBtn');
   detail.querySelector('.dash-detail-footer')?.remove();
   const _mailAccColor = _mailAccountsMeta.find(a => a.accountId === accountId)?.color;
-  const _mailTitlebar = detail.querySelector('.dashboard-detail-titlebar');
-  if (_mailAccColor) _mailTitlebar.style.setProperty('--detail-accent', _mailAccColor);
-  else _mailTitlebar.style.removeProperty('--detail-accent');
+  // header tint (panel.css) — on the backdrop, so in fullscreen it shares the header's colour (statusbar.css)
+  if (_mailAccColor) detail.style.setProperty('--detail-accent', _mailAccColor);
+  else detail.style.removeProperty('--detail-accent');
   // Edit = open the mail in the mail view (href = deep link by Message-ID once loaded, for new tabs)
   editBtn.href = `${BASE_PATH}/today?mail=${encodeURIComponent(accountId)}`;
   editBtn.onclick = e => {
@@ -1097,9 +1097,9 @@ async function _openCardDetail(board, card) {
   const body      = document.getElementById('dashboardDetailBody');
   const editBtn   = document.getElementById('dashboardDetailEditBtn');
   detail.querySelector('.dash-detail-footer')?.remove();
-  const _cardTitlebar = detail.querySelector('.dashboard-detail-titlebar');
-  if (card.color) _cardTitlebar.style.setProperty('--detail-accent', card.color);
-  else _cardTitlebar.style.removeProperty('--detail-accent');
+  // header tint (panel.css) — on the backdrop, so in fullscreen it shares the header's colour (statusbar.css)
+  if (card.color) detail.style.setProperty('--detail-accent', card.color);
+  else detail.style.removeProperty('--detail-accent');
 
   _detailItem = { type: 'card', board, id: card.id, title: card.text || '' };
   document.getElementById('dashboardDetailTitle').textContent = card.text || '';

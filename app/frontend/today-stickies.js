@@ -1049,7 +1049,7 @@ function _stkSyncDetail() {
   const ed = _stkEdit;
   const detail = document.getElementById('dashboardDetail');
   if (!ed || !detail.querySelector('.stk-detail')) return;
-  detail.querySelector('.dashboard-detail-titlebar').style.setProperty('--detail-accent', ed.color);
+  detail.style.setProperty('--detail-accent', ed.color);   // header tint, on the backdrop (statusbar.css)
   document.getElementById('dashboardDetailTitle').textContent = ed.id ? `Sticky · ${_stkCategoryLabel(ed.category)}` : 'New sticky';
   detail.querySelector('.stk-detail-text').style.setProperty('--stk-color', ed.color);
   detail.querySelectorAll('[data-stk-color]').forEach(b => b.setAttribute('aria-checked', String(b.dataset.stkColor === ed.color)));

@@ -1926,6 +1926,24 @@ select.settings-select-input { width: auto; min-width: 70px; cursor: pointer; }
 .modal-backdrop:has(> .modal--fullscreen.panel) { padding: 0; }
 .modal--fullscreen.panel > .dashboard-detail-body { padding-bottom: calc(8px + var(--safe-bottom)); }
 .modal--fullscreen.panel-modal { padding-bottom: calc(28px + var(--safe-bottom)); }
+/* Phones (same query as MobileFocus.isPhone): card / note editors and settings (board and global) always fill
+   the screen like a full-screen dialog — geometry only, all fields and buttons stay (the fullscreen icon still
+   switches to the distraction-free mode above); the header runs under the status bar (statusbar.css), the
+   actions keep 20px clear of the bottom edge */
+@media (max-width: 639px), (pointer: coarse) and (max-height: 500px) {
+  :is(#modal, #noteModal, #settingsBackdrop).modal-backdrop { padding: 0; }
+  :is(#modal, #noteModal, #settingsBackdrop) > .modal.panel-modal {
+    width: 100% !important;
+    max-width: 100% !important;
+    height: auto !important;   /* the backdrop's full height via stretch — no percentage (see --modal-safe-h) */
+    align-self: stretch;
+    max-height: none !important;
+    border-radius: 0 !important;
+    border: none !important;
+    padding-bottom: calc(16px + var(--safe-bottom));
+  }
+  :is(#modal, #noteModal, #settingsBackdrop) > .modal.panel-modal > .modal-actions { margin-bottom: 20px; }
+}
 
 /* ---- Dialogs in the detail panel format (.panel-modal: card / note editors, settings, achievement
    history) ----

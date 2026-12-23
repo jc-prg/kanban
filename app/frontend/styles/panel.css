@@ -10,6 +10,13 @@
 
 .panel { background: var(--panel-bg); border-radius: 8px; }
 
+/* Flat header colour = --hdr-accent at --hdr-tint over --hdr-base. Tokens on :root (skins override them), so the
+   fixed containers of full-screen surfaces can be painted in their header's colour too — statusbar.css */
+:root {
+  --hdr-tint: 12%;
+  --hdr-base: color-mix(in srgb, var(--surface2) 55%, var(--bg));
+}
+
 .panel-hdr {
   --hdr-accent: var(--accent);
   display: flex;
@@ -19,7 +26,7 @@
   padding: 6px 8px 6px 12px;
   flex-shrink: 0;
   user-select: none;
-  --hdr-bg: color-mix(in srgb, var(--hdr-accent) 12%, color-mix(in srgb, var(--surface2) 55%, var(--bg)));   /* opaque — statusbar.css */
+  --hdr-bg: color-mix(in srgb, var(--hdr-accent) var(--hdr-tint), var(--hdr-base));   /* opaque — statusbar.css */
   background: var(--hdr-bg);
   border-bottom: 1px solid color-mix(in srgb, var(--hdr-accent) 30%, var(--border));
 }
@@ -32,9 +39,8 @@
 .panel-hdr:hover .today-tile-btn:not(:disabled) { opacity: 1; }
 
 @media (prefers-color-scheme: light) {
+  :root { --hdr-tint: 9%; --hdr-base: var(--surface2); }
   .panel-hdr {
-    --hdr-bg: color-mix(in srgb, var(--hdr-accent) 9%, var(--surface2));
-    background: var(--hdr-bg);
     border-bottom-color: color-mix(in srgb, var(--border) 60%, transparent);
   }
   .panel-hdr-title { color: var(--text-muted); }

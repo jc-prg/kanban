@@ -4206,14 +4206,22 @@ test.describe('Today page — phone', () => {
           const bg = cs.backgroundColor;
           const alpha = /rgba\(.*,\s*([\d.]+)\)$/.exec(bg)?.[1] ?? /\/\s*([\d.]+)\)$/.exec(bg)?.[1] ?? '1';
           const kids = [...bar.children].filter(el => el.getClientRects().length && getComputedStyle(el).visibility !== 'hidden');
+          // …and Safari reads the fixed container around the bar (backdrop, tile, view): the bar's colour, flat
+          let host = bar;
+          while (host && getComputedStyle(host).position !== 'fixed') host = host.parentElement;
+          const hs = getComputedStyle(host);
           return {
+            bg,
             top: Math.round(bar.getBoundingClientRect().top), alpha: Number(alpha), image: cs.backgroundImage,
             filter: cs.backdropFilter, shadow: cs.boxShadow,
             contentTop: Math.min(...kids.map(el => el.getBoundingClientRect().top)),
+            host: { top: Math.round(host.getBoundingClientRect().top), bg: hs.backgroundColor, image: hs.backgroundImage,
+              filter: hs.backdropFilter, borderTop: hs.borderTopWidth },
           };
         }, [sel, skin]);
         expect({ sel, skin, top: r.top, alpha: r.alpha, image: r.image, filter: r.filter, shadow: r.shadow })
           .toEqual({ sel, skin, top: 0, alpha: 1, image: 'none', filter: 'none', shadow: 'none' });
+        expect({ sel, skin, ...r.host }).toEqual({ sel, skin, top: 0, bg: r.bg, image: 'none', filter: 'none', borderTop: '0px' });
         expect(r.contentTop).toBeGreaterThanOrEqual(47 + 16);   // below the status bar and the blurred edge
       }
     };
@@ -4227,6 +4235,18 @@ test.describe('Today page — phone', () => {
     await page.waitForTimeout(300);
     await checkBar('#dashboardDetail .modal > .dashboard-detail-titlebar');
     await page.evaluate(() => _closeDetail());
+
+    // Card / note editors and settings: always full screen on a phone (E-T-55)
+    await page.evaluate(() => _todayEditCard('e2e-today', 'id-due1'));
+    await expect(page.locator('#modal .modal')).toBeVisible();
+    await page.waitForTimeout(300);
+    await checkBar('#modal .modal > .panel-modal-bar');
+    await page.evaluate(() => { document.getElementById('modal').style.display = 'none'; });
+    await page.evaluate(() => openSettings());
+    await expect(page.locator('#settingsBackdrop .modal')).toBeVisible();
+    await page.waitForTimeout(300);
+    await checkBar('#settingsBackdrop .modal > .panel-modal-bar');
+    await page.evaluate(() => { document.getElementById('settingsBackdrop').style.display = 'none'; });
 
     // Fullscreen Stickies tile
     const tile = page.locator('.today-tile[data-tile="stickies"]');
@@ -4254,7 +4274,7 @@ test.describe('Today page — phone', () => {
     }
   });
 
-  test('E-T-55 card / note editors on a phone stay inside the safe area (normal and full screen)', async ({ page }) => {
+  test('E-T-55 card / note editors and settings on a phone always fill the screen (normal and full-screen mode, all fields kept), actions 20px above the bottom', async ({ page }) => {
     const state = { layouts: { sm: { columns: [{ width: 1 }], tiles: [{ id: 'attention', col: 0, order: 0, size: 'container' }] } } };
     await mockApis(page, state);
     await mockBoard(page, 'e2e-today', { ...BOARD_TODAY, notes: { schemaVersion: 2, items: [{ type: 'page', id: 'n-abc1', title: 'Meeting notes',
@@ -4265,26 +4285,26 @@ test.describe('Today page — phone', () => {
     const box = (sel) => page.evaluate((sel) => {
       const m = document.querySelector(sel), r = m.getBoundingClientRect();
       return { top: Math.round(r.top), bottom: Math.round(r.bottom), scrollY: Math.round(scrollY),
-        hdrTop: Math.round(m.querySelector('.panel-modal-bar').getBoundingClientRect().top),
+        fs: m.classList.contains('modal--fullscreen'),
+        actionsMb: getComputedStyle(m.querySelector(':scope > .modal-actions')).marginBottom,
+        side: m.querySelector('.modal-col-side') ? getComputedStyle(m.querySelector('.modal-col-side')).display !== 'none' : null,
         titleTop: Math.round(m.querySelector('.panel-modal-bar > *').getBoundingClientRect().top) };
     }, sel);
     for (const [open, sel, close] of [
       [(fs) => _todayEditCard('e2e-today', 'id-due1', { fullscreen: fs }), '#modal .modal', '#modal'],
       [(fs) => _todayEditNote('e2e-today', 'n-abc1', { fullscreen: fs }), '#noteModal .modal', '#noteModal'],
+      [() => openSettings(), '#settingsBackdrop .modal', '#settingsBackdrop'],
     ]) {
-      for (const fs of [false, true]) {
+      for (const fs of [false, true]) {   // normal mode keeps side column and buttons, full-screen mode is distraction-free
         await page.evaluate(`(${open})(${fs})`);
         await expect(page.locator(sel)).toBeVisible();
         await page.waitForTimeout(400);   // scale-in animation, content loaded
         const r = await box(sel);
-        if (fs) {   // covers the screen, the bar under the status bar, its content below the band
-          expect([r.top, r.bottom, r.scrollY]).toEqual([0, vh, 0]);
-          expect(r.titleTop).toBeGreaterThanOrEqual(47 + 16);
-        } else {    // inside the safe area
-          expect(r.scrollY).toBe(0);
-          expect(r.top).toBeGreaterThanOrEqual(47);
-          expect(r.bottom).toBeLessThanOrEqual(vh - 34);
-        }
+        // covers the screen, the bar under the status bar, its content below the band
+        const isSettings = sel.startsWith('#settings');
+        expect({ sel, fs: r.fs, rect: [r.top, r.bottom, r.scrollY], actionsMb: r.actionsMb, side: r.side })
+          .toEqual({ sel, fs: fs && !isSettings, rect: [0, vh, 0], actionsMb: '20px', side: isSettings ? null : !fs });
+        expect(r.titleTop).toBeGreaterThanOrEqual(47 + 16);
         await page.evaluate((close) => { document.querySelector(close).style.display = 'none'; }, close);
       }
     }

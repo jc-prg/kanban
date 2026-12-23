@@ -5,13 +5,41 @@
    under the status bar is flat and opaque (--hdr-bg: panel.css, the glass skin's flat equivalent in
    skin-glass.css), without filter or inset highlight, and keeps its title / icons below the band.
 
-   A NEW FULL-SCREEN SURFACE (view, dialog, tile) adds its top bar to the list below — nowhere else. The E2E
-   test E-T-54 (today.spec.js) checks every listed surface with a simulated safe area.
+   Safari reads the colour from the FIXED CONTAINER at the top edge (backdrop, tile, view) — not only from the
+   bar inside it: a translucent backdrop (rgba) or a background image on the container brings the blur back even
+   when the bar itself is flat. So the containers below are painted in their bar's flat colour as well
+   (--hdr-tint / --hdr-base: panel.css, skins), and the look of their body moves to a ::before layer under the
+   content (a pseudo element, never the colour Safari reads).
+
+   A NEW FULL-SCREEN SURFACE (view, dialog, tile) adds its top bar AND its fixed container to the lists below —
+   nowhere else. The E2E test E-T-54 (today.spec.js) checks every listed surface with a simulated safe area.
 
    Loaded last: these rules win over panel.css and the skins. */
 
 :root {
   --statusbar-band: calc(var(--safe-top) + min(var(--safe-top), 16px));   /* status bar + the edge iOS blurs */
+}
+
+/* Fixed containers: one flat, opaque colour = the bar's (--hdr-bg of a .panel-hdr with --hdr-accent from
+   --detail-accent, which dashboard.js / cards.js / today-stickies.js set on the backdrop) */
+:is(
+  .modal-backdrop:has(> .modal--fullscreen.panel),         /* detail panel, card / note editors in fullscreen */
+  #today :is(.today-col, .today-more-tiles) > .today-tile.today-tile--fs   /* fullscreen tile (Stickies, Map) */
+) {
+  background: color-mix(in srgb, var(--detail-accent, var(--accent)) var(--hdr-tint), var(--hdr-base));
+  box-shadow: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+.attach-viewer-backdrop { background: var(--surface); }    /* = .attach-viewer-bar */
+/* the tile's own look (panel colour over the page colour — today.css) under its body */
+#today :is(.today-col, .today-more-tiles) > .today-tile.today-tile--fs::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;   /* under header and body (the fixed tile is a stacking context) */
+  background: linear-gradient(var(--panel-bg), var(--panel-bg)), var(--page-bg);
+  pointer-events: none;
 }
 
 :is(
@@ -31,9 +59,42 @@
 }
 .attach-viewer-bar { padding: calc(10px + var(--statusbar-band)) max(16px, var(--safe-right)) 10px max(16px, var(--safe-left)); }
 
+/* Phones: card / note editors and settings always fill the screen (overlay.css, same query as
+   MobileFocus.isPhone) — the same container + bar rules as above */
+@media (max-width: 639px), (pointer: coarse) and (max-height: 500px) {
+  :is(#modal, #noteModal, #settingsBackdrop).modal-backdrop {
+    background: color-mix(in srgb, var(--detail-accent, var(--accent)) var(--hdr-tint), var(--hdr-base));
+    box-shadow: none;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+  :is(#modal, #noteModal, #settingsBackdrop) > .modal.panel-modal > .panel-modal-bar {
+    padding-top: calc(6px + var(--statusbar-band));
+    padding-left: max(12px, var(--safe-left));
+    padding-right: max(8px, var(--safe-right));
+    background: var(--hdr-bg, var(--surface));
+    box-shadow: none;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}
+
 /* Calendar / mail view in full-screen mode (phones — today.css) */
 @media (max-width: 639px), (max-height: 500px) {
-  :root.views-fs :is(#calView, #mailView) { border: none; }   /* the glass skin's edge would be the top line */
+  :root.views-fs :is(#calView, #mailView) {
+    border: none;   /* the glass skin's edge would be the top line */
+    background: color-mix(in srgb, var(--accent) var(--hdr-tint), var(--hdr-base));   /* = the bar, see above */
+    box-shadow: none;
+  }
+  :root.views-fs :is(#calView, #mailView)::before {   /* the view's own look under its content */
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    background: var(--bg);
+    pointer-events: none;
+  }
+  :root[data-skin="glass"].views-fs :is(#calView, #mailView)::before { background: var(--glass-body); }
   .views-fs :is(#calView, #mailView) > .calview-bar {
     padding-top: calc(6px + var(--statusbar-band));
     padding-left: max(12px, var(--safe-left));

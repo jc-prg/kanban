@@ -1331,8 +1331,9 @@ function renderColorRow() {
          style="background:${c}"></div>
   `).join('');
   row.onclick = e => { const c = e.target.dataset.color; if (c) selectColor(c); };
-  // Dialog header tinted with the card colour, like the detail panel (--detail-accent)
-  const bar = document.getElementById('modalBar');
+  // Dialog header tinted with the card colour, like the detail panel (--detail-accent) — set on the backdrop,
+  // so in fullscreen it shares the header's colour (statusbar.css)
+  const bar = document.getElementById('modal');
   if (selectedColor) bar?.style.setProperty('--detail-accent', selectedColor);
   else bar?.style.removeProperty('--detail-accent');
 }

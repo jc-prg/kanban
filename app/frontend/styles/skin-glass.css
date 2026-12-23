@@ -78,9 +78,12 @@
   background: var(--glass-hdr-bg);
   border-bottom-color: color-mix(in srgb, var(--hdr-accent) 40%, transparent);
   box-shadow: var(--glass-hdr-shadow);
-  /* flat, opaque equivalent (tint averaged over the gradient, on the glass body) for top bars under the iOS
-     status bar — statusbar.css */
-  --hdr-bg: color-mix(in srgb, var(--hdr-accent) calc(var(--glass-tint) * 2 / 3), var(--glass-body-solid));
+}
+/* flat, opaque equivalent of the header (tint averaged over the gradient, on the glass body) for top bars under
+   the iOS status bar and their fixed containers — --hdr-bg in panel.css, statusbar.css */
+:root[data-skin="glass"] {
+  --hdr-tint: calc(var(--glass-tint) * 2 / 3);
+  --hdr-base: var(--glass-body-solid);
 }
 /* Dashboard widgets: frosted — content scrolling under a stacked header (.today-col--stack) shows through
    blurred. Only there: elsewhere nothing passes beneath, and the filter would trap header dropdowns in a
