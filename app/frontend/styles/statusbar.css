@@ -106,6 +106,10 @@
   }
 }
 
+/* Phones, a full-screen surface open: the page itself in the surface's (= its header's) colour —
+   fs-page-bg.js sets --fs-page-bg / data-fs-page-bg on <html> */
+:root[data-fs-page-bg], :root[data-fs-page-bg] body { background: var(--fs-page-bg) !important; }
+
 /* Backdrops: nothing to blur behind a full-screen surface. Centred dialogs stop below the status bar — the
    band above them gets a flat, opaque colour (the dimmed page) instead of the translucent backdrop. */
 .modal-backdrop:has(> .modal--fullscreen.panel), .attach-viewer-backdrop {

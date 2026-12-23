@@ -4274,7 +4274,55 @@ test.describe('Today page — phone', () => {
     }
   });
 
-  test('E-T-55 card / note editors and settings on a phone always fill the screen (normal and full-screen mode, all fields kept), actions 20px above the bottom', async ({ page }) => {
+  test('E-T-88 phone: while a full-screen surface is open the page background is its header colour — card editor in the card colour, fullscreen tile, settings; reset on close', async ({ page }) => {
+    const state = { layouts: JSON.parse(JSON.stringify(STICKY_LAYOUTS)) };
+    await mockApis(page, state);
+    await mockStickies(page, state);
+    await mockBoard(page, 'e2e-today', { board: { columns: [{ id: 'c-todo', title: 'TODO',
+      cards: [{ id: 'id-due1', text: 'Send offer', endDate: TODAY, priority: 1, color: '#f87171' }] }] } }, state);
+    await page.goto('/today');
+    const colors = (bar) => page.evaluate((bar) => {
+      const root = document.documentElement;
+      return { flag: 'fsPageBg' in root.dataset, html: getComputedStyle(root).backgroundColor,
+        body: getComputedStyle(document.body).backgroundColor,
+        bar: bar ? getComputedStyle(document.querySelector(bar)).backgroundColor : null };
+    }, bar);
+    const before = await colors(null);
+    expect(before.flag).toBe(false);
+    const expectBar = async (bar) => {
+      await expect.poll(async () => (await colors(bar)).flag).toBe(true);
+      const c = await colors(bar);
+      expect([c.html, c.body]).toEqual([c.bar, c.bar]);
+      return c.bar;
+    };
+    const expectReset = async () => {
+      await expect.poll(async () => (await colors(null)).flag).toBe(false);
+      expect((await colors(null)).body).toBe(before.body);
+    };
+
+    // Card editor: the header is tinted with the card colour — so is the page
+    await page.evaluate(() => _todayEditCard('e2e-today', 'id-due1'));
+    await expect(page.locator('#modal .modal')).toBeVisible();
+    const cardBar = await expectBar('#modal .modal > .panel-modal-bar');
+    await page.evaluate(() => { selectColor(COLORS.find(c => c !== '#f87171')); });
+    await expect.poll(async () => (await colors('#modal .modal > .panel-modal-bar')).html).not.toBe(cardBar);
+    await page.evaluate(() => { document.getElementById('modal').style.display = 'none'; });
+    await expectReset();
+
+    // Settings
+    await page.evaluate(() => openSettings());
+    await expectBar('#settingsBackdrop .modal > .panel-modal-bar');
+    await page.evaluate(() => { document.getElementById('settingsBackdrop').style.display = 'none'; });
+    await expectReset();
+
+    // Fullscreen Stickies tile
+    const tile = page.locator('.today-tile[data-tile="stickies"]');
+    await tile.locator('[title="Fullscreen — all stickies"]').click();
+    await expect(tile).toHaveClass(/today-tile--fs/);
+    await expectBar('.today-tile[data-tile="stickies"] > .today-tile-header');
+  });
+
+  test('E-T-55 card / note editors and settings on a phone always fill the screen (normal and full-screen mode, all fields kept), actions 20px (settings) / 10px (editors) above the bottom', async ({ page }) => {
     const state = { layouts: { sm: { columns: [{ width: 1 }], tiles: [{ id: 'attention', col: 0, order: 0, size: 'container' }] } } };
     await mockApis(page, state);
     await mockBoard(page, 'e2e-today', { ...BOARD_TODAY, notes: { schemaVersion: 2, items: [{ type: 'page', id: 'n-abc1', title: 'Meeting notes',
@@ -4303,7 +4351,7 @@ test.describe('Today page — phone', () => {
         // covers the screen, the bar under the status bar, its content below the band
         const isSettings = sel.startsWith('#settings');
         expect({ sel, fs: r.fs, rect: [r.top, r.bottom, r.scrollY], actionsMb: r.actionsMb, side: r.side })
-          .toEqual({ sel, fs: fs && !isSettings, rect: [0, vh, 0], actionsMb: '20px', side: isSettings ? null : !fs });
+          .toEqual({ sel, fs: fs && !isSettings, rect: [0, vh, 0], actionsMb: isSettings ? '20px' : '10px', side: isSettings ? null : !fs });
         expect(r.titleTop).toBeGreaterThanOrEqual(47 + 16);
         await page.evaluate((close) => { document.querySelector(close).style.display = 'none'; }, close);
       }
