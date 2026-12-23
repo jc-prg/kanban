@@ -61,8 +61,8 @@ async function _todayLoadAttention() {
 function _todayRenderAttention(body, data, el) {
   const { cards, mail } = data;
   _mailAccountsMeta = Array.isArray(mail) ? mail : [];
-  const unreadMail = [], flaggedMail = [];
-  let flaggedTotal = 0;
+  const unreadMail = [], flaggedMail = [], draftMail = [];
+  let flaggedTotal = 0, draftsTotal = 0;
   for (const acc of _mailAccountsMeta) {
     for (const msg of acc.messages || []) {
       if (msg.unread) unreadMail.push({ acc, msg });
@@ -75,10 +75,14 @@ function _todayRenderAttention(body, data, el) {
       if (msg.cardRefs?.length) _mailCardRefs.set(`${acc.accountId}\0${msg.id}`, msg.cardRefs);
     }
     flaggedTotal += acc.flaggedTotal ?? (acc.flagged || []).length;
+    // Drafts of the account's drafts folder (server: newest ≤ 15 per account)
+    for (const msg of acc.drafts || []) draftMail.push({ acc, msg });
+    draftsTotal += acc.draftsTotal ?? (acc.drafts || []).length;
   }
   const byDate = (a, b) => String(b.msg.date || '').localeCompare(String(a.msg.date || ''));
   unreadMail.sort(byDate);
   flaggedMail.sort(byDate);
+  draftMail.sort(byDate);
   const accCount = list => new Set(list.map(m => m.acc.accountId)).size;
   const accNote  = list => accCount(list) > 1 ? ` <span class="today-muted">(${accCount(list)} accounts)</span>` : '';
 
@@ -107,9 +111,17 @@ function _todayRenderAttention(body, data, el) {
       </div>`);
   };
   const mailViewBtn = '<button class="today-link-btn" data-act="mailview">Open mail view →</button>';
+  // Drafts: no swipe actions (they act on the account folder); a click continues the draft in the mail view
+  const draftHtml = ({ acc, msg }) => `<div class="today-mail-row dashboard-mail-item today-draft-row" data-draft="1" data-account-id="${escHtml(acc.accountId)}" data-msg-id="${escHtml(msg.id)}" data-folder="${escHtml(acc.draftsFolder || '')}"${acc.color ? ` style="--card-color:${escHtml(acc.color)}"` : ''} title="Continue writing">
+        <span class="today-row-main"><span class="today-row-title card-text">${escHtml(msg.subject || '(no subject)')}</span>
+        <span class="today-row-meta"><span>${msg.to ? `To: ${escHtml(_mailDisplayName(msg.to))}` : '<span class="today-muted">no recipient</span>'}</span><span class="today-row-date">${escHtml(msg.date ? _fmtRecentDate(msg.date) : '')}</span></span></span>
+      </div>`;
   row('mail', 'today-att--mail', SVGICONS.email(12, 12), unreadMail.length,
     `unread ${unreadMail.length === 1 ? 'mail' : 'mails'}${accNote(unreadMail)}`,
     unreadMail.slice(0, 8).map(mailHtml).join('') + moreNote(Math.min(8, unreadMail.length), unreadMail.length) + mailViewBtn);
+  row('drafts', 'today-att--drafts', SVGICONS.edit(12, 12), draftsTotal,
+    `draft ${draftsTotal === 1 ? 'mail' : 'mails'}${accNote(draftMail)}`,
+    draftMail.slice(0, 8).map(draftHtml).join('') + moreNote(Math.min(8, draftMail.length), draftsTotal) + mailViewBtn);
   row('flagged', 'today-att--flagged', SVGICONS.flag(12, 12), flaggedTotal,
     `flagged ${flaggedTotal === 1 ? 'mail' : 'mails'}${accNote(flaggedMail)}`,
     flaggedMail.slice(0, 15).map(mailHtml).join('') + moreNote(Math.min(15, flaggedMail.length), flaggedTotal) + mailViewBtn);
@@ -130,7 +142,7 @@ function _todayRenderAttention(body, data, el) {
     cardsHtml(cards.unread) + moreNote(Math.min(15, cards.unread.length), cards.counts.unread));
   const mailErrors = _mailAccountsMeta.filter(a => a.error).map(a => `<div class="dashboard-source-error">⚠ ${escHtml(a.label || a.accountId)}: ${escHtml(a.error)}</div>`).join('');
 
-  _todaySetCount(el, unreadMail.length + flaggedTotal + cards.counts.overdue + cards.counts.dueToday + dueSoon.length + todoCount + cards.counts.unread);
+  _todaySetCount(el, unreadMail.length + draftsTotal + flaggedTotal + cards.counts.overdue + cards.counts.dueToday + dueSoon.length + todoCount + cards.counts.unread);
   body.innerHTML = mailErrors + (rows.length ? rows.join('') : `<p class="today-all-clear">${ICONS.done} All clear</p>`);
   body.querySelectorAll('details.today-att').forEach(d => d.addEventListener('toggle', () => {
     const st = _todayAttOpenState();
@@ -152,7 +164,7 @@ function _todayRenderAttention(body, data, el) {
 
 TODAY_TILES.attention = {
   title: 'Needs attention',
-  desc: 'Unread and flagged mail, overdue cards, cards due today or soon, todo cards, new cards',
+  desc: 'Unread, draft and flagged mail, overdue cards, cards due today or soon, todo cards, new cards',
   load: _todayLoadAttention,
   render: _todayRenderAttention,
   actions: () => {

@@ -246,10 +246,13 @@ document.addEventListener('DOMContentLoaded', () => {
   });
 
   const _cardToolbar = document.getElementById('cardDescToolbar');
-  _cardToolbar?.querySelectorAll('.note-tb-btn').forEach(btn => {
+  _cardToolbar?.querySelectorAll('.note-tb-btn[data-fmt]').forEach(btn => {
     btn.addEventListener('pointerdown', e => e.preventDefault());
     btn.addEventListener('click', () => applyEditorFormat('cardDesc', btn.dataset.fmt));
   });
+  // Emoji picker (the mail compose picker — mailview.js): inserts at the cursor
+  const _cardEmoji = _cardToolbar?.querySelector('.note-tb-emoji');
+  if (_cardEmoji && typeof mvWireEmojiPicker === 'function') mvWireEmojiPicker(_cardEmoji, ch => applyEditorFormat('cardDesc', 'insert', ch));
 });
 
 // ---- Link open button ----
@@ -1323,6 +1326,40 @@ function showModalStatus(text, isError) {
   if (!isError) setTimeout(() => { if (el.textContent === text) el.style.display = 'none'; }, 3000);
 }
 
+// ---- Card colour as the header colour (phones, full screen — statusbar.css [data-card-hdr]) ----
+// Any CSS colour (also ones not in COLORS, e.g. set through the API) is normalised by a canvas; the text goes
+// black or white, whichever contrasts more (WCAG relative luminance).
+let _cardHdrCtx = null;
+function _cardHdrRgb(color) {
+  if (!color || typeof color !== 'string') return null;
+  _cardHdrCtx ||= document.createElement('canvas').getContext('2d');
+  if (!_cardHdrCtx) return null;
+  _cardHdrCtx.fillStyle = '#000';
+  _cardHdrCtx.fillStyle = color;               // invalid colours leave it at #000 …
+  const v = _cardHdrCtx.fillStyle;
+  if (v === '#000000' && !/^\s*(#0{3}(0{3})?|black|rgba?\(\s*0[\s,]+0[\s,]+0)/i.test(color)) return null;   // … so check for real black
+  const m = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(v) || /^rgba?\((\d+),\s*(\d+),\s*(\d+)/.exec(v);
+  if (!m) return null;
+  return m[0].startsWith('#') ? m.slice(1, 4).map(h => parseInt(h, 16)) : m.slice(1, 4).map(Number);
+}
+
+/** `el` (a dialog backdrop): its header in the card colour `color` — or back to the tinted default (null). */
+function cardHdrApply(el, color) {
+  if (!el) return;
+  const rgb = _cardHdrRgb(color);
+  if (!rgb) {
+    delete el.dataset.cardHdr;
+    el.style.removeProperty('--card-hdr');
+    el.style.removeProperty('--card-hdr-fg');
+    return;
+  }
+  const lin = c => { c /= 255; return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; };
+  const L = 0.2126 * lin(rgb[0]) + 0.7152 * lin(rgb[1]) + 0.0722 * lin(rgb[2]);
+  el.dataset.cardHdr = '';
+  el.style.setProperty('--card-hdr', `rgb(${rgb.join(' ')})`);
+  el.style.setProperty('--card-hdr-fg', 1.05 / (L + 0.05) >= (L + 0.05) / 0.05 ? '#fff' : '#111');
+}
+
 function renderColorRow() {
   const row = document.getElementById('colorRow');
   row.innerHTML = COLORS.map(c => `
@@ -1336,6 +1373,7 @@ function renderColorRow() {
   const bar = document.getElementById('modal');
   if (selectedColor) bar?.style.setProperty('--detail-accent', selectedColor);
   else bar?.style.removeProperty('--detail-accent');
+  cardHdrApply(bar, selectedColor);   // phones: header + page in the card colour itself (statusbar.css)
 }
 
 

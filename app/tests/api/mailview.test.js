@@ -61,19 +61,20 @@ function _resetImap() {
     locked:   null,
   }
 }
-const _lockedMsgs = () => imap.byFolder ? (imap.byFolder[imap.locked] || []) : imap.messages
+// Selected folder per connection (`this.locked`) — the Today overview fetches inbox and drafts in parallel
+const _folderMsgs = (folder) => imap.byFolder ? (imap.byFolder[folder] || []) : imap.messages
 
 class MockImapFlow {
   constructor(opts) { this.opts = opts }
   async connect() {}
   async logout() {}
-  get mailbox() { return { exists: _lockedMsgs().length, uidValidity: imap.uidValidity, uidNext: imap.uidNext } }
-  async getMailboxLock(folder, opts) { imap.calls.push(['lock', folder, opts]); imap.locked = folder; return { release: () => {} } }
+  get mailbox() { return { exists: _folderMsgs(this.locked).length, uidValidity: imap.uidValidity, uidNext: imap.uidNext } }
+  async getMailboxLock(folder, opts) { imap.calls.push(['lock', folder, opts]); imap.locked = this.locked = folder; return { release: () => {} } }
   async list(opts) { imap.calls.push(['list', opts]); return imap.folders }
   async search(query, opts) {
     imap.calls.push(['search', query, opts])
-    if (query?.all) return _lockedMsgs().map(m => m.uid)
-    return imap.searchByFolder ? (imap.searchByFolder[imap.locked] || []) : imap.search
+    if (query?.all) return _folderMsgs(this.locked).map(m => m.uid)
+    return imap.searchByFolder ? (imap.searchByFolder[this.locked] || []) : imap.search
   }
   async * fetch(range, query, opts) {
     imap.calls.push(['fetch', range, opts])
@@ -81,16 +82,17 @@ class MockImapFlow {
       const open = /^(\d+):\*$/.exec(String(range))
       if (open) {
         // IMAP: "n:*" also returns the highest-UID message when n is above it
-        const msgs = _lockedMsgs(), from = Number(open[1])
+        const msgs = _folderMsgs(this.locked), from = Number(open[1])
         const hits = msgs.filter(m => m.uid >= from)
         for (const m of (hits.length ? hits : msgs.slice(-1))) yield m
         return
       }
       const uids = new Set(String(range).split(',').map(Number))
-      for (const m of _lockedMsgs()) if (uids.has(m.uid)) yield m
+      for (const m of _folderMsgs(this.locked)) if (uids.has(m.uid)) yield m
     } else {
-      const [a, b] = String(range).split(':').map(x => x === '*' ? _lockedMsgs().length : Number(x))
-      for (const m of _lockedMsgs().slice(a - 1, b)) yield m
+      const msgs = _folderMsgs(this.locked)
+      const [a, b] = String(range).split(':').map(x => x === '*' ? msgs.length : Number(x))
+      for (const m of msgs.slice(a - 1, b)) yield m
     }
   }
   async fetchOne(uid) { return imap.messages.find(m => String(m.uid) === String(uid)) ?? null }
@@ -899,6 +901,29 @@ test('MVA-40 GET /dashboard/mail — flagged mails of the account folder (any ag
   expect(acc.messages).toHaveLength(20)
   expect(acc.messages[0]).toMatchObject({ id: '32', flagged: true, flagColor: 'red' })
   expect(acc.flagged.map(m => [m.id, m.flagColor, m.unread])).toEqual([['32', 'red', true], ['1', 'orange', false]])
+})
+
+test('MVA-56 GET /dashboard/mail — drafts of the \\Drafts folder (newest first, with recipient), folder path, total; none without a drafts folder', async () => {
+  imap.folders = [{ path: 'INBOX', specialUse: '\\Inbox' }, { path: 'Entwürfe', specialUse: '\\Drafts' }]
+  imap.byFolder = {
+    INBOX: [_msg(1)],
+    'Entwürfe': [
+      _msg(7, { flags: ['\\Draft'], envelope: { subject: 'Offer', to: [{ name: 'Bob', address: 'bob@ex.com' }], date: new Date('2026-11-02T10:00:00Z') } }),
+      _msg(9, { flags: ['\\Draft', '\\Seen'], envelope: { subject: 'Re: Plan', date: new Date('2026-11-05T10:00:00Z') } }),
+    ],
+  }
+  const res = await request(app).get('/api/dashboard/mail?fresh=1').set(AUTH)
+  expect(res.status).toBe(200)
+  const acc = res.body[0]
+  expect(acc).toMatchObject({ draftsFolder: 'Entwürfe', draftsTotal: 2, error: null })
+  expect(acc.messages.map(m => m.id)).toEqual(['1'])
+  expect(acc.drafts.map(d => [d.id, d.subject])).toEqual([['9', 'Re: Plan'], ['7', 'Offer']])
+  expect(acc.drafts[1].to).toContain('bob@ex.com')
+
+  // Configured drafts folder wins; an empty one gives no drafts
+  _storedConfig.mailAccounts = [_account({ draftsFolder: 'MyDrafts' })]
+  const res2 = await request(app).get('/api/dashboard/mail?fresh=1').set(AUTH)
+  expect(res2.body[0]).toMatchObject({ draftsFolder: 'MyDrafts', drafts: [], draftsTotal: 0 })
 })
 
 test('MVA-41 GET message — full message carries flagged / flagColor', async () => {

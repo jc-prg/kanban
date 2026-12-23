@@ -678,7 +678,8 @@ function appendToEditor(id, text) {
   }
 }
 
-function applyEditorFormat(id, action) {
+// action 'insert': `text` at the cursor (replaces the selection) — the emoji picker of the toolbars
+function applyEditorFormat(id, action, text) {
   const entry = _editors.get(id);
   if (!entry) return;
   _activateEditor(id);
@@ -710,6 +711,10 @@ function applyEditorFormat(id, action) {
   }
   if (action === 'toc')           return _insertBlock(view, '[toc]', 5);
   if (action === 'subpages')      return _insertBlock(view, '[subpages]', 10);
+  if (action === 'insert' && text) {
+    view.dispatch(view.state.replaceSelection(text), { scrollIntoView: true, userEvent: 'input' });
+    view.focus();
+  }
 }
 
 // ---- in-modal find bar (Ctrl+F / Ctrl+R inside card/note modals) ----

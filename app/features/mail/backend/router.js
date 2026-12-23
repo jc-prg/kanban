@@ -9,7 +9,7 @@ const { withHandler } = require('../../../backend/db');
 const { parseEvents } = require('../../calendar/backend/calendar');
 const { decodeText } = require('../../../backend/charset');
 const { validateMailCardLink, validateMailSend, validateMailDraft, validMailFolderPath, schemaError } = require('../../../backend/schemas');
-const { fetchMailAccount, checkMailAccount, invalidateMailSummary, fetchMailMessage, fetchMessageId, findMailByMessageId, fetchMailSource, fetchMailAttachment, fetchMailAttachments, fetchFolderMessages, fetchFolderSize, fetchMailboxSize, fetchThread, MAIL_SORTS, testMailAccount, listMailFolders, createMailFolder, deleteMailFolder, renameMailFolder, emptyMailFolder, markMailMessage, flagMailMessage, MAIL_FLAG_COLORS, markFolderRead, findDuplicateMessages, moveMailMessage, deleteMailMessage, sendMail, saveDraft, deleteDraft, findDrafts } = require('./mail');
+const { fetchMailAccount, fetchMailDrafts, checkMailAccount, invalidateMailSummary, fetchMailMessage, fetchMessageId, findMailByMessageId, fetchMailSource, fetchMailAttachment, fetchMailAttachments, fetchFolderMessages, fetchFolderSize, fetchMailboxSize, fetchThread, MAIL_SORTS, testMailAccount, listMailFolders, createMailFolder, deleteMailFolder, renameMailFolder, emptyMailFolder, markMailMessage, flagMailMessage, MAIL_FLAG_COLORS, markFolderRead, findDuplicateMessages, moveMailMessage, deleteMailMessage, sendMail, saveDraft, deleteDraft, findDrafts } = require('./mail');
 const { withTimeout } = require('../../../backend/account-helpers');
 
 // ---- Mail recent folders ----
@@ -101,13 +101,17 @@ router.get('/dashboard/mail', withHandler(async (req, res) => {
   const accounts = config.mailAccounts || [];
 
   const fresh    = req.query.fresh === '1';   // manual refresh: skip the overview cache
+  // Drafts (Needs attention): in parallel on their own pooled connection; a failure only leaves the list empty
+  const noDrafts = { draftsFolder: null, drafts: [], draftsTotal: 0 };
+  const draftsP = Promise.all(accounts.map(acc => withTimeout(fetchMailDrafts(acc, { fresh })).catch(() => noDrafts)));
   const settled = await Promise.allSettled(accounts.map(acc => withTimeout(fetchMailAccount(acc, { withFlagged: true, fresh }))));
+  const drafts  = await draftsP;
 
   const result = accounts.map((acc, i) => {
     const r = settled[i];
     const base = { accountId: acc.id, label: acc.label, color: acc.color || null, webInterfaceUrl: acc.webInterfaceUrl || null, folder: acc.folder || 'INBOX' };
-    if (r.status === 'fulfilled') return { ...base, ...r.value, error: null };
-    return { ...base, messages: [], flagged: [], flaggedTotal: 0, error: r.reason?.message || 'Unknown error' };
+    if (r.status === 'fulfilled') return { ...base, ...r.value, ...drafts[i], error: null };
+    return { ...base, messages: [], flagged: [], flaggedTotal: 0, ...noDrafts, error: r.reason?.message || 'Unknown error' };
   });
   await Promise.all(result.flatMap(acc => [_withCardRefs(acc.accountId, acc.messages), _withCardRefs(acc.accountId, acc.flagged)]));
 

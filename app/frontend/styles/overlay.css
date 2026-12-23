@@ -2648,7 +2648,8 @@ body.mfocus-open:not(.mfocus-kb) .mfocus-tools { padding-bottom: max(4px, var(--
 .mfocus-tools .note-desc-toolbar::-webkit-scrollbar { display: none; }
 .mfocus-tools .note-desc-toolbar { justify-content: space-between; }
 .mfocus-tools .note-tb-btn:hover { background: var(--surface); }
-.mfocus-tools .note-tb-btn { min-width: 34px; height: 36px; flex-shrink: 0; font-size: 14px; padding: 2px 4px; }
+.mfocus-tools .note-tb-btn { min-width: 32px; height: 36px; flex-shrink: 0; font-size: 14px; padding: 2px 4px; }
+.mfocus-tools .note-tb-sep:has(+ .note-tb-emoji) { display: none; }   /* the emoji picker fits on the line too */
 .mfocus-tools .note-tb-sep { margin: 0 1px; }
 /* H1 / H2 / H3 collapsed into "H1…" + menu (mobile-focus.js) */
 .mfocus-tools .note-tb-btn[data-fmt="h1"], .mfocus-tools .note-tb-btn[data-fmt="h2"],

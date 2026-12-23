@@ -315,6 +315,7 @@ select.today-edit-badge:focus { outline: none; border-color: var(--accent); }
 .today-att--todo   .today-att-icon, .today-att--todo   .today-att-count { color: var(--accent); }
 .today-att--new    .today-att-icon, .today-att--new    .today-att-count { color: var(--unread); }
 .today-att--flagged .today-att-icon, .today-att--flagged .today-att-count { color: #ff9500; }
+.today-att--drafts  .today-att-icon, .today-att--drafts  .today-att-count { color: var(--text-muted); }
 .today-att-list { display: flex; flex-direction: column; gap: 6px; padding: 4px 0 8px 4px; }
 /* Cards like the "Last edited" entries (dashboard.css .dashboard-recent-item) with a done circle */
 .today-card-list { display: flex; flex-direction: column; gap: 6px; }

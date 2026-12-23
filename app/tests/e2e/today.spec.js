@@ -2261,6 +2261,109 @@ test.describe('Today page', () => {
     expect(attachmentLoads.sort()).toEqual(['2', '3']);
   });
 
+  test('E-T-89 Needs attention: draft mails below unread mails (recipient, count, no swipe); a click continues the draft in the mail view', async ({ page }) => {
+    const state = { layouts: LAYOUTS };
+    await mockApis(page, state);
+    const msg = (id, subject, extra = {}) => ({ id, subject, messageId: `<${id}@ex.com>`, from: 'Me <me@ex.com>', to: 'Bob <bob@ex.com>',
+      date: '2026-11-01T10:00:00.000Z', size: 500, unread: false, flagged: false, flagColor: null, ...extra });
+    await page.route('**/api/dashboard/config', r => r.fulfill({ json: { calendarAccounts: [], mailAccounts: [{ id: 'ma-o', label: 'Work', color: '#0a0', smtp: { host: 'smtp.example' } }] } }));
+    await page.route(/\/api\/dashboard\/mail(\?.*)?$/, r => r.fulfill({ json: [{ accountId: 'ma-o', label: 'Work', folder: 'INBOX',
+      messages: [msg('5', 'Budget question', { unread: true, from: 'Jane <jane@ex.com>', to: 'me@ex.com' })], flagged: [], flaggedTotal: 0,
+      draftsFolder: 'Entwürfe', drafts: [msg('9', 'Offer draft', { date: '2026-11-03T10:00:00.000Z' }), msg('8', '', { to: '' })], draftsTotal: 2, error: null }] }));
+    const requested = [];
+    await page.route('**/api/dashboard/mail/ma-o/**', r => {
+      const url = new URL(r.request().url());
+      const p = url.pathname.replace('/api/dashboard/mail/ma-o', '');
+      requested.push(`${r.request().method()} ${p}?${url.searchParams.get('folder') || ''}`);
+      if (r.request().method() !== 'GET') return r.fulfill({ json: { ok: true } });
+      if (p === '/folders') return r.fulfill({ json: { folders: [
+        { path: 'INBOX', name: 'INBOX', delimiter: '/', parent: '', specialUse: '\\Inbox', messages: 1, unseen: 1 },
+        { path: 'Entwürfe', name: 'Entwürfe', delimiter: '/', parent: '', specialUse: '\\Drafts', messages: 2, unseen: 0 }] } });
+      if (p === '/messages') return r.fulfill({ json: { messages: [], total: 0, page: 0, pageSize: 50 } });
+      if (p === '/folder-size') return r.fulfill({ json: { size: 0, messages: 0 } });
+      if (p === '/message/9') return r.fulfill({ json: { ...msg('9', 'Offer draft'), draft: true, body: 'Dear Bob', bodyHtml: '', attachments: [] } });
+      return r.fulfill({ status: 404, json: { error: 'nf' } });
+    });
+    await page.route('**/api/dashboard/mail-hidden-folders', r => r.fulfill({ json: { folders: {} } }));
+    await page.route('**/api/dashboard/mail-trusted-senders', r => r.fulfill({ json: { senders: [] } }));
+    await page.addInitScript(() => localStorage.setItem('today-att-open', JSON.stringify({ mail: true, drafts: true })));
+    await page.goto('/today');
+    const tile = page.locator('.today-tile[data-tile="attention"]');
+    // Order: unread mails, then drafts
+    await expect(tile.locator('details.today-att').evaluateAll(ds => ds.map(d => d.dataset.key).slice(0, 2))).resolves.toEqual(['mail', 'drafts']);
+    const drafts = tile.locator('details.today-att[data-key="drafts"]');
+    await expect(drafts.locator('summary')).toContainText('2');
+    await expect(drafts.locator('summary')).toContainText('draft mails');
+    const rows = drafts.locator('.today-mail-row[data-draft]');
+    await expect(rows).toHaveCount(2);
+    await expect(rows.nth(0)).toContainText('Offer draft');
+    await expect(rows.nth(0)).toContainText('To: Bob');
+    await expect(rows.nth(1)).toContainText('(no subject)');
+    await expect(rows.nth(1)).toContainText('no recipient');
+    await expect(drafts.locator('.today-swipe')).toHaveCount(0);   // swipe actions act on the account folder
+    await expect(rows.nth(0)).toHaveAttribute('data-folder', 'Entwürfe');
+
+    // Click: the mail view opens with the draft in the compose form
+    await rows.nth(0).click();
+    await expect(page.locator('#mailView')).toBeVisible();
+    await expect(page.locator('#mailViewReader [name="subject"]')).toHaveValue('Offer draft');
+    expect(requested).toContain('GET /message/9?Entwürfe');
+    await expect(page.locator('#dashboardDetail')).toBeHidden();
+  });
+
+  test('E-T-90 emoji picker in the card / note description toolbars: inserts at the cursor, recent list shared, Escape closes only the picker', async ({ page }) => {
+    const state = { layouts: { lg: { columns: [{ width: 1 }], tiles: [{ id: 'attention', col: 0, order: 0, size: 'container' }] } } };
+    await mockApis(page, state);
+    await mockBoard(page, 'e2e-today', { ...BOARD_TODAY, notes: { schemaVersion: 2, items: [{ type: 'page', id: 'n-abc1', title: 'Meeting notes', description: 'Notes' }] } }, state);
+    await page.addInitScript(() => localStorage.removeItem('mail-emoji-recent'));
+    await page.goto('/today');
+    const descOf = (id) => page.evaluate((id) => getEditorValue(id), id);
+
+    // Card: type, pick an emoji — inserted at the cursor, editor keeps the focus
+    await page.evaluate(() => _todayEditCard('e2e-today', 'id-due1'));
+    await expect(page.locator('#modal .modal')).toBeVisible();
+    await page.evaluate(() => setEditorValue('cardDesc', 'Hello world'));
+    await page.evaluate(() => applyEditorFormat('cardDesc', 'insert', ''));   // activate the editor
+    await page.locator('#cardDesc-mount .cm-content').click();
+    await page.keyboard.press('End');
+    for (let i = 0; i < 6; i++) await page.keyboard.press('ArrowLeft');   // cursor after "Hello"
+    const toggle = page.locator('#cardDescToolbar [data-emoji-toggle]');
+    const pop = page.locator('#cardDescToolbar .mv-emoji-pop');
+    await toggle.click();
+    await expect(pop).toBeVisible();
+    await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    await pop.locator('[data-mv-emoji="🎉"]').count().then(async n => { if (!n) await pop.locator('[data-mv-emoji-tab="Activities"]').click(); });
+    await pop.locator('[data-mv-emoji="🎉"]').click();
+    await expect(pop).toBeHidden();
+    expect(await descOf('cardDesc')).toBe('Hello🎉 world');
+    await expect(page.locator('#cardDesc-mount .cm-content')).toBeFocused();
+    // Escape closes the picker, not the dialog
+    await toggle.click();
+    await expect(pop).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(pop).toBeHidden();
+    await expect(page.locator('#modal')).toBeVisible();
+    await page.evaluate(() => { document.getElementById('modal').style.display = 'none'; });
+
+    // Note page: the same picker, the recent list now starts with the emoji used above
+    await page.evaluate(() => _todayEditNote('e2e-today', 'n-abc1'));
+    await expect(page.locator('#noteModal .modal')).toBeVisible();
+    await page.evaluate(() => applyEditorFormat('notePageDesc', 'insert', ''));
+    await page.locator('#notePageDesc-mount .cm-content').click();
+    await page.keyboard.press('Control+End');
+    const npop = page.locator('#noteDescToolbar .mv-emoji-pop');
+    await page.locator('#noteDescToolbar [data-emoji-toggle]').click();
+    await npop.locator('[data-mv-emoji-tab="Recent"]').click();   // the picker remembers the last category (Activities)
+    await expect(npop.locator('.mv-emoji-grid button').first()).toHaveAttribute('data-mv-emoji', '🎉');
+    await npop.locator('.mv-emoji-grid [data-mv-emoji="🎉"]').click();
+    expect(await descOf('notePageDesc')).toBe('Notes🎉');
+    // Outside click closes it
+    await page.locator('#noteDescToolbar [data-emoji-toggle]').click();
+    await expect(npop).toBeVisible();
+    await page.locator('#notePageTitle').click();
+    await expect(npop).toBeHidden();
+  });
+
   test('E-T-46 Needs attention mail: detail header icon opens the mail view; context menu Open / Reply / Forward, no webmail', async ({ page }) => {
     const state = { layouts: LAYOUTS };
     await mockApis(page, state);
@@ -4304,10 +4407,25 @@ test.describe('Today page — phone', () => {
     await page.evaluate(() => _todayEditCard('e2e-today', 'id-due1'));
     await expect(page.locator('#modal .modal')).toBeVisible();
     const cardBar = await expectBar('#modal .modal > .panel-modal-bar');
+    // … the card colour itself, also a custom one (not in COLORS); text black / white by contrast
+    expect(cardBar).toBe('rgb(248, 113, 113)');
+    await expect(page.locator('#modal .modal > .panel-modal-bar')).toHaveCSS('color', 'rgb(17, 17, 17)');
+    await page.evaluate(() => { selectColor('#1e3a8a'); });
+    await expect.poll(async () => (await colors('#modal .modal > .panel-modal-bar')).html).toBe('rgb(30, 58, 138)');
+    await expect(page.locator('#modal .modal > .panel-modal-bar')).toHaveCSS('color', 'rgb(255, 255, 255)');
     await page.evaluate(() => { selectColor(COLORS.find(c => c !== '#f87171')); });
     await expect.poll(async () => (await colors('#modal .modal > .panel-modal-bar')).html).not.toBe(cardBar);
     await page.evaluate(() => { document.getElementById('modal').style.display = 'none'; });
     await expectReset();
+
+    // Card detail panel in full screen: the card colour as well; a mail detail afterwards does not keep it
+    await page.evaluate(() => _openCardDetail('e2e-today', { id: 'id-due1', text: 'Send offer', color: '#f87171' }));
+    await expect(page.locator('#dashboardDetail .modal')).toBeVisible();
+    await page.click('#dashboardDetailFsBtn');
+    expect(await expectBar('#dashboardDetail .modal > .dashboard-detail-titlebar')).toBe('rgb(248, 113, 113)');
+    await page.evaluate(() => _closeDetail());
+    await expectReset();
+    await expect(page.locator('#dashboardDetail')).not.toHaveAttribute('data-card-hdr');
 
     // Settings
     await page.evaluate(() => openSettings());
@@ -4428,11 +4546,26 @@ test.describe('Today page — phone', () => {
     await expect(page.locator('.mfocus-tools [data-fmt="h2"]')).toBeHidden();
     const fit = await page.evaluate(() => {
       const tb = document.querySelector('.mfocus-tools .note-desc-toolbar');
-      const toc = tb.querySelector('[data-fmt="toc"]').getBoundingClientRect();
+      const toc = tb.querySelector('[data-emoji-toggle]').getBoundingClientRect();   // the last button (emoji picker)
       return { overflow: tb.scrollWidth - tb.clientWidth, tocRight: Math.round(toc.right) };
     });
     expect(fit.overflow).toBeLessThanOrEqual(0);
     expect(fit.tocRight).toBeLessThanOrEqual(390);
+    // Emoji picker from the bottom bar: opens upwards above it, inserts, the focus mode stays
+    await page.locator('.mfocus-tools [data-emoji-toggle]').tap();
+    const up = await page.evaluate(() => {
+      const pop = document.querySelector('.mfocus-tools .mv-emoji-pop'), bar = document.querySelector('.mfocus-tools');
+      return { visible: !pop.hidden, above: pop.getBoundingClientRect().bottom <= bar.getBoundingClientRect().top + 1,
+        inside: pop.getBoundingClientRect().left >= 0 && pop.getBoundingClientRect().right <= innerWidth };
+    });
+    expect(up).toEqual({ visible: true, above: true, inside: true });
+    await page.locator('.mfocus-tools .mv-emoji-grid button').first().tap();
+    await expect(page.locator('.mfocus-tools .mv-emoji-pop')).toBeHidden();
+    await expect(page.locator('#cardDesc-mount')).toHaveClass(/mfocus-el/);
+    expect((await geo()).focused).toBe(true);
+    await expect(page.locator('#cardDesc')).toHaveValue('Hello world😀');
+    await page.locator('.mfocus-header [data-act="undo"]').tap();   // Undo takes the emoji back out
+    await expect(page.locator('#cardDesc')).toHaveValue('Hello world');
     await page.locator('.mfocus-hbtn').tap();
     await expect(page.locator('.mfocus-hmenu')).toBeVisible();
     await page.locator('.mfocus-hmenu [data-h="h2"]').tap();

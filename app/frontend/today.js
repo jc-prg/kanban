@@ -368,6 +368,15 @@ async function _todayNewEvent(prefill) {
   openCalEventModal(acc.accountId, null, acc, undefined, prefill);
 }
 
+/** Continue a saved draft (Needs attention): the mail view on the drafts folder, the draft in the compose form. */
+async function _todayOpenDraft(accountId, uid, folder) {
+  await _initOverlayHost();
+  openMailView(accountId, folder || undefined);
+  // The mail view loads its accounts asynchronously
+  for (let i = 0; i < 40 && !(_mvAccounts || []).length; i++) await new Promise(r => setTimeout(r, 100));
+  if (_mvIsOpen()) _mvResumeDraft(accountId, uid, folder);
+}
+
 async function _todayCompose(prefill = null) {
   // Already open (e.g. an address in the reader): just the form, no new history entry / list reload
   if (typeof _mvIsOpen === 'function' && _mvIsOpen() && (_mvAccounts || []).length) { _mvOpenCompose('new', prefill); return; }
@@ -1364,6 +1373,8 @@ function _todayWireDelegation() {
     if (e.target.closest('[data-route-to]')) return;  // route button: today-route.js (document listener)
     const ev = e.target.closest('.today-ev[data-uid]');
     if (ev) { _openEventDetail(ev.dataset.accountId, ev.dataset.uid, ev.dataset.webUrl || ''); return; }
+    const draft = e.target.closest('.today-mail-row[data-draft][data-msg-id]');
+    if (draft) { _todayOpenDraft(draft.dataset.accountId, draft.dataset.msgId, draft.dataset.folder); return; }
     const mail = e.target.closest('.today-mail-row[data-msg-id]');
     if (mail) _openMailDetail(mail.dataset.accountId, mail.dataset.msgId, mail.dataset.folder || undefined);
   });

@@ -286,6 +286,7 @@ function _openMailDetail(accountId, msgId, folder) {
   // header tint (panel.css) — on the backdrop, so in fullscreen it shares the header's colour (statusbar.css)
   if (_mailAccColor) detail.style.setProperty('--detail-accent', _mailAccColor);
   else detail.style.removeProperty('--detail-accent');
+  cardHdrApply(detail, null);
   // Edit = open the mail in the mail view (href = deep link by Message-ID once loaded, for new tabs)
   editBtn.href = `${BASE_PATH}/today?mail=${encodeURIComponent(accountId)}`;
   editBtn.onclick = e => {
@@ -1100,6 +1101,7 @@ async function _openCardDetail(board, card) {
   // header tint (panel.css) — on the backdrop, so in fullscreen it shares the header's colour (statusbar.css)
   if (card.color) detail.style.setProperty('--detail-accent', card.color);
   else detail.style.removeProperty('--detail-accent');
+  cardHdrApply(detail, card.color || COLORS[0]);   // phones, full screen: header + page in the card colour (statusbar.css)
 
   _detailItem = { type: 'card', board, id: card.id, title: card.text || '' };
   document.getElementById('dashboardDetailTitle').textContent = card.text || '';
@@ -1879,6 +1881,7 @@ function _closeDetail() {
   _detailItem = null;
   hook?.();
   document.getElementById('dashboardDetail').style.display = 'none';
+  cardHdrApply(document.getElementById('dashboardDetail'), null);   // a card's colour must not stick to the next item
   const modal = document.querySelector('#dashboardDetail .modal');
   if (modal) {
     modal.classList.remove('modal--fullscreen');

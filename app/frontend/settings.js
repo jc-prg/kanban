@@ -2162,7 +2162,7 @@ function _createNotesModule(extra = {}) {
       getValue:       id => getEditorValue(id),
       isActive:       id => isEditorActive(id),
       focus:          id => focusEditor(id),
-      applyFormat:    (id, fmt) => applyEditorFormat(id, fmt),
+      applyFormat:    (id, fmt, text) => applyEditorFormat(id, fmt, text),
       insertAtCursor: (id, text) => insertAtCursor(id, text),
       addAttachment:  (id, md, image) => addAttachmentLink(id, md, image),
     },

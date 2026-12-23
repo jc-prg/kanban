@@ -62,6 +62,19 @@
 /* Phones: card / note editors and settings always fill the screen (overlay.css, same query as
    MobileFocus.isPhone) — the same container + bar rules as above */
 @media (max-width: 639px), (pointer: coarse) and (max-height: 500px) {
+  /* Cards (card editor; detail panel in full screen): the header — and with it container and page
+     (fs-page-bg.js) — in the card colour itself, any colour; text black / white (cards.js cardHdrApply) */
+  #modal.modal-backdrop[data-card-hdr],
+  #dashboardDetail.modal-backdrop[data-card-hdr]:has(> .modal--fullscreen.panel) { background: var(--card-hdr); }
+  #modal[data-card-hdr] > .modal.panel-modal > .panel-modal-bar,
+  #dashboardDetail[data-card-hdr] > .modal--fullscreen.panel > .dashboard-detail-titlebar {
+    background: var(--card-hdr);
+    color: var(--card-hdr-fg);
+    border-bottom-color: color-mix(in srgb, var(--card-hdr-fg) 20%, transparent);
+  }
+  :is(#modal[data-card-hdr] > .modal.panel-modal > .panel-modal-bar,
+      #dashboardDetail[data-card-hdr] > .modal--fullscreen.panel > .dashboard-detail-titlebar)
+    :is(.panel-hdr-title, button, a, .today-tile-btn) { color: inherit !important; }
   :is(#modal, #noteModal, #settingsBackdrop).modal-backdrop {
     background: color-mix(in srgb, var(--detail-accent, var(--accent)) var(--hdr-tint), var(--hdr-base));
     box-shadow: none;

@@ -906,3 +906,25 @@ body.cv-chat-docked .attach-viewer-backdrop.modal-backdrop { padding-left: 0; pa
   font-size: 0.72rem;
   word-break: break-all;
 }
+
+/* ---- Emoji picker in the card / note description toolbars (mvWireEmojiPicker — mailview.js; the popup's box and
+   grid come from mailview.css .mv-emoji-*) ---- */
+.note-tb-emoji-btn { font-size: 0.85rem; line-height: 1.3; padding: 1px 5px; }
+.note-tb-emoji-btn[aria-expanded="true"] { border-color: var(--border); background: var(--surface2); }
+.note-tb-emoji .mv-emoji-pop { z-index: 30; }
+.note-tb-emoji .mv-emoji-pop button {
+  background: none; border: 1px solid transparent; border-radius: 4px; color: var(--text); cursor: pointer;
+  display: inline-flex; align-items: center; justify-content: center;
+}
+.note-tb-emoji .mv-emoji-pop button:hover { border-color: var(--border); background: var(--surface2); }
+.note-tb-emoji .mv-emoji-tabs button { padding: 2px 0; font-size: 1rem; opacity: 0.6; }
+.note-tb-emoji .mv-emoji-tabs button[aria-selected="true"] { opacity: 1; background: var(--surface2); border-color: var(--border); }
+.note-tb-emoji .mv-emoji-grid button { padding: 3px 0; font-size: 1.25rem; line-height: 1.2; }
+/* Phone focus mode: the toolbar is a scrolling row in the bottom bar — the picker opens upwards, fixed above it
+   (bottom set by mvWireEmojiPicker), across the width */
+.mv-emoji-pop.mv-emoji-pop--up {
+  position: fixed; top: auto; left: max(8px, var(--safe-left)); right: max(8px, var(--safe-right));
+  width: auto; max-width: none;
+}
+.mv-emoji-pop--up .mv-emoji-grid { grid-template-columns: repeat(auto-fill, minmax(40px, 1fr)); max-height: 40vh; }
+.mfocus-tools .note-tb-emoji-btn { font-size: 17px; min-width: 28px; padding: 2px 1px; }

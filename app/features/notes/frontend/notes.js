@@ -2310,10 +2310,16 @@ function initNotes(cfg) {
 
     // Description toolbar
     const _toolbar = document.getElementById('noteDescToolbar');
-    _toolbar?.querySelectorAll('.note-tb-btn').forEach(btn => {
+    _toolbar?.querySelectorAll('.note-tb-btn[data-fmt]').forEach(btn => {
       btn.addEventListener('pointerdown', e => e.preventDefault());
       btn.addEventListener('click', () => { if (_editor.applyFormat) _editor.applyFormat('notePageDesc', btn.dataset.fmt); });
     });
+    // Emoji picker (the mail compose picker — mailview.js): inserts at the cursor
+    const _emojiWrap = _toolbar?.querySelector('.note-tb-emoji');
+    if (_emojiWrap && !_emojiWrap._wired && typeof mvWireEmojiPicker === 'function') {
+      _emojiWrap._wired = true;
+      mvWireEmojiPicker(_emojiWrap, ch => _editor.applyFormat?.('notePageDesc', 'insert', ch));
+    }
 
     initNoteCardSearch();
 

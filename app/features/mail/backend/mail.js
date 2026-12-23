@@ -238,6 +238,7 @@ function _summarySig(mb) {
 /** Drop the cached overview of an account (after moves, flags, sends … made through the app). */
 function invalidateMailSummary(accountId) {
   for (const k of _summaryCache.keys()) if (!accountId || k.startsWith(`${accountId}\n`)) _summaryCache.delete(k);
+  if (accountId) _draftsPathCache.delete(accountId); else _draftsPathCache.clear();   // folder renamed / created
 }
 
 async function fetchMailAccount(account, { withFlagged = false, fresh = false } = {}) {
@@ -258,6 +259,53 @@ async function fetchMailAccount(account, { withFlagged = false, fresh = false } 
     }
     return value;
   });
+}
+
+// Drafts in the Today overview ("Needs attention"): the newest DRAFTS_LIMIT of the account's drafts folder
+// (same folder as saveDraft). The folder path is looked up once per DRAFTS_PATH_MS (no LIST per refresh);
+// the summary shares the overview cache (key `…\ndrafts`, cleared by invalidateMailSummary).
+const DRAFTS_LIMIT   = 15;
+const DRAFTS_PATH_MS = 30 * 60_000;
+const _draftsPathCache = new Map();   // accountId → { path, at }
+
+/** Newest drafts of the account's drafts folder: { draftsFolder, drafts, draftsTotal } — empty when there is none. */
+async function fetchMailDrafts(account, { fresh = false } = {}) {
+  let folder = account.draftsFolder;
+  if (!folder) {
+    const hit = _draftsPathCache.get(account.id);
+    if (hit && !fresh && Date.now() - hit.at < DRAFTS_PATH_MS) folder = hit.path;
+    else {
+      folder = (await _withClient(account, c => _specialFolder(c, '\\Drafts'))) || 'Drafts';
+      _draftsPathCache.set(account.id, { path: folder, at: Date.now() });
+    }
+  }
+  const cacheKey = `${account.id}\n${folder}\ndrafts`;
+  try {
+    return await _withMailbox(account, folder, async client => {
+      const sig = _summarySig(client.mailbox);
+      const hit = _summaryCache.get(cacheKey);
+      const age = hit ? Date.now() - hit.at : Infinity;
+      if (!fresh && hit && sig && hit.sig === sig && age < SUMMARY_MAX_MS
+          && (client.mailbox?.highestModseq != null || age < SUMMARY_NO_MODSEQ_MS)) {
+        return structuredClone(hit.value);
+      }
+      const total = client.mailbox?.exists ?? 0;
+      const drafts = [];
+      if (total) {
+        for await (const msg of client.fetch(`${Math.max(1, total - DRAFTS_LIMIT + 1)}:*`, _LIST_QUERY)) {
+          const { answered, forwarded, size, ...summary } = _summary(msg);   // keeps `to` (shown instead of the sender)
+          drafts.push(summary);
+        }
+        drafts.sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')));
+      }
+      const value = { draftsFolder: folder, drafts, draftsTotal: total };
+      if (sig) _summaryCache.set(cacheKey, { sig, at: Date.now(), value: structuredClone(value) });
+      return value;
+    });
+  } catch (err) {
+    if (err?.responseStatus !== 'NO') throw err;   // connection / auth errors: the caller decides
+    return { draftsFolder: folder, drafts: [], draftsTotal: 0 };   // no drafts folder (yet): SELECT answered NO
+  }
 }
 
 /**
@@ -1558,6 +1606,7 @@ async function findDrafts(account, inReplyTo) {
 module.exports = {
   MAIL_FLAG_COLORS,
   invalidateMailSummary,
+  fetchMailDrafts,
   closeMailPool,
   checkMailAccount,
   saveDraft,
