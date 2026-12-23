@@ -2987,7 +2987,7 @@ function _mvToggleEmojiPop(show) {
  * toggle button ([data-emoji-toggle]) and an empty `.mv-emoji-pop`; `onPick(ch)` inserts the emoji. Categories and
  * the recent list are shared with the compose picker. The text field keeps its focus (pointer / mouse down on the
  * buttons prevented — the editor would otherwise switch to its preview). Shift+click keeps the picker open; outside
- * click / Escape close it. In the phone focus mode the toolbar sits in the bottom bar (.mfocus-tools, a scrolling
+ * click / Escape close it. Its right edge lines up with the button's. In the phone focus mode the toolbar sits in the bottom bar (.mfocus-tools, a scrolling
  * row): the picker then opens upwards, fixed above that bar.
  */
 function mvWireEmojiPicker(wrap, onPick) {
@@ -3000,15 +3000,14 @@ function mvWireEmojiPicker(wrap, onPick) {
       const bar = wrap.closest('.mfocus-tools');
       pop.classList.toggle('mv-emoji-pop--up', !!bar);
       pop.style.bottom = bar ? `${Math.round(innerHeight - bar.getBoundingClientRect().top + 4)}px` : '';
-      pop.style.left = '';
+      pop.style.right = '';
     }
     pop.hidden = !show;
     btn.setAttribute('aria-expanded', String(show));
-    if (show && !pop.classList.contains('mv-emoji-pop--up')) {   // keep it inside the window
-      const r = pop.getBoundingClientRect();
-      let dx = Math.max(0, r.right - (innerWidth - 8));   // past the right edge: shift left …
-      if (r.left - dx < 8) dx = r.left - 8;               // … but never past the left edge
-      if (dx) pop.style.left = `${-dx}px`;
+    // Right edge aligned with the button's (notes.css); only a window too narrow shifts it right
+    if (show && !pop.classList.contains('mv-emoji-pop--up')) {
+      const over = 8 - pop.getBoundingClientRect().left;
+      if (over > 0) pop.style.right = `${-over}px`;
     }
   };
   for (const type of ['pointerdown', 'mousedown']) wrap.addEventListener(type, e => { if (e.target.closest('button')) e.preventDefault(); });

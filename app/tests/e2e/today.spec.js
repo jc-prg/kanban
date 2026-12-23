@@ -2332,6 +2332,9 @@ test.describe('Today page', () => {
     await toggle.click();
     await expect(pop).toBeVisible();
     await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    // Right-aligned with the button
+    const [pr, br] = await Promise.all([pop.boundingBox(), toggle.boundingBox()]);
+    expect(Math.round(pr.x + pr.width)).toBe(Math.round(br.x + br.width));
     await pop.locator('[data-mv-emoji="🎉"]').count().then(async n => { if (!n) await pop.locator('[data-mv-emoji-tab="Activities"]').click(); });
     await pop.locator('[data-mv-emoji="🎉"]').click();
     await expect(pop).toBeHidden();
