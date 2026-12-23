@@ -2367,6 +2367,43 @@ test.describe('Today page', () => {
     await expect(npop).toBeHidden();
   });
 
+  test('E-T-91 re-login (session expired) with the mail / calendar view open: only the view shows, Today is wired once', async ({ page }) => {
+    const state = { layouts: LAYOUTS };
+    await mockApis(page, state);
+    await page.route('**/api/dashboard/config', r => r.fulfill({ json: { calendarAccounts: [{ id: 'ca-e2e', label: 'Work', type: 'caldav', color: '#7c6af7' }], mailAccounts: [{ id: 'ma-o', label: 'Work', color: '#0a0', smtp: { host: 'smtp.example' } }] } }));
+    await page.route('**/api/dashboard/mail/ma-o/**', r => {
+      const p = new URL(r.request().url()).pathname.replace('/api/dashboard/mail/ma-o', '');
+      if (p === '/folders') return r.fulfill({ json: { folders: [{ path: 'INBOX', name: 'INBOX', delimiter: '/', parent: '', specialUse: '\\Inbox', messages: 0, unseen: 0 }] } });
+      if (p === '/messages') return r.fulfill({ json: { messages: [], total: 0, page: 0, pageSize: 50 } });
+      if (p === '/folder-size') return r.fulfill({ json: { size: 0, messages: 0 } });
+      return r.fulfill({ status: 404, json: { error: 'nf' } });
+    });
+    await page.route('**/api/dashboard/mail-hidden-folders', r => r.fulfill({ json: { folders: {} } }));
+    await page.route('**/api/dashboard/mail-trusted-senders', r => r.fulfill({ json: { senders: [] } }));
+    // the login form's success path (settings.js tryLogin): login hidden, afterAuth, dialogs back
+    const relogin = () => page.evaluate(async () => {
+      handleSessionExpired();
+      document.getElementById('loginBackdrop').style.display = 'none';
+      await afterAuth();
+      afterLoginRestore();
+    });
+    for (const [open, view] of [[() => _todayOpenMail('ma-o'), '#mailView'], [() => _todayOpenCal('week'), '#calView']]) {
+      await page.goto('/today');
+      await expect(page.locator('#today')).toBeVisible();
+      await page.evaluate(`(${open})()`);
+      await expect(page.locator(view)).toBeVisible();
+      await expect(page.locator('#today')).toBeHidden();
+      await relogin();
+      await expect(page.locator(view)).toBeVisible();
+      await expect(page.locator('#today')).toBeHidden();
+      // the dashboard icon returns to Today — once (a second listener would close / reopen again)
+      await page.click('#todayBtn');
+      await expect(page.locator(view)).toBeHidden();
+      await expect(page.locator('#today')).toBeVisible();
+      expect(await page.evaluate(() => [location.search.includes('mail='), location.search.includes('cal=')])).toEqual([false, false]);
+    }
+  });
+
   test('E-T-46 Needs attention mail: detail header icon opens the mail view; context menu Open / Reply / Forward, no webmail', async ({ page }) => {
     const state = { layouts: LAYOUTS };
     await mockApis(page, state);

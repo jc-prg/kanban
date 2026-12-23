@@ -255,7 +255,14 @@ function _todayLayoutsWith(layouts, id) {
 
 // ---- Init ----
 
+let _todayInited = false;   // initToday ran: a second call is a re-login (afterAuth after an expired session)
+
 async function initToday() {
+  // Re-login: everything is wired already (running it again doubled every listener and showed the page — #today
+  // display: flex — beside an open calendar / mail view). Only bring the page in line with an open view and
+  // reload what the expired session could not load.
+  if (_todayInited) { _todayAfterRelogin(); return; }
+  _todayInited = true;
   document.title = 'jc://today/';
   document.body.classList.add('route-today');   /* lighter page background in dark mode (today.css) */
   document.querySelector('.board-area').style.display = 'none';
@@ -348,6 +355,18 @@ async function initToday() {
   await loadToday();
   if (/^#map=/.test(location.hash) && typeof handleMapHash === 'function') handleMapHash();   // link from the MCP tools / chat
   if (typeof _rtStartPushPoll === 'function') _rtStartPushPoll();   // MCP show_in_map: loaded without a link
+}
+
+/** After a re-login: an open calendar / mail view keeps covering Today (_syncOverlayHost) and reloads its data;
+ *  the tiles behind it reload too (quietly — the view is in front, or Today is). In the background: the login
+ *  flow (afterLoginRestore — dialogs hidden for the login come back) must not wait for slow tiles. */
+function _todayAfterRelogin() {
+  const jobs = [loadToday({ quiet: true })];
+  // only with a view open: without one _syncOverlayHost would start a second loadToday ("back on Today")
+  if (_mvIsOpen() || _cvIsOpen()) _syncOverlayHost();
+  if (_mvIsOpen()) jobs.push(_mvRefresh());
+  if (_cvIsOpen()) jobs.push(_cvLoad({ fresh: true }));
+  for (const p of jobs) Promise.resolve(p).catch(() => { /* the tiles / views show their own errors */ });
 }
 
 async function _todayOpenCal(mode) {
