@@ -698,3 +698,21 @@ test('TU-39 _todayMailChanged — only a moved signature counts; failed checks (
   expect(ch({ a: '1' }, { a: '1', view: 'y' })).toEqual({ accounts: false, view: false }) // view just opened
   expect(ch({}, { b: '1' })).toEqual({ accounts: false, view: false })                // new account
 })
+
+test('TU-42 _todayWindowWidth: breakpoint from the window width minus the docked chat column', () => {
+  const cls = new Set()
+  ctx.document.body = { classList: { contains: c => cls.has(c) } }
+  try {
+    ctx.window.innerWidth = 1400
+    ctx.window.cvChatDock = { side: 'right', width: 420 }
+    expect(ctx._todayWindowWidth()).toBe(1400)              // not docked → whole window
+    cls.add('cv-chat-docked')
+    expect(ctx._todayWindowWidth()).toBe(980)
+    expect(ctx._todayBpFor(ctx._todayWindowWidth())).toBe(ctx._todayBpFor(980))
+    cls.add('cv-chat-host-hidden')                          // chat hidden (login) → whole window
+    expect(ctx._todayWindowWidth()).toBe(1400)
+  } finally {
+    delete ctx.document.body
+    delete ctx.window.cvChatDock
+  }
+})

@@ -444,6 +444,17 @@ function _todaySchedule() {
 
 // ---- Layout application ----
 
+/**
+ * Window width that picks the breakpoint: minus the docked chat column (chat widget → window.cvChatDock,
+ * body.cv-chat-docked; it fires `resize` when docking / its width changes).
+ */
+function _todayWindowWidth() {
+  const b = document.body;
+  const dock = b?.classList.contains('cv-chat-docked') && !b.classList.contains('cv-chat-host-hidden')
+    ? (window.cvChatDock?.width || 0) : 0;
+  return window.innerWidth - dock;
+}
+
 function _todayViewportWidth() {
   if (_todayEdit?.preview) return _TODAY_PREVIEW_W[_todayEdit.bp];
   return document.getElementById('today').clientWidth || window.innerWidth;
@@ -453,7 +464,7 @@ function _todayViewportWidth() {
 /** Apply the layout of the current breakpoint; `load`: tiles that just became visible fetch their data. */
 function _todayRelayout({ load = true } = {}) {
   const width  = _todayViewportWidth();
-  const bp     = _todayBpFor(window.innerWidth);
+  const bp     = _todayBpFor(_todayWindowWidth());
   const layout = _todayResolveLayout(_todayCfg?.layouts, bp, _todayKnownTiles(), width);
   const changed = bp !== _todayBp || JSON.stringify(layout) !== JSON.stringify(_todayLayout);
   _todayBp = bp;
@@ -509,7 +520,7 @@ function _todayTileEl(id) {
  * (`collapsed: { xl?, lg?, md?, sm? }`), so every device of a size opens in the same state.
  * The older per-browser list is the fallback for a size that was never saved.
  */
-function _todayCollapsed(bp = _todayBpFor(window.innerWidth)) {
+function _todayCollapsed(bp = _todayBpFor(_todayWindowWidth())) {
   const saved = _todayCfg?.collapsed?.[bp];
   if (Array.isArray(saved)) return new Set(saved);
   try { return new Set(JSON.parse(localStorage.getItem('today-collapsed') || '[]')); } catch { return new Set(); }
@@ -557,7 +568,7 @@ function _todaySetCollapsed(id, collapsed) {
 }
 
 function _todayStoreCollapsed(set) {
-  const bp = _todayBpFor(window.innerWidth);
+  const bp = _todayBpFor(_todayWindowWidth());
   const tiles = [...set];
   _todayCfg = { ...(_todayCfg || {}), collapsed: { ...(_todayCfg?.collapsed || {}), [bp]: tiles } };
   _todayApplyCollapsed();
@@ -750,7 +761,7 @@ function _todayRenderMore(layout) {
 function _todayMeasure() {
   const root = document.getElementById('today');
   const grid = document.getElementById('todayGrid');
-  const bp = _todayEdit?.bp || _todayBpFor(window.innerWidth);   // edit preview: the previewed size
+  const bp = _todayEdit?.bp || _todayBpFor(_todayWindowWidth());   // edit preview: the previewed size
   const single = ((_todayEdit?.draft || _todayLayout)?.columns.length || 1) === 1 && bp === 'sm';
   root.classList.toggle('today--scroll', single);
   const header = document.querySelector('header')?.getBoundingClientRect().bottom || 0;
@@ -1600,7 +1611,7 @@ function _todayStartEdit() {
 /** Window resized while editing: switch to the layout of the new screen size. */
 function _todayEditResize() {
   if (!_todayEdit) return;
-  const bp = _todayBpFor(window.innerWidth);
+  const bp = _todayBpFor(_todayWindowWidth());
   // On an extra-large screen a smaller size picked in the edit badge stays selected
   if (bp === _todayEdit.bp || (bp === 'xl' && _todayEdit.preview)) { _todayMeasure(); return; }
   _todayEditSwitch(bp);
@@ -1616,7 +1627,7 @@ const _TODAY_PREVIEW_W = { lg: 1400, md: 980, sm: 390 };
 function _todayEditSwitch(bp) {
   const { drafts, ...cur } = _todayEdit;
   drafts[cur.bp] = cur;
-  const preview = _todayBpFor(window.innerWidth) === 'xl' && bp !== 'xl';
+  const preview = _todayBpFor(_todayWindowWidth()) === 'xl' && bp !== 'xl';
   _todaySyncPreview(preview ? _TODAY_PREVIEW_W[bp] : 0);
   const layout = _todayResolveLayout(_todayCfg?.layouts, bp, _todayKnownTiles(), _todayViewportWidth());
   _todayBp = bp;
@@ -1688,7 +1699,7 @@ function _todayRenderEditBar() {
   bar.style.display = '';
   const status = derived && !dirty ? `derived${from ? ` from ${escHtml(from)}` : ''}` : 'custom';
   // Extra-large screens can preview and edit every size; smaller ones edit their own (resize to switch)
-  const badge = _todayBpFor(window.innerWidth) === 'xl'
+  const badge = _todayBpFor(_todayWindowWidth()) === 'xl'
     ? `<select class="today-edit-badge today-edit-bp" title="Screen size to edit — smaller sizes are previewed at their width">${TODAY_BPS.map(b =>
         `<option value="${b.key}"${b.key === bp ? ' selected' : ''}>${escHtml(b.label)}${_todayEdit.drafts[b.key]?.dirty ? ' · changed' : ''}</option>`).join('')}</select>
        <span class="today-edit-status">${status}</span>`
