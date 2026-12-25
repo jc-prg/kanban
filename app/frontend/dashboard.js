@@ -283,10 +283,9 @@ function _openMailDetail(accountId, msgId, folder) {
   const editBtn   = document.getElementById('dashboardDetailEditBtn');
   detail.querySelector('.dash-detail-footer')?.remove();
   const _mailAccColor = _mailAccountsMeta.find(a => a.accountId === accountId)?.color;
-  // header tint (panel.css) — on the backdrop, so in fullscreen it shares the header's colour (statusbar.css)
+  // header tint (--hdr-accent, panel.css), set on the backdrop — the header inherits it
   if (_mailAccColor) detail.style.setProperty('--detail-accent', _mailAccColor);
   else detail.style.removeProperty('--detail-accent');
-  cardHdrApply(detail, null);
   // Edit = open the mail in the mail view (href = deep link by Message-ID once loaded, for new tabs)
   editBtn.href = `${BASE_PATH}/today?mail=${encodeURIComponent(accountId)}`;
   editBtn.onclick = e => {
@@ -1113,10 +1112,9 @@ async function _openCardDetail(board, card) {
   const body      = document.getElementById('dashboardDetailBody');
   const editBtn   = document.getElementById('dashboardDetailEditBtn');
   detail.querySelector('.dash-detail-footer')?.remove();
-  // header tint (panel.css) — on the backdrop, so in fullscreen it shares the header's colour (statusbar.css)
+  // header tint (--hdr-accent, panel.css), set on the backdrop — the header inherits it
   if (card.color) detail.style.setProperty('--detail-accent', card.color);
   else detail.style.removeProperty('--detail-accent');
-  cardHdrApply(detail, card.color || COLORS[0]);   // phones, full screen: header + page in the card colour (statusbar.css)
 
   _detailItem = { type: 'card', board, id: card.id, title: card.text || '' };
   document.getElementById('dashboardDetailTitle').textContent = card.text || '';
@@ -1896,7 +1894,6 @@ function _closeDetail() {
   _detailItem = null;
   hook?.();
   document.getElementById('dashboardDetail').style.display = 'none';
-  cardHdrApply(document.getElementById('dashboardDetail'), null);   // a card's colour must not stick to the next item
   const modal = document.querySelector('#dashboardDetail .modal');
   if (modal) {
     modal.classList.remove('modal--fullscreen');

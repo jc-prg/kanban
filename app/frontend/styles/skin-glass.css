@@ -62,6 +62,8 @@
 
 /* Fullscreen tile (Stickies): no frame, also when its column is stacked */
 :root[data-skin="glass"] #today :is(.today-col, .today-more-tiles) > .today-tile.today-tile--fs > .today-tile-body { border: none; }
+/* …its header looks as in the grid: the glass edge highlight (today.css drops only the stacked header's page strip) */
+:root[data-skin="glass"] #today :is(.today-col, .today-more-tiles) > .today-tile.today-tile--fs > .today-tile-header { box-shadow: var(--glass-hdr-shadow); }
 
 /* Board columns: drag feedback over the glass shadow */
 :root[data-skin="glass"] .column.drag-over { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent), 0 8px 32px var(--accent-glow); }
@@ -79,8 +81,8 @@
   border-bottom-color: color-mix(in srgb, var(--hdr-accent) 40%, transparent);
   box-shadow: var(--glass-hdr-shadow);
 }
-/* flat, opaque equivalent of the header (tint averaged over the gradient, on the glass body) for top bars under
-   the iOS status bar and their fixed containers — --hdr-bg in panel.css, statusbar.css */
+/* flat, opaque equivalent of the header (tint averaged over the gradient, on the glass body) — --hdr-bg in
+   panel.css, for bars that need one solid colour (chat header) */
 :root[data-skin="glass"] {
   --hdr-tint: calc(var(--glass-tint) * 2 / 3);
   --hdr-base: var(--glass-body-solid);

@@ -190,19 +190,8 @@
       extraReserve: () => $('notesSidebar')?.offsetWidth || 0,
     },
   };
-
-  // The docked column starts below the app header: its bottom edge → --kb-header-h (styles/chatbot.css →
-  // --chat-dock-top). The header's height changes with the viewport / safe area / wrapping, so it is observed.
-  const header = document.querySelector('body > header');
-  function syncHeaderHeight() {
-    const h = header && header.getClientRects().length ? Math.max(0, Math.round(header.getBoundingClientRect().bottom)) : 0;
-    document.documentElement.style.setProperty('--kb-header-h', h + 'px');
-  }
-  if (header) {
-    if (typeof ResizeObserver === 'function') new ResizeObserver(syncHeaderHeight).observe(header);
-    window.addEventListener('resize', syncHeaderHeight);
-  }
-  syncHeaderHeight();
+  // The docked column starts below the app header: --app-header-h (calview.js _overlaySyncHeaderOffset →
+  // styles/chatbot.css --chat-dock-top)
 })();
 
 // ---- Settings → Chat bot (section #chatbotSection in index.html; loaded by applySettingsScope in settings.js) ----

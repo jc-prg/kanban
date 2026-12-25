@@ -42,8 +42,8 @@
   --chat-font: 'DM Mono', monospace;
   --chat-mono: 'DM Mono', monospace;
   --chat-shadow: 0 16px 48px rgba(0, 0, 0, 0.45);
-  /* docked column: starts below the app header (its bottom edge, measured by chatbot-host.js → --kb-header-h) */
-  --chat-dock-top: var(--kb-header-h, 0px);
+  /* docked column: starts below the app header (its bottom edge, measured by calview.js → --app-header-h) */
+  --chat-dock-top: var(--app-header-h, 0px);
   --kb-side-hdr-h: 36px;         /* chat header = notes sidebar header = fullscreen bars next to the docked chat */
 }
 @media (prefers-color-scheme: light) {
@@ -101,12 +101,8 @@
 #cv-chat-messages { background: var(--chat-messages-bg); }
 
 /* Docked column: the app shrinks by the column's width (the widget sets --chat-dock-r / -l on <body>) — except the
-   app header, which keeps the full window width above the column */
+   app header, which is fixed (layout.css) and keeps the full window width above the column */
 body.cv-chat-docked { padding-right: var(--chat-dock-r, 0px); padding-left: var(--chat-dock-l, 0px); }
-body.cv-chat-docked > header {
-  margin-right: calc(-1 * var(--chat-dock-r, 0px));
-  margin-left: calc(-1 * var(--chat-dock-l, 0px));
-}
 /* Fullscreen views (Stickies / Map tile, calendar / mail full-screen mode) cover the app header: the column runs
    the full height again, so its header lines up with theirs (--kb-side-hdr-h bars below) */
 body:has(#today .today-tile.today-tile--fs),
@@ -136,14 +132,6 @@ body.cv-chat-docked #today :is(.today-col, .today-more-tiles) > .today-tile.toda
 /* …and their header bars match the chat header (--kb-side-hdr-h, no rounded corners) so the two bars line up */
 body.cv-chat-docked #today :is(.today-col, .today-more-tiles) > .today-tile.today-tile--fs > .today-tile-header {
   box-sizing: border-box; min-height: var(--kb-side-hdr-h, 36px); border-radius: 0;
-}
-/* Glass skin: statusbar.css flattens these bars for the iOS status bar — with the chat docked they show the glass header like the chat's own */
-:root[data-skin="glass"] body.cv-chat-docked #today :is(.today-col, .today-more-tiles) > .today-tile.today-tile--fs > .today-tile-header,
-:root[data-skin="glass"].views-fs body.cv-chat-docked :is(#calView, #mailView) > .calview-bar {
-  background: var(--glass-hdr-bg, var(--hdr-bg));
-  box-shadow: var(--glass-hdr-shadow, none);
-  -webkit-backdrop-filter: blur(10px) saturate(160%);
-  backdrop-filter: blur(10px) saturate(160%);
 }
 body.cv-chat-docked.calview-open :is(#calView, #mailView) > .calview-bar,
 body.cv-chat-docked.mailview-open :is(#calView, #mailView) > .calview-bar { box-sizing: border-box; min-height: var(--kb-side-hdr-h, 36px); border-radius: 0; }

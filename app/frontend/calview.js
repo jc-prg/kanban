@@ -252,13 +252,14 @@ function _cvIsNarrow() {
 // ---- Open / close / URL state ----
 
 /**
- * Phones: calendar and mail view start below the app header (CSS var --app-header-h).
- * Uses the header's bottom edge, so a scrolled page leaves no gap. Shared with mailview.js.
+ * The app header's bottom edge → CSS var --app-header-h: the page starts below the fixed header (layout.css body
+ * padding), the docked chat column too (chatbot.css), phones: calendar and mail view. A hidden header gives 0.
+ * Shared with mailview.js / dashboard.js; runs on every page (wiring below).
  */
 function _overlaySyncHeaderOffset() {
-  const header = document.querySelector('header');
+  const header = document.querySelector('body > header');
   if (!header) return;
-  const bottom = Math.max(0, Math.round(header.getBoundingClientRect().bottom));
+  const bottom = header.getClientRects().length ? Math.max(0, Math.round(header.getBoundingClientRect().bottom)) : 0;
   document.documentElement.style.setProperty('--app-header-h', `${bottom}px`);
 }
 
@@ -1267,9 +1268,12 @@ function _cvPointerUp(e) {
 // ---- Wiring ----
 
 document.addEventListener('DOMContentLoaded', () => {
-  const header = document.querySelector('header');
+  // Measured at once and on load as well: on the first load ResizeObserver callbacks can come late (iOS)
+  const header = document.querySelector('body > header');
   if (header && typeof ResizeObserver === 'function') new ResizeObserver(_overlaySyncHeaderOffset).observe(header);
   window.addEventListener('resize', _overlaySyncHeaderOffset);
+  window.addEventListener('load', _overlaySyncHeaderOffset);
+  _overlaySyncHeaderOffset();
 
   const view = document.getElementById('calView');
   if (!view) return;

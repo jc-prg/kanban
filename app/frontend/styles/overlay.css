@@ -2616,7 +2616,7 @@ body.mfocus-open .mfocus-header {
   display: flex; align-items: center; gap: 4px;
   position: fixed; left: 0; right: 0; top: 0; min-height: 46px; z-index: 1003;
   padding: 3px 6px 3px 14px; box-sizing: border-box;
-  /* bars a shade off the text area (statusbar.css paints the header with --hdr-bg) */
+  /* bars a shade off the text area */
   --hdr-bg: var(--surface2);
   background: var(--hdr-bg); color: var(--text);
   border-bottom: 1px solid var(--border);

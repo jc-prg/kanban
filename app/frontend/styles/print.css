@@ -25,6 +25,7 @@
 @media print {
   body > *:not(#print-root) { display: none !important; }
 
+  body { padding-top: 0 !important; }   /* the fixed app header is hidden (layout.css body padding) */
   html, body {
     background: #fff !important;
   }

@@ -56,7 +56,7 @@ No build step, no linter. Perf setup: Vitest project `perf` (in-memory CouchDB `
 
 **CSS**
 - `panel.css` (widget / header format) loads after the component stylesheets — don't re-add header backgrounds / colours there. Skins only override, scoped to `:root[data-skin="…"]`.
-- Every top bar that runs under the iOS status bar must be flat and opaque (`statusbar.css`; add it to E2E E-T-54).
+- The app header is `position: fixed` and flat (iOS status-bar blur — `concepts/ios-statusbar-blur.md`, E2E E-T-93). Full-screen top bars keep their normal look and only put their content below `--statusbar-band` (`statusbar.css`; add new ones there and to E2E E-T-54).
 - Dialog heights never use a percentage of the backdrop (WebKit) — see `overlay.css` in `docs/frontend-css.md`.
 
 **Backend**

@@ -4392,7 +4392,7 @@ test.describe('Today page — phone', () => {
     expect(await bodyH()).toBe(vh + 62);
   });
 
-  test('E-T-54 full-screen top bars under the iOS status bar: flat opaque colour, no filter, content below the band — every surface of statusbar.css, both skins', async ({ page }) => {
+  test('E-T-54 full-screen top bars under the iOS status bar look as without full screen (both skins), content below the band — every surface of statusbar.css', async ({ page }) => {
     const state = { layouts: JSON.parse(JSON.stringify(STICKY_LAYOUTS)) };
     await mockApis(page, state);
     await mockStickies(page, state);
@@ -4400,144 +4400,160 @@ test.describe('Today page — phone', () => {
     await mockBoard(page, 'e2e-today', BOARD_TODAY, state);
     await page.addInitScript(() => localStorage.setItem('view-fullscreen', '1'));
     const SAFE = ':root { --safe-top: 47px; --safe-bottom: 34px; }';
-    // Safari 26 tints the status bar with the top element's colour only when it is one solid colour
-    const checkBar = async (sel) => {
+    const PHONE = { width: 390, height: 844 }, WIDE = { width: 1280, height: 900 };
+    // The look of a bar per skin (colours, gradient, shadow, filter) — full screen must not change it
+    const look = (sel) => page.evaluate(async (sel) => {
+      const out = {};
       for (const skin of ['default', 'glass']) {
-        const r = await page.evaluate(([sel, skin]) => {
-          document.documentElement.dataset.skin = skin;
-          const bar = document.querySelector(sel), cs = getComputedStyle(bar);
-          const bg = cs.backgroundColor;
-          const alpha = /rgba\(.*,\s*([\d.]+)\)$/.exec(bg)?.[1] ?? /\/\s*([\d.]+)\)$/.exec(bg)?.[1] ?? '1';
-          const kids = [...bar.children].filter(el => el.getClientRects().length && getComputedStyle(el).visibility !== 'hidden');
-          // …and Safari reads the fixed container around the bar (backdrop, tile, view): the bar's colour, flat
-          let host = bar;
-          while (host && getComputedStyle(host).position !== 'fixed') host = host.parentElement;
-          const hs = getComputedStyle(host);
-          return {
-            bg,
-            top: Math.round(bar.getBoundingClientRect().top), alpha: Number(alpha), image: cs.backgroundImage,
-            filter: cs.backdropFilter, shadow: cs.boxShadow,
-            contentTop: Math.min(...kids.map(el => el.getBoundingClientRect().top)),
-            host: { top: Math.round(host.getBoundingClientRect().top), bg: hs.backgroundColor, image: hs.backgroundImage,
-              filter: hs.backdropFilter, borderTop: hs.borderTopWidth },
-          };
-        }, [sel, skin]);
-        expect({ sel, skin, top: r.top, alpha: r.alpha, image: r.image, filter: r.filter, shadow: r.shadow })
-          .toEqual({ sel, skin, top: 0, alpha: 1, image: 'none', filter: 'none', shadow: 'none' });
-        expect({ sel, skin, ...r.host }).toEqual({ sel, skin, top: 0, bg: r.bg, image: 'none', filter: 'none', borderTop: '0px' });
-        expect(r.contentTop).toBeGreaterThanOrEqual(47 + 16);   // below the status bar and the blurred edge
+        document.documentElement.dataset.skin = skin;
+        await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+        const cs = getComputedStyle(document.querySelector(sel));
+        out[skin] = { bg: cs.backgroundColor, image: cs.backgroundImage, shadow: cs.boxShadow, filter: cs.backdropFilter, color: cs.color };
       }
+      document.documentElement.dataset.skin = 'default';
+      return out;
+    }, sel);
+    // Geometry under the status bar: the bar at the top edge, its content below the band
+    const checkBand = async (sel) => {
+      const r = await page.evaluate((sel) => {
+        const bar = document.querySelector(sel);
+        const kids = [...bar.children].filter(el => el.getClientRects().length && getComputedStyle(el).visibility !== 'hidden');
+        return { top: Math.round(bar.getBoundingClientRect().top), contentTop: Math.min(...kids.map(el => el.getBoundingClientRect().top)) };
+      }, sel);
+      expect({ sel, top: r.top }).toEqual({ sel, top: 0 });
+      expect(r.contentTop).toBeGreaterThanOrEqual(47 + 16);   // below the status bar and the edge beneath it
     };
 
-    // Detail panel in fullscreen
     await page.goto('/today');
     await page.addStyleTag({ content: SAFE });
-    await page.evaluate(() => _openCardDetail('e2e-today', { id: 'id-due1', text: 'Send offer' }));
+
+    // Detail panel: normal → fullscreen
+    await page.evaluate(() => _openCardDetail('e2e-today', { id: 'id-due1', text: 'Send offer', color: '#60a5fa' }));
     await expect(page.locator('#dashboardDetail .modal')).toBeVisible();
+    const detailBar = '#dashboardDetail .modal > .dashboard-detail-titlebar';
+    const detailNormal = await look(detailBar);
     await page.click('#dashboardDetailFsBtn');
     await page.waitForTimeout(300);
-    await checkBar('#dashboardDetail .modal > .dashboard-detail-titlebar');
+    expect(await look(detailBar)).toEqual(detailNormal);
+    expect(detailNormal.glass.image).not.toBe('none');   // the glass gradient stays
+    await checkBand(detailBar);
     await page.evaluate(() => _closeDetail());
 
-    // Card / note editors and settings: always full screen on a phone (E-T-55)
-    await page.evaluate(() => _todayEditCard('e2e-today', 'id-due1'));
-    await expect(page.locator('#modal .modal')).toBeVisible();
-    await page.waitForTimeout(300);
-    await checkBar('#modal .modal > .panel-modal-bar');
-    await page.evaluate(() => { document.getElementById('modal').style.display = 'none'; });
-    await page.evaluate(() => openSettings());
-    await expect(page.locator('#settingsBackdrop .modal')).toBeVisible();
-    await page.waitForTimeout(300);
-    await checkBar('#settingsBackdrop .modal > .panel-modal-bar');
-    await page.evaluate(() => { document.getElementById('settingsBackdrop').style.display = 'none'; });
+    // Card / note editors and settings: always full screen on a phone (E-T-55) — compared with a wide window
+    for (const [open, bar, close] of [
+      [() => _todayEditCard('e2e-today', 'id-due1'), '#modal .modal > .panel-modal-bar', 'modal'],
+      [() => openSettings(), '#settingsBackdrop .modal > .panel-modal-bar', 'settingsBackdrop'],
+    ]) {
+      await page.setViewportSize(WIDE);
+      await page.evaluate(open);
+      await expect(page.locator(bar)).toBeVisible();
+      await page.waitForTimeout(300);
+      const normal = await look(bar);
+      await page.evaluate((id) => { document.getElementById(id).style.display = 'none'; }, close);
+      await page.setViewportSize(PHONE);
+      await page.evaluate(open);
+      await expect(page.locator(bar)).toBeVisible();
+      await page.waitForTimeout(300);
+      expect({ bar, ...(await look(bar)) }).toEqual({ bar, ...normal });
+      await checkBand(bar);
+      await page.evaluate((id) => { document.getElementById(id).style.display = 'none'; }, close);
+    }
 
-    // Fullscreen Stickies tile
+    // Fullscreen Stickies tile: header as in the grid
     const tile = page.locator('.today-tile[data-tile="stickies"]');
+    const tileBar = '.today-tile[data-tile="stickies"] > .today-tile-header';
+    const tileNormal = await look(tileBar);
     await tile.locator('[title="Fullscreen — all stickies"]').click();
     await expect(tile).toHaveClass(/today-tile--fs/);
-    await checkBar('.today-tile[data-tile="stickies"] > .today-tile-header');
+    expect(await look(tileBar)).toEqual(tileNormal);
+    await checkBand(tileBar);
+    // …and its body keeps the tile's own background (no container painted in the header colour)
+    const tileBg = await page.evaluate(() => getComputedStyle(document.querySelector('.today-tile[data-tile="stickies"]')).backgroundImage);
+    expect(tileBg).not.toBe('none');
 
-    // Route panel (event locations)
+    // Route panel (event locations), attachment viewer: geometry
     await page.evaluate(() => openRouteTo('Marienplatz 1, München'));
     await expect(page.locator('#routeView')).toBeVisible();
     await page.waitForTimeout(300);   // scale-in animation
-    await checkBar('#routeView .modal > .dashboard-detail-titlebar');
+    await checkBand('#routeView .modal > .dashboard-detail-titlebar');
     await page.click('#routeViewClose');
-
-    // Attachment viewer
     await page.evaluate(() => { document.getElementById('attachViewer').style.display = 'flex'; });
-    await checkBar('#attachViewer .attach-viewer-bar');
+    await checkBand('#attachViewer .attach-viewer-bar');
 
-    // Calendar and mail view in full-screen mode
+    // Calendar and mail view: full-screen mode vs normal
     for (const [url, sel] of [['/today?cal=week', '#calView > .calview-bar'], ['/today?mail=ma-x', '#mailView > .calview-bar']]) {
       await page.goto(url);
       await page.addStyleTag({ content: SAFE });
       await expect(page.locator(sel)).toBeVisible();
-      await checkBar(sel);
+      const fs = await look(sel);
+      await checkBand(sel);
+      await page.evaluate(() => document.documentElement.classList.remove('views-fs'));
+      expect({ sel, ...(await look(sel)) }).toEqual({ sel, ...fs });
     }
   });
 
-  test('E-T-88 phone: while a full-screen surface is open the page background is its header colour — card editor in the card colour, fullscreen tile, settings; reset on close', async ({ page }) => {
+  test('E-T-88 phone: the card editor / full-screen detail header is tinted with the card colour like a column header; the page background stays', async ({ page }) => {
     const state = { layouts: JSON.parse(JSON.stringify(STICKY_LAYOUTS)) };
     await mockApis(page, state);
     await mockStickies(page, state);
     await mockBoard(page, 'e2e-today', { board: { columns: [{ id: 'c-todo', title: 'TODO',
       cards: [{ id: 'id-due1', text: 'Send offer', endDate: TODAY, priority: 1, color: '#f87171' }] }] } }, state);
     await page.goto('/today');
-    const colors = (bar) => page.evaluate((bar) => {
-      const root = document.documentElement;
-      return { flag: 'fsPageBg' in root.dataset, html: getComputedStyle(root).backgroundColor,
-        body: getComputedStyle(document.body).backgroundColor,
-        bar: bar ? getComputedStyle(document.querySelector(bar)).backgroundColor : null };
-    }, bar);
-    const before = await colors(null);
-    expect(before.flag).toBe(false);
-    const expectBar = async (bar) => {
-      await expect.poll(async () => (await colors(bar)).flag).toBe(true);
-      const c = await colors(bar);
-      expect([c.html, c.body]).toEqual([c.bar, c.bar]);
-      return c.bar;
-    };
-    const expectReset = async () => {
-      await expect.poll(async () => (await colors(null)).flag).toBe(false);
-      expect((await colors(null)).body).toBe(before.body);
-    };
+    await page.evaluate(() => { document.documentElement.dataset.skin = 'default'; });   // glass: the tint is in the gradient
+    const pageBg = () => page.evaluate(() => [getComputedStyle(document.documentElement).backgroundColor, getComputedStyle(document.body).backgroundColor]);
+    const before = await pageBg();
+    // The tint of a column header (panel.css: --hdr-accent at --hdr-tint over --hdr-base)
+    const tint = (color) => page.evaluate((color) => {
+      const el = document.createElement('div');
+      el.style.background = `color-mix(in srgb, ${color} var(--hdr-tint), var(--hdr-base))`;
+      document.body.appendChild(el);
+      const c = getComputedStyle(el).backgroundColor;
+      el.remove();
+      return c;
+    }, color);
+    const bar = (sel) => page.evaluate((sel) => getComputedStyle(document.querySelector(sel)).backgroundColor, sel);
 
-    // Card editor: the header is tinted with the card colour — so is the page
     await page.evaluate(() => _todayEditCard('e2e-today', 'id-due1'));
     await expect(page.locator('#modal .modal')).toBeVisible();
-    const cardBar = await expectBar('#modal .modal > .panel-modal-bar');
-    // … the card colour itself, also a custom one (not in COLORS); text black / white by contrast
-    expect(cardBar).toBe('rgb(248, 113, 113)');
-    await expect(page.locator('#modal .modal > .panel-modal-bar')).toHaveCSS('color', 'rgb(17, 17, 17)');
+    const cardBar = '#modal .modal > .panel-modal-bar';
+    await expect.poll(() => bar(cardBar)).toBe(await tint('#f87171'));
     await page.evaluate(() => { selectColor('#1e3a8a'); });
-    await expect.poll(async () => (await colors('#modal .modal > .panel-modal-bar')).html).toBe('rgb(30, 58, 138)');
-    await expect(page.locator('#modal .modal > .panel-modal-bar')).toHaveCSS('color', 'rgb(255, 255, 255)');
-    await page.evaluate(() => { selectColor(COLORS.find(c => c !== '#f87171')); });
-    await expect.poll(async () => (await colors('#modal .modal > .panel-modal-bar')).html).not.toBe(cardBar);
+    await expect.poll(() => bar(cardBar)).toBe(await tint('#1e3a8a'));
+    expect(await pageBg()).toEqual(before);
+    await expect(page.locator('#modal')).not.toHaveAttribute('data-card-hdr');
+    await expect(page.locator('html')).not.toHaveAttribute('data-fs-page-bg');
     await page.evaluate(() => { document.getElementById('modal').style.display = 'none'; });
-    await expectReset();
 
-    // Card detail panel in full screen: the card colour as well; a mail detail afterwards does not keep it
     await page.evaluate(() => _openCardDetail('e2e-today', { id: 'id-due1', text: 'Send offer', color: '#f87171' }));
     await expect(page.locator('#dashboardDetail .modal')).toBeVisible();
     await page.click('#dashboardDetailFsBtn');
-    expect(await expectBar('#dashboardDetail .modal > .dashboard-detail-titlebar')).toBe('rgb(248, 113, 113)');
-    await page.evaluate(() => _closeDetail());
-    await expectReset();
-    await expect(page.locator('#dashboardDetail')).not.toHaveAttribute('data-card-hdr');
+    await expect.poll(() => bar('#dashboardDetail .modal > .dashboard-detail-titlebar')).toBe(await tint('#f87171'));
+    expect(await pageBg()).toEqual(before);
+  });
 
-    // Settings
-    await page.evaluate(() => openSettings());
-    await expectBar('#settingsBackdrop .modal > .panel-modal-bar');
-    await page.evaluate(() => { document.getElementById('settingsBackdrop').style.display = 'none'; });
-    await expectReset();
-
-    // Fullscreen Stickies tile
-    const tile = page.locator('.today-tile[data-tile="stickies"]');
-    await tile.locator('[title="Fullscreen — all stickies"]').click();
-    await expect(tile).toHaveClass(/today-tile--fs/);
-    await expectBar('.today-tile[data-tile="stickies"] > .today-tile-header');
+  test('E-T-93 app header fixed and flat at the top edge (iOS blur): the page starts below it (--app-header-h), Today and board page', async ({ page }) => {
+    const state = { layouts: JSON.parse(JSON.stringify(STICKY_LAYOUTS)) };
+    await mockApis(page, state);
+    await mockStickies(page, state);
+    await mockBoard(page, 'e2e-today', BOARD_TODAY, state);
+    const check = async (content) => {
+      const r = await page.evaluate((content) => {
+        const h = document.querySelector('body > header'), cs = getComputedStyle(h), hr = h.getBoundingClientRect();
+        return { position: cs.position, image: cs.backgroundImage, top: Math.round(hr.top), bottom: Math.round(hr.bottom),
+          width: Math.round(hr.width), win: window.innerWidth,
+          headerH: getComputedStyle(document.documentElement).getPropertyValue('--app-header-h').trim(),
+          contentTop: Math.round(document.querySelector(content).getBoundingClientRect().top) };
+      }, content);
+      expect({ position: r.position, image: r.image, top: r.top, width: r.width }).toEqual({ position: 'fixed', image: 'none', top: 0, width: r.win });
+      expect(r.headerH).toBe(`${r.bottom}px`);
+      expect(r.contentTop).toBeGreaterThanOrEqual(r.bottom);
+    };
+    await page.goto('/today');
+    await expect(page.locator('#today')).toBeVisible();
+    await check('#today');
+    await page.goto('/board/e2e-today');
+    await expect(page.locator('.board-wrapper')).toBeVisible();
+    await check('.board-area');
   });
 
   test('E-T-55 card / note editors and settings on a phone always fill the screen (normal and full-screen mode, all fields kept), actions 20px (settings) / 10px (editors) above the bottom', async ({ page }) => {

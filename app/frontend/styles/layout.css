@@ -17,7 +17,11 @@
 }
 
 header {
-  position: relative;
+  /* Fixed at the top edge and flat: without a fixed element there, iOS (Home-Screen app) lays its own blur over
+     the status bar band and the header top (concepts/ios-statusbar-blur.md). The page starts below it: body
+     padding-top = --app-header-h (calview.js _overlaySyncHeaderOffset measures the header) */
+  position: fixed;
+  top: 0; left: 0; right: 0;
   z-index: 10;
   /* iPhones (viewport-fit=cover): the page runs under the status bar, which blurs what lies beneath it →
      content starts below the safe area; the background still fills the status bar area */
@@ -27,11 +31,12 @@ header {
   border-bottom: 1px solid var(--border);
   /* own --bg underneath: Today sets a lighter body background (--page-bg) in dark mode, the header keeps
      the board look in every view */
-  background: linear-gradient(180deg, rgba(124,106,247,0.06) 0%, transparent 100%), var(--bg);
+  background: var(--bg);
 }
+body { padding-top: var(--app-header-h, 0px); }
 
 @media (prefers-color-scheme: light) {
-  header { background: linear-gradient(180deg, rgba(124,106,247,0.06) 0%, transparent 100%), color-mix(in srgb, var(--surface2) 70%, var(--bg)); }
+  header { background: color-mix(in srgb, var(--surface2) 70%, var(--bg)); }
 }
 
 header h1 {
