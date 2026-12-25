@@ -232,3 +232,14 @@ test('MP-13 image attachments — shown below the body only for trusted senders,
   G._mailAppendGallery(box2, msg, null)
   expect(box2.children).toHaveLength(0)
 })
+
+test('MP-14 dark mode — inline colour / background !important dropped (values kept), so the dark sheet wins; light unchanged', () => {
+  const html = '<table style="background: #ffffff !important; color: #0d3174; width: 100% !important"><tr><td>'
+    + '<h1 style="color: #0d3174 !important; border-bottom: 1px solid #777 !important">Deine Buchung</h1></td></tr></table>'
+  const dark = P._mailPrivacyHtml(html, { dark: true }).html
+  expect(dark).not.toMatch(/(color|background-[a-z-]+):[^;"]*!important/)
+  expect(dark).toMatch(/background(-color)?: (#ffffff|rgb\(255, 255, 255\));/)   // jsdom writes the shorthand back
+  expect(dark).toMatch(/width: 100% !important/)            // not a colour — kept as the mail wrote it
+  expect(dark).toMatch(/border-bottom-width: 1px !important|border-bottom: 1px solid/)
+  expect(P._mailPrivacyHtml(html).html).toContain('background: #ffffff !important')
+})

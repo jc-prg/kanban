@@ -699,8 +699,9 @@ function _mailScrubCss(css, loadImages, out) {
  * (always) and remote images / backgrounds / CSS urls (unless `loadImages`).
  * Returns { html, styles, bodyClass, remote, blocked, blockedUrls, trackers: [{ host, reason }] }:
  * `remote` = remote images / backgrounds in the mail (loaded or not), `blocked` = those removed.
+ * `dark`: inline colours lose their `!important` (_mailUnimportantColors), so the dark sheet can override them.
  */
-function _mailPrivacyHtml(html, { loadImages = false } = {}) {
+function _mailPrivacyHtml(html, { loadImages = false, dark = false } = {}) {
   const out = { remote: 0, blocked: 0, urls: new Set(), trackers: [] };
   let styles = '', bodyClass = '';
   try {
@@ -747,8 +748,22 @@ function _mailPrivacyHtml(html, { loadImages = false } = {}) {
     if (!el.isConnected) continue;
     const style = el.getAttribute('style');
     if (style && /url\(/i.test(style)) el.setAttribute('style', _mailScrubCss(style, loadImages, out));
+    if (dark && style) _mailUnimportantColors(el.style);
   }
   return { html: body.innerHTML, styles, bodyClass, remote: out.remote, blocked: out.blocked, blockedUrls: [...out.urls], trackers: out.trackers };
+}
+
+/**
+ * Dark mail body: drop `!important` from an element's inline colour / background / border-colour declarations
+ * (values kept). An inline `!important` beats every stylesheet, so `background: #fff !important` stayed white under
+ * the dark sheet's white text — white on white. `style`: the element's CSSStyleDeclaration (longhands).
+ */
+function _mailUnimportantColors(style) {
+  const decls = [...style]
+    .filter(p => style.getPropertyPriority(p) === 'important' && /^(color|background(-.+)?|border-.*color)$/.test(p))
+    .map(p => [p, style.getPropertyValue(p)]);   // read all first: removing a longhand can change the shorthand
+  for (const [p] of decls) style.removeProperty(p);
+  for (const [p, v] of decls) if (v) style.setProperty(p, v);
 }
 
 /** Content-Security-Policy of the mail iframe — the safety net behind _mailPrivacyHtml. */
@@ -773,7 +788,7 @@ function _renderMailHtml(wrap, msg) {
   const sender  = _mailSenderAddr(msg);
   const trusted = _mailSenderTrusted(msg);
   const load    = trusted || !!msg._jcLoadImages;
-  const res     = _mailPrivacyHtml(msg.bodyHtml, { loadImages: load });
+  const res     = _mailPrivacyHtml(msg.bodyHtml, { loadImages: load, dark: !!wrap._mailDark });
 
   // Only mails with remote images get the images part (count / "Images loaded" + checkboxes), trusted or not
   const hasImages = res.remote > 0;
