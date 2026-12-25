@@ -402,6 +402,9 @@
   <button class="ctx-item ctx-danger" id="mailCtxDelete"><span data-icon="delete"></span>  Delete (trash)</button>
 </div>
 
+<!-- Backdrop of the event dialog: the dialog opens non-modal (dashboard.js _calShowEventModal), so the docked /
+     floating chat (z-index 250) stays usable above this backdrop (100) -->
+<div class="modal-backdrop cal-event-backdrop" id="calEventBackdrop" data-testid="cal-event-backdrop"></div>
 <dialog id="calEventModal" class="modal panel cal-event-modal">
   <!-- Detail panel format (.dashboard-detail-titlebar / -title / -close): header tinted with the calendar colour -->
   <div class="dashboard-detail-titlebar panel-hdr" id="calEventModalBar">

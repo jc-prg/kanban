@@ -513,13 +513,17 @@
   flex-direction: column;
 }
 
-/* Like .modal-backdrop (overlay.css): the app header stays sharp — the dialog centres below it, dimming + blur start
-   at its bottom edge (--modal-top) */
-#calEventModal[open] { top: var(--modal-top, 0px); max-height: min(90dvh, calc(100dvh - var(--modal-top, 0px) - 24px)); }
-#calEventModal::backdrop {
-  top: var(--modal-top, 0px);
-  background: rgba(0,0,0,0.7);
-  backdrop-filter: blur(4px);
+/* Opened non-modal (dashboard.js _calShowEventModal) above its own backdrop #calEventBackdrop (.modal-backdrop,
+   z-index 100), so the chat (250) stays usable: fixed and centred below the app header like the other modals
+   (a non-modal <dialog> is position: absolute by default) */
+#calEventBackdrop { display: none; }
+body:has(#calEventModal[open]) #calEventBackdrop { display: flex; }   /* exactly while the dialog is open */
+#calEventModal[open] {
+  position: fixed;
+  top: var(--modal-top, 0px); bottom: 0;   /* left / right: UA 0, beside a docked chat chatbot.css */
+  z-index: 101;
+  height: fit-content;
+  max-height: min(90dvh, calc(100dvh - var(--modal-top, 0px) - 24px));
 }
 
 .modal-body {

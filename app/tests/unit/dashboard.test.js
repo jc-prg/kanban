@@ -143,6 +143,26 @@ test('DU-13 _calSeriesDates — no seriesStart → occurrence dates unchanged', 
   expect(_calSeriesDates(ev)).toEqual({ start: ev.start, end: ev.end })
 })
 
+// All-day end dates in the event dialog (frontend dashboard.js): stored exclusive, shown as the last day
+const _adEnd = new Function(`${_dashSrc.match(/function _calYmdAddDays\(ymd, n\) \{[\s\S]*?\n\}/)[0]};
+  ${_dashSrc.match(/function _calAllDayEndShown\(startYmd, endYmd\) \{[\s\S]*?\n\}/)[0]};
+  ${_dashSrc.match(/function _calAllDayEndStored\(shownEndYmd\) \{.*\}/)[0]}; return { _calYmdAddDays, _calAllDayEndShown, _calAllDayEndStored };`)()
+
+test('DU-18 all-day end — dialog shows end − 1 day (never before the start), saves shown end + 1 day; month / year / DST edges', () => {
+  expect(_adEnd._calAllDayEndShown('2026-12-27', '2026-12-30')).toBe('2026-12-29')
+  expect(_adEnd._calAllDayEndStored('2026-12-29')).toBe('2026-12-30')
+  expect(_adEnd._calAllDayEndShown('2026-12-27', '2026-12-28')).toBe('2026-12-27')   // one day
+  expect(_adEnd._calAllDayEndShown('2026-12-27', '2026-12-27')).toBe('2026-12-27')   // zero-length (old dialog saves)
+  expect(_adEnd._calAllDayEndShown('2026-12-27', null)).toBe('2026-12-27')
+  expect(_adEnd._calAllDayEndShown('2026-12-31', '2027-01-01')).toBe('2026-12-31')
+  expect(_adEnd._calAllDayEndStored('2026-12-31')).toBe('2027-01-01')
+  expect(_adEnd._calAllDayEndStored('2028-02-28')).toBe('2028-02-29')
+  expect(_adEnd._calYmdAddDays('2026-03-29', -1)).toBe('2026-03-28')   // DST change in Europe
+  expect(_adEnd._calYmdAddDays('2026-10-25T00:00:00', 1)).toBe('2026-10-26')
+  // round trip: shown → stored → shown
+  expect(_adEnd._calAllDayEndShown('2026-12-27', _adEnd._calAllDayEndStored('2026-12-29'))).toBe('2026-12-29')
+})
+
 // _mailIcsPrefill / _mailIsIcs (frontend dashboard.js) — "Add to calendar" for invitations
 const _ics = new Function(`${_dashSrc.match(/function _mailIsIcs\(att\) \{[\s\S]*?\n\}/)[0]};
   ${_dashSrc.match(/function _mailIcsPrefill\(ev\) \{[\s\S]*?\n\}/)[0]}; return { _mailIsIcs, _mailIcsPrefill };`)()

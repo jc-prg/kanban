@@ -59,11 +59,11 @@ const _LOGIN_IDS = new Set(['loginBackdrop', 'twoFactorBackdrop']);
 let _hiddenForLogin = [];   // [{ el, display }] / [{ dialog }]
 function hideDialogsForLogin() {
   for (const el of document.querySelectorAll('.modal-backdrop')) {
-    if (_LOGIN_IDS.has(el.id) || el.style.display === 'none' || getComputedStyle(el).display === 'none') continue;
+    if (_LOGIN_IDS.has(el.id) || el.id === 'calEventBackdrop' || el.style.display === 'none' || getComputedStyle(el).display === 'none') continue;   // that one follows its <dialog>
     _hiddenForLogin.push({ el, display: el.style.display });
     el.style.display = 'none';
   }
-  // a modal <dialog> sits in the top layer and makes the rest inert — close it (its fields keep their values)
+  // a <dialog> would cover the login too (a modal one sits in the top layer) — close it (its fields keep their values)
   for (const dialog of document.querySelectorAll('dialog[open]')) {
     _hiddenForLogin.push({ dialog });
     dialog.close();
@@ -75,7 +75,11 @@ function afterLoginRestore() {
   const list = _hiddenForLogin;
   _hiddenForLogin = [];
   for (const h of list) {
-    if (h.dialog) { if (h.dialog.isConnected && !h.dialog.open) h.dialog.showModal(); }
+    if (h.dialog) {
+      if (!h.dialog.isConnected || h.dialog.open) continue;
+      if (h.dialog.id === 'calEventModal' && typeof _calShowEventModal === 'function') _calShowEventModal();   // non-modal + own backdrop
+      else h.dialog.showModal();
+    }
     else if (h.el.isConnected && h.el.style.display === 'none') h.el.style.display = h.display || 'flex';
   }
 }

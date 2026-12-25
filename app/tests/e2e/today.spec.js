@@ -1042,6 +1042,38 @@ test.describe('Today page', () => {
     await expect(page.locator('#calEventTitle')).toHaveValue('Weekly sync');
   });
 
+  test('E-T-94 all-day event dialog: shows the last day (stored end exclusive), saves end + 1 day; one-day event, end before start refused', async ({ page }) => {
+    await mockApis(page, { layouts: LAYOUTS });
+    const plus = n => { const d = new Date(now); d.setDate(d.getDate() + n); return ymd(d); };
+    await page.route('**/api/dashboard/calendar/ca-e2e?**', r => r.fulfill({ json: { type: 'caldav', events: [
+      { uid: 'ev-ad', title: 'Farm stay', start: TODAY, end: plus(3), allDay: true },   // days TODAY … TODAY+2
+    ] } }));
+    const puts = [];
+    await page.route('**/api/dashboard/calendar/ca-e2e/event/ev-ad', r => {
+      if (r.request().method() === 'PUT') { puts.push(r.request().postDataJSON()); return r.fulfill({ json: { ok: true } }); }
+      return r.fulfill({ json: { uid: 'ev-ad', etag: '"e1"', href: '/cal/ev-ad.ics' } });
+    });
+    await page.goto('/today');
+    await page.locator('.today-tile[data-tile="agenda"] .today-allday > .today-ev', { hasText: 'Farm stay' }).first().click();
+    await page.click('#dashboardDetailEditBtn');
+    await expect(page.locator('#calEventModal')).toBeVisible();
+    await expect(page.locator('#calEventStartDate')).toHaveValue(TODAY);
+    await expect(page.locator('#calEventEndDate')).toHaveValue(plus(2));   // the last day, as other calendar apps show it
+
+    // End before the start: refused, nothing sent
+    await page.fill('#calEventEndDate', plus(-1));
+    await expect(page.locator('#calEventSaveBtn')).toBeEnabled();
+    await page.click('#calEventSaveBtn');
+    await expect(page.locator('#calEventError')).toHaveText('End date is before the start date.');
+    expect(puts).toHaveLength(0);
+
+    // Unchanged last day → stored end unchanged (exclusive)
+    await page.fill('#calEventEndDate', plus(2));
+    await page.click('#calEventSaveBtn');
+    await expect.poll(() => puts.length).toBe(1);
+    expect(puts[0]).toMatchObject({ allDay: true, start: TODAY, end: plus(3) });
+  });
+
   test('E-T-17 event organiser "mailto:" writes a mail in the mail view (default mail program without a sending account)', async ({ page }) => {
     const state = { layouts: LAYOUTS };
     await mockApis(page, state);
@@ -4385,10 +4417,12 @@ test.describe('Today page — phone', () => {
     await page.waitForTimeout(300);   // scale-in animation
     const vh = page.viewportSize().height;
     const r = await modal.boundingBox();
-    expect(r.y).toBeGreaterThanOrEqual(47);
+    // the app header stays visible above every modal (overlay.css --modal-top): the area starts below it
+    const top = Math.max(47, await page.evaluate(() => document.querySelector('body > header').getBoundingClientRect().bottom));
+    expect(r.y).toBeGreaterThanOrEqual(top - 1);
     expect(r.y + r.height).toBeLessThanOrEqual(vh - 34);
-    // centred in the safe area
-    expect(Math.abs((r.y - 47) - (vh - 34 - (r.y + r.height)))).toBeLessThanOrEqual(2);
+    // centred in the safe area below the header
+    expect(Math.abs((r.y - top) - (vh - 34 - (r.y + r.height)))).toBeLessThanOrEqual(2);
 
     // Full screen: covers the screen, the header runs under the status bar; title and icons sit below the
     // status bar plus the blurred band (16 px), the content above the home indicator

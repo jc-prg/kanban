@@ -6,7 +6,7 @@
  * kanban checkout) and every /api/chat/* call is mocked with page.route — no chatbot container, no Claude.
  * Skipped when the chatbot repo is not checked out.
  *
- * Scenarios: E-CB-1 … E-CB-9
+ * Scenarios: E-CB-1 … E-CB-10
  */
 const { test, expect } = require('@playwright/test');
 const fs   = require('fs');
@@ -141,6 +141,47 @@ test.describe('chat bot widget', () => {
     expect(r.hdr.bottom).toBeGreaterThan(0);
     expect(Math.round(r.top)).toBe(Math.round(r.hdr.bottom));
     expect(Math.round(r.hdr.right)).toBe(1600);
+  });
+
+  test('E-CB-10 event dialog open: the docked chat stays usable (non-modal dialog + own backdrop), page blocked, Escape closes', async ({ page }) => {
+    await page.setViewportSize({ width: 1600, height: 900 });
+    const state = {};
+    await mockChat(page, state);
+    await page.addInitScript(() => localStorage.setItem('kb_chat_ui', JSON.stringify({ open: true, dock: true, dockW: 480 })));
+    await page.goto('/today');
+    await expect(page.locator('#cv-chat-panel')).toHaveClass(/cv-docked/);
+    await page.evaluate(() => openCalEventModal('ca-x', null, { accountId: 'ca-x' }));
+    const modal = page.locator('#calEventModal');
+    await expect(modal).toBeVisible();
+    await expect(page.getByTestId('cal-event-backdrop')).toBeVisible();
+    await page.fill('#calEventTitle', 'Dentist');
+
+    // the page behind is blocked by the backdrop, the chat is not; dialog beside the column
+    const r = await page.evaluate(() => {
+      const chat = document.getElementById('cv-chat-panel').getBoundingClientRect();
+      const dlg = document.getElementById('calEventModal').getBoundingClientRect();
+      const behind = document.elementFromPoint(40, 600);
+      const input = document.getElementById('cv-chat-input').getBoundingClientRect();
+      return { dlgRight: dlg.right, chatLeft: chat.left, behind: behind?.id,
+        chatHit: document.elementFromPoint(input.left + 10, input.top + 10)?.id };
+    });
+    expect(r.behind).toBe('calEventBackdrop');
+    expect(r.chatHit).toBe('cv-chat-input');
+    expect(r.dlgRight).toBeLessThanOrEqual(r.chatLeft);
+
+    // typing and sending in the chat while the dialog stays open
+    await page.locator('#cv-chat-input').click();
+    await page.keyboard.type('Which day is free?');
+    await page.keyboard.press('Enter');
+    await expect.poll(() => state.sent.length).toBe(1);
+    expect(state.sent[0].message).toBe('Which day is free?');
+    await expect(modal).toBeVisible();
+    await expect(page.locator('#calEventTitle')).toHaveValue('Dentist');
+
+    // Escape in the dialog closes it together with its backdrop
+    await page.locator('#calEventTitle').press('Escape');
+    await expect(modal).toBeHidden();
+    await expect(page.getByTestId('cal-event-backdrop')).toBeHidden();
   });
 
   test('E-CB-9 docked chat + notes sidebar on a board: both start below the app header with equally high headers', async ({ page, request }) => {

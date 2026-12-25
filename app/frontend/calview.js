@@ -1344,7 +1344,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const cell = e.target.closest('.cv-month-cell, .cv-allday-cell');
     if (!cell) return;
     const day = _cvParseYmd(cell.dataset.date);
-    _cvCreate({ start: day, end: day, allDay: true });
+    _cvCreate({ start: day, end: _cvAddDays(day, 1), allDay: true });   // end exclusive (dialog shows the last day)
   });
 
   // Ctrl + wheel (and trackpad pinch, which arrives as ctrl+wheel) zooms around the pointer

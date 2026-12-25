@@ -147,8 +147,6 @@ body.cv-chat-docked.mailview-open :is(#calView, #mailView) > .calview-bar { box-
   }
 }
 body.cv-chat-docked dialog[open] { right: var(--chat-dock-r, 0px); left: var(--chat-dock-l, 0px); }
-/* …and their ::backdrop too (top layer, above the chat whatever its z-index): the docked chat is not dimmed / blurred */
-body.cv-chat-docked:not(.cv-chat-host-hidden) dialog[open]::backdrop { right: var(--chat-dock-r, 0px); left: var(--chat-dock-l, 0px); }
 /* Board page: the calendar / mail host is fixed (body padding doesn't move it) → it ends at the column too;
    on Today it sits in the page flow and shrinks with the body padding */
 body.cv-chat-docked #dashboard.dashboard--board { right: var(--chat-dock-r, 0px); left: var(--chat-dock-l, 0px); }

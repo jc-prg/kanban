@@ -2391,7 +2391,26 @@ function _calSeriesDates(ev) {
   return { start: ev.seriesStart, end: ev.allDay ? end.slice(0, 10) : end };
 }
 
-// prefill (create mode only): { start: Date, end: Date, allDay } — e.g. a slot picked in the calendar view —
+/** "YYYY-MM-DD" shifted by n days (calendar days, no DST / time zone effects). */
+function _calYmdAddDays(ymd, n) {
+  const [y, m, d] = String(ymd).slice(0, 10).split('-').map(Number);
+  return new Date(Date.UTC(y, m - 1, d + n)).toISOString().slice(0, 10);
+}
+
+/**
+ * All-day end dates: stored (iCalendar DTEND, the API, prefills) exclusive — the day after the last day —, the
+ * dialog shows / takes the last day, like other calendar apps. Shown: end − 1 day, never before the start (also
+ * for a missing or zero-length end); saved: shown end + 1 day.
+ */
+function _calAllDayEndShown(startYmd, endYmd) {
+  const start = String(startYmd).slice(0, 10);
+  if (!endYmd) return start;
+  const last = _calYmdAddDays(endYmd, -1);
+  return last < start ? start : last;
+}
+function _calAllDayEndStored(shownEndYmd) { return _calYmdAddDays(shownEndYmd, 1); }
+
+// prefill (create mode only): { start: Date, end: Date, allDay } (all-day: end exclusive, like DTEND) — e.g. a slot picked in the calendar view —
 // and / or { title, description, onSaved() } (e.g. a sticky turned into an event); an invitation
 // (_mailIcsPrefill) also brings { location, rrule, timezone }
 async function openCalEventModal(accountId, ev, acc, scope, prefill) {
@@ -2497,7 +2516,7 @@ async function openCalEventModal(accountId, ev, acc, scope, prefill) {
     };
     if (ev.allDay) {
       startDate.value = (evStart || '').slice(0, 10);
-      endDate.value   = (evEnd   || '').slice(0, 10) || startDate.value;
+      endDate.value   = startDate.value ? _calAllDayEndShown(startDate.value, evEnd) : '';   // DTEND exclusive → last day
     } else {
       const s = isoLocal(startDt), e = isoLocal(endDt);
       startDate.value = s.date; startTime.value = s.time;
@@ -2550,7 +2569,8 @@ async function openCalEventModal(accountId, ev, acc, scope, prefill) {
       const ymd = d => `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`;
       const hm  = d => `${pad(d.getHours())}:${pad(d.getMinutes())}`;
       allDayCb.checked = !!prefill.allDay;
-      startDate.value  = ymd(prefill.start); endDate.value = ymd(prefill.end);
+      startDate.value  = ymd(prefill.start);
+      endDate.value    = prefill.allDay ? _calAllDayEndShown(startDate.value, prefill.end && ymd(prefill.end)) : ymd(prefill.end);
       if (!prefill.allDay) { startTime.value = hm(prefill.start); endTime.value = hm(prefill.end); }
     }
 
@@ -2585,7 +2605,19 @@ async function openCalEventModal(accountId, ev, acc, scope, prefill) {
   startDate.onchange = shiftEnd;
   startTime.onchange = shiftEnd;
 
-  modal.showModal();
+  _calShowEventModal();
+}
+
+/**
+ * Opens #calEventModal NON-modal (show(), not showModal()): a modal <dialog> makes the whole page inert, the chat
+ * too. Instead the dialog gets its own .modal-backdrop (#calEventBackdrop, z-index 100 — blocks the page, dims
+ * below the app header like every modal) and sits just above it; the chat panel (250) stays above both and usable.
+ * The backdrop shows exactly while the dialog is open (CSS body:has(#calEventModal[open]), dashboard.css — no
+ * close-event delay: a key pressed right after closing must not still see it); Escape closes it (keydown below).
+ */
+function _calShowEventModal() {
+  const modal = document.getElementById('calEventModal');
+  if (!modal.open) modal.show();
 }
 
 async function _submitCalEvent() {
@@ -2605,12 +2637,13 @@ async function _submitCalEvent() {
 
   if (!title) { errEl.textContent = 'Title is required.'; errEl.hidden = false; return; }
   if (!startDate.value) { errEl.textContent = 'Start date is required.'; errEl.hidden = false; return; }
+  if (allDay && endDate.value && endDate.value < startDate.value) { errEl.textContent = 'End date is before the start date.'; errEl.hidden = false; return; }
 
   const start = allDay
     ? startDate.value
     : `${startDate.value}T${startTime.value || '00:00'}:00`;
   const end = allDay
-    ? (endDate.value || startDate.value)
+    ? _calAllDayEndStored(endDate.value || startDate.value)   // the dialog's last day → exclusive DTEND
     : `${endDate.value || startDate.value}T${endTime.value || '00:00'}:00`;
 
   errEl.hidden = true;
@@ -2867,8 +2900,9 @@ function _calModalTint(color) {
   cancelBtn.addEventListener('click', () => modal.close());
   saveBtn.addEventListener('click',   () => _submitCalEvent());
 
-  // Keyboard: Enter submits (except in textarea), Escape closes (native for dialog)
+  // Keyboard: Enter submits (except in textarea), Escape closes (a non-modal dialog has no native Escape)
   modal.addEventListener('keydown', e => {
+    if (e.key === 'Escape' && !e.defaultPrevented) { e.preventDefault(); e.stopPropagation(); modal.close(); return; }
     if (e.key === 'Enter' && e.target.tagName !== 'TEXTAREA' && e.target.tagName !== 'SELECT') {
       e.preventDefault();
       _submitCalEvent();
