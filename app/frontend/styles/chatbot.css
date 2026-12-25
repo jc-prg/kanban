@@ -105,8 +105,12 @@
 body.cv-chat-docked { padding-right: var(--chat-dock-r, 0px); padding-left: var(--chat-dock-l, 0px); }
 /* Fullscreen views (Stickies / Map tile, calendar / mail full-screen mode) cover the app header: the column runs
    the full height again, so its header lines up with theirs (--kb-side-hdr-h bars below) */
-body:has(#today .today-tile.today-tile--fs),
-:root.views-fs body:is(.calview-open, .mailview-open) { --chat-dock-top: 0px; }
+body:has(#today .today-tile.today-tile--fs) { --chat-dock-top: 0px; }
+/* views-fs is a phone-only mode (today.css): on larger screens the stored flag must not lift the column to the top
+   (the views stay below the header there) */
+@media (max-width: 639px), (max-height: 500px) {
+  :root.views-fs body:is(.calview-open, .mailview-open) { --chat-dock-top: 0px; }
+}
 /* Settings open and the chat not docked (floating panel / bubble): the settings dialog overlaps the chat */
 body.cv-chat-host-overlap #cv-chat-panel:not(.cv-docked),
 body.cv-chat-host-overlap #cv-chat-bubble { z-index: 90; }
@@ -135,10 +139,16 @@ body.cv-chat-docked #today :is(.today-col, .today-more-tiles) > .today-tile.toda
 }
 body.cv-chat-docked.calview-open :is(#calView, #mailView) > .calview-bar,
 body.cv-chat-docked.mailview-open :is(#calView, #mailView) > .calview-bar { box-sizing: border-box; min-height: var(--kb-side-hdr-h, 36px); border-radius: 0; }
-:root.views-fs body.cv-chat-docked :is(.calview, .mailview) {
-  right: var(--chat-dock-r, 0px); left: var(--chat-dock-l, 0px);
+/* Phones' full-screen mode only (fixed to the window): on larger screens the views sit in #dashboard, which already
+   shrinks with the body padding — offsetting them again would leave a gap of one column width */
+@media (max-width: 639px), (max-height: 500px) {
+  :root.views-fs body.cv-chat-docked :is(.calview, .mailview) {
+    right: var(--chat-dock-r, 0px); left: var(--chat-dock-l, 0px);
+  }
 }
 body.cv-chat-docked dialog[open] { right: var(--chat-dock-r, 0px); left: var(--chat-dock-l, 0px); }
+/* …and their ::backdrop too (top layer, above the chat whatever its z-index): the docked chat is not dimmed / blurred */
+body.cv-chat-docked:not(.cv-chat-host-hidden) dialog[open]::backdrop { right: var(--chat-dock-r, 0px); left: var(--chat-dock-l, 0px); }
 /* Board page: the calendar / mail host is fixed (body padding doesn't move it) → it ends at the column too;
    on Today it sits in the page flow and shrinks with the body padding */
 body.cv-chat-docked #dashboard.dashboard--board { right: var(--chat-dock-r, 0px); left: var(--chat-dock-l, 0px); }

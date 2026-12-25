@@ -513,7 +513,11 @@
   flex-direction: column;
 }
 
+/* Like .modal-backdrop (overlay.css): the app header stays sharp — the dialog centres below it, dimming + blur start
+   at its bottom edge (--modal-top) */
+#calEventModal[open] { top: var(--modal-top, 0px); max-height: min(90dvh, calc(100dvh - var(--modal-top, 0px) - 24px)); }
 #calEventModal::backdrop {
+  top: var(--modal-top, 0px);
   background: rgba(0,0,0,0.7);
   backdrop-filter: blur(4px);
 }

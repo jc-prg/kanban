@@ -243,22 +243,42 @@
 }
 
 /* Modal backdrop. Dialogs are centred inside the safe area — a dialog stops at the status bar / home
-   indicator instead of running under them (full-screen panels run under the status bar: statusbar.css) */
+   indicator instead of running under them (full-screen panels run under the status bar: statusbar.css) — and
+   below the app header: the header stays sharp and undimmed above every modal. The backdrop itself still covers
+   the header (a click there acts like one on the backdrop); dimming + blur are its ::after layer, which starts at
+   --modal-top = the header's bottom edge (--app-header-h, calview.js) — 0 where something covers or hides the
+   header (fullscreen tile, phones' calendar / mail full-screen mode) */
+:root { --modal-top: var(--app-header-h, 0px); }
+body:has(#today .today-tile.today-tile--fs) { --modal-top: 0px; }
+@media (max-width: 639px), (max-height: 500px) {
+  :root.views-fs body:is(.calview-open, .mailview-open) { --modal-top: 0px; }
+}
 .modal-backdrop {
   position: fixed;
   inset: 0;
   box-sizing: border-box;
-  padding: var(--safe-top) var(--safe-right) var(--safe-bottom) var(--safe-left);
+  padding: max(var(--safe-top), var(--modal-top)) var(--safe-right) var(--safe-bottom) var(--safe-left);
   bottom: calc(0px - var(--vp-gap, 0px));   /* iOS Home-Screen app: into the band below the viewport (viewport.js) */
-  background: rgba(0,0,0,0.7);
-  backdrop-filter: blur(4px);
   z-index: 100;
   display: flex;
   align-items: center;
   align-items: safe center;   /* a dialog taller than the safe area overflows downwards, never above the top */
   justify-content: center;
+}
+.modal-backdrop::after {
+  content: '';
+  position: absolute;
+  inset: var(--modal-top) 0 0;
+  z-index: -1;   /* under the dialog (the backdrop is a stacking context) */
+  background: rgba(0,0,0,0.7);
+  -webkit-backdrop-filter: blur(4px);
+  backdrop-filter: blur(4px);
+  pointer-events: none;
   animation: fadeIn 0.15s ease;
 }
+/* The fade runs on the layer and the contents, not on the backdrop: an opacity < 1 on it would cut the blur off
+   from the page while fading. :where → specificity 0, a child's own animation (.modal scaleIn) wins */
+:where(.modal-backdrop) > * { animation: fadeIn 0.15s ease; }
 
 @keyframes fadeIn  { from { opacity: 0; } to { opacity: 1; } }
 @keyframes scaleIn { from { transform: scale(0.95); opacity: 0; } to { transform: scale(1); opacity: 1; } }
