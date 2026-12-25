@@ -1,8 +1,9 @@
-/* iOS status bar (Home-Screen app: black-translucent, viewport-fit=cover) — every top bar that runs under it.
-   The blur iOS laid over the status bar band and the header top came from the missing fixed element at the
-   top edge — fixed by the fixed, flat app header (layout.css; concepts/ios-statusbar-blur.md). Full-screen
-   surfaces are fixed themselves: their top bars look exactly as without full screen (panel.css, skins) and only
-   keep their title / icons below the band.
+/* iOS status bar — every top bar that would run under it. The blur iOS laid over the status bar band and the
+   header top came from the missing fixed element at the top edge — fixed by the fixed, flat app header
+   (layout.css; concepts/ios-statusbar-blur.md). Since the head has no viewport-fit=cover / black-translucent
+   any more, iOS keeps the page below the status bar and paints the band itself (theme-color): --safe-top is 0
+   there and these paddings collapse by themselves; they stay for a page under the status bar (and the E2E tests
+   that simulate one). Full-screen top bars look exactly as without full screen (panel.css, skins).
 
    A NEW FULL-SCREEN SURFACE (view, dialog, tile) adds its top bar to the lists below — nowhere else. The E2E
    test E-T-54 (today.spec.js) checks every listed surface with a simulated safe area.

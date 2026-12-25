@@ -1041,6 +1041,7 @@ body.route-today { --today-page-bg: var(--page-bg); background: var(--today-page
 }
 #today :is(.today-col, .today-more-tiles) > .today-tile.today-tile--fs > .today-tile-header {
   position: relative; top: auto; bottom: auto; height: auto; margin-top: 0; box-shadow: none; flex: none;
+  border-radius: 0;   /* full screen: square corners (the tile is edge to edge) */
 }
 #today :is(.today-col, .today-more-tiles) > .today-tile.today-tile--fs > .today-tile-body {
   display: block; flex: 1 1 auto; min-height: 0; overflow-x: hidden; overflow-y: auto;

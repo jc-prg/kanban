@@ -229,7 +229,8 @@
   line-height: 1;
 }
 
-/* Safe areas (iPhones, viewport-fit=cover): variables so tests can simulate the insets */
+/* Safe areas: variables so tests can simulate the insets. On iPhones 0 at the top since the head has no
+   viewport-fit=cover (iOS keeps the page below the status bar); the bottom inset may still apply */
 :root {
   --safe-top:    env(safe-area-inset-top, 0px);
   --safe-right:  env(safe-area-inset-right, 0px);

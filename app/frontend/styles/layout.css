@@ -23,8 +23,8 @@ header {
   position: fixed;
   top: 0; left: 0; right: 0;
   z-index: 10;
-  /* iPhones (viewport-fit=cover): the page runs under the status bar, which blurs what lies beneath it →
-     content starts below the safe area; the background still fills the status bar area */
+  /* Safe-area insets: 0 since the head has no viewport-fit=cover (iOS keeps the page below the status bar) —
+     kept so a page under the status bar would still keep its content clear of it */
   padding: calc(28px + env(safe-area-inset-top, 0px)) max(25px, env(safe-area-inset-right, 0px)) 20px max(25px, env(safe-area-inset-left, 0px));
   display: flex;
   align-items: center;

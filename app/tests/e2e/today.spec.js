@@ -4392,7 +4392,7 @@ test.describe('Today page — phone', () => {
     expect(await bodyH()).toBe(vh + 62);
   });
 
-  test('E-T-54 full-screen top bars under the iOS status bar look as without full screen (both skins), content below the band — every surface of statusbar.css', async ({ page }) => {
+  test('E-T-54 full-screen top bars under the iOS status bar look as without full screen (both skins; widget headers square), content below the band — every surface of statusbar.css', async ({ page }) => {
     const state = { layouts: JSON.parse(JSON.stringify(STICKY_LAYOUTS)) };
     await mockApis(page, state);
     await mockStickies(page, state);
@@ -4422,6 +4422,19 @@ test.describe('Today page — phone', () => {
       }, sel);
       expect({ sel, top: r.top }).toEqual({ sel, top: 0 });
       expect(r.contentTop).toBeGreaterThanOrEqual(47 + 16);   // below the status bar and the edge beneath it
+    };
+
+    // Full-screen widget headers never have rounded corners (both skins)
+    const checkSquare = async (sel) => {
+      for (const skin of ['default', 'glass']) {
+        const radius = await page.evaluate(([sel, skin]) => {
+          document.documentElement.dataset.skin = skin;
+          const cs = getComputedStyle(document.querySelector(sel));
+          return [cs.borderTopLeftRadius, cs.borderTopRightRadius, cs.borderBottomLeftRadius, cs.borderBottomRightRadius];
+        }, [sel, skin]);
+        expect({ sel, skin, radius }).toEqual({ sel, skin, radius: ['0px', '0px', '0px', '0px'] });
+      }
+      await page.evaluate(() => { document.documentElement.dataset.skin = 'default'; });
     };
 
     await page.goto('/today');
@@ -4467,6 +4480,7 @@ test.describe('Today page — phone', () => {
     await expect(tile).toHaveClass(/today-tile--fs/);
     expect(await look(tileBar)).toEqual(tileNormal);
     await checkBand(tileBar);
+    await checkSquare(tileBar);
     // …and its body keeps the tile's own background (no container painted in the header colour)
     const tileBg = await page.evaluate(() => getComputedStyle(document.querySelector('.today-tile[data-tile="stickies"]')).backgroundImage);
     expect(tileBg).not.toBe('none');
@@ -4487,6 +4501,7 @@ test.describe('Today page — phone', () => {
       await expect(page.locator(sel)).toBeVisible();
       const fs = await look(sel);
       await checkBand(sel);
+      await checkSquare(sel);
       await page.evaluate(() => document.documentElement.classList.remove('views-fs'));
       expect({ sel, ...(await look(sel)) }).toEqual({ sel, ...fs });
     }

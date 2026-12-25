@@ -1,5 +1,5 @@
-// iOS Home-Screen web app (display: standalone, status bar "black-translucent", viewport-fit=cover):
-// on affected iOS versions the viewport ends short of the screen bottom by about the status-bar height,
+// iOS Home-Screen web app (display: standalone from manifest.json; formerly with status bar "black-translucent" and
+// viewport-fit=cover — re-check on a device whether the band below still occurs): on affected iOS versions the viewport ends short of the screen bottom by about the status-bar height,
 // so everything sized to it leaves an empty band at the bottom. iOS is not consistent about which
 // measure is short — innerHeight, the fixed-position layer (inset: 0) and 100dvh can each be short or
 // already full height — so each is measured on its own against the screen height:
