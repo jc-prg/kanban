@@ -932,7 +932,7 @@ test('MVA-41 GET message — full message carries flagged / flagColor', async ()
   expect(res.body).toMatchObject({ flagged: true, flagColor: 'yellow' })
 })
 
-test('MVA-43 GET messages — sort (oldest first, sender), date / attachment / duplicate filters, all=1, validation', async () => {
+test('MVA-43 GET messages — sort (oldest first, sender), date / attachment / duplicate / unread filters, all=1, validation', async () => {
   const at = d => ({ envelope: { date: new Date(d) } })
   const from = (name, d) => ({ envelope: { from: [{ name, address: `${name.toLowerCase()}@ex.com` }], date: new Date(d) } })
   imap.messages = [
@@ -985,6 +985,12 @@ test('MVA-43 GET messages — sort (oldest first, sender), date / attachment / d
   expect(Object.fromEntries((await ids('')).messages.map(m => [m.id, m.duplicate]))).toEqual({ 1: true, 2: false, 3: true, 4: false })
   imap.search = [1, 2, 4]
   expect((await ids('duplicates=1&q=same')).messages.map(m => m.id)).toEqual(['1'])
+
+  // unread=1: IMAP UNSEEN search, combinable with the other filters (here: duplicates)
+  imap.search = [3, 4]
+  expect((await ids('unread=1')).messages.map(m => m.id)).toEqual(['4', '3'])
+  expect(calls('search').at(-1)[1]).toEqual({ seen: false })
+  expect((await ids('unread=1&duplicates=1')).messages.map(m => m.id)).toEqual(['3'])
 
   // all=1: everything from the page on, fetched in chunks of 500 UIDs
   _resetImap(); imap.messages = Array.from({ length: 620 }, (_, i) => _msg(i + 1, at('2026-03-01T10:00:00Z')))

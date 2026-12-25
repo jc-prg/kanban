@@ -377,7 +377,7 @@ function _timeParam(v) {
   return new Date(v).getTime();
 }
 
-// GET /api/dashboard/mail/:accountId/messages?folder=&page=&q=&sort=&since=&before=&attachments=1&duplicates=1&all=1&threads=1
+// GET /api/dashboard/mail/:accountId/messages?folder=&page=&q=&sort=&since=&before=&attachments=1&duplicates=1&unread=1&all=1&threads=1
 // — one page of a folder (all = every message from `page` on; threads = conversations, paged by thread)
 router.get('/dashboard/mail/:accountId/messages', withHandler(async (req, res) => {
   const page  = Math.max(0, Math.min(10_000, parseInt(req.query.page, 10) || 0));
@@ -388,12 +388,12 @@ router.get('/dashboard/mail/:accountId/messages', withHandler(async (req, res) =
   if (Number.isNaN(since) || Number.isNaN(before)) return res.status(400).json({ error: 'since / before must be ISO 8601 dates' });
   if (since != null && before != null && since >= before) return res.status(400).json({ error: 'since must be earlier than before' });
   const attachments = req.query.attachments === '1', duplicates = req.query.duplicates === '1', all = req.query.all === '1';
-  const threads = req.query.threads === '1';
+  const threads = req.query.threads === '1', unread = req.query.unread === '1';
   const ctx = await _mailCtx(req, res);
   if (!ctx) return;
 
   try {
-    const data = await fetchFolderMessages(ctx.account, ctx.folder || 'INBOX', { page, query, sort, since, before, attachments, duplicates, all, threads });
+    const data = await fetchFolderMessages(ctx.account, ctx.folder || 'INBOX', { page, query, sort, since, before, attachments, duplicates, unread, all, threads });
     await _withCardRefs(ctx.account.id, threads ? data.threads.flatMap(t => t.messages) : data.messages);
     res.json(data);
   } catch (err) {

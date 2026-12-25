@@ -874,7 +874,7 @@ const _FETCH_CHUNK = 500;   // UIDs per FETCH command ("Load all" of a big folde
  * `query` = IMAP search in subject / from / to / body.
  */
 async function _listUids(client, account, folder, { query = '', sort = 'date', since = null, before = null,
-  attachments = false, duplicates = false } = {}, index = null) {
+  attachments = false, duplicates = false, unread = false } = {}, index = null) {
   const { items, dupes } = index || await _folderIndex(client, account, folder);
   let only = duplicates ? dupes : null;
   if (query) {
@@ -882,6 +882,10 @@ async function _listUids(client, account, folder, { query = '', sort = 'date', s
       or: [{ subject: query }, { from: query }, { to: query }, { body: query }],
     }, { uid: true })) || [];
     only = new Set(only ? found.filter(u => only.has(u)) : found);
+  }
+  if (unread) {   // IMAP UNSEEN — the flags are not part of the cached index
+    const found = new Set((await client.search({ seen: false }, { uid: true })) || []);
+    only = only ? new Set([...only].filter(u => found.has(u))) : found;
   }
   if (attachments) {
     const withAtt = await _attachmentUids(client, account, folder);
@@ -893,7 +897,7 @@ async function _listUids(client, account, folder, { query = '', sort = 'date', s
 /**
  * One page of a folder (or of the search results in it). Order: `sort` (MAIL_SORTS, default latest first).
  * Filters: `query` (IMAP search in subject / from / to / body), `since` / `before` (ms, Date header, else
- * arrival time), `attachments`, `duplicates` (only duplicate copies — findDuplicateUids). `all` returns every
+ * arrival time), `attachments`, `duplicates` (only duplicate copies — findDuplicateUids), `unread` (IMAP UNSEEN). `all` returns every
  * message from `page` on (the mail view's "Load all").
  * Returns { messages, total, page, pageSize }.
  * `threads`: conversations instead (_fetchThreadPage) — pages count threads.
@@ -1210,7 +1214,7 @@ async function _fetchThreadPage(client, account, folder, { page = 0, pageSize = 
   let uids;
   const lock = await client.getMailboxLock(folder);
   try { uids = await _listUids(client, account, folder, opts, t.idx.get(folder)); } finally { lock.release(); }
-  const filtered = !!(opts.query || opts.since != null || opts.before != null || opts.attachments || opts.duplicates);
+  const filtered = !!(opts.query || opts.since != null || opts.before != null || opts.attachments || opts.duplicates || opts.unread);
   const order = [], first = new Map();
   for (const uid of uids) {
     const key = `${folder}\n${uid}`;

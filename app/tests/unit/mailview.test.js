@@ -306,7 +306,7 @@ test('MV-19 _mvDuplicateIds — loaded copies with the same sender, To, subject,
   expect([...ctx._mvDuplicateIds([withId('5', 4000), withId('6', 250000), withId('7', 250032)])].sort()).toEqual(['5', '6'])
 })
 
-test('MV-20 _mvListOptsQs / _mvListFiltered — sort, local-day date filters, attachments, duplicates', () => {
+test('MV-20 _mvListOptsQs / _mvListFiltered — sort, local-day date filters, attachments, duplicates, unread', () => {
   const iso = (y, m, d) => encodeURIComponent(new Date(y, m - 1, d).toISOString())
   const qs = o => ctx._mvListOptsQs({ sort: 'date', range: '', from: '', to: '', attachments: false, ...o })
   expect(qs({})).toBe('')
@@ -314,6 +314,8 @@ test('MV-20 _mvListOptsQs / _mvListFiltered — sort, local-day date filters, at
   expect(qs({ sort: 'from', attachments: true })).toBe('&sort=from&attachments=1')
   expect(qs({ duplicates: true })).toBe('&duplicates=1')
   expect(ctx._mvListFiltered({ sort: 'date', duplicates: true })).toBe(true)
+  expect(qs({ unread: true, attachments: true })).toBe('&attachments=1&unread=1')
+  expect(ctx._mvListFiltered({ sort: 'date', unread: true })).toBe(true)
   // newer than = from the following day on; older than = before that day
   expect(qs({ range: 'newer', from: '2026-03-10' })).toBe(`&since=${iso(2026, 3, 11)}`)
   expect(qs({ range: 'older', from: '2026-03-10' })).toBe(`&before=${iso(2026, 3, 10)}`)

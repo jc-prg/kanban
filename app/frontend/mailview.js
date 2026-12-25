@@ -68,7 +68,7 @@ function _mvDayStart(day, plusDays = 0) {
 
 /**
  * Query string part of the list options: sort (default 'date' left out), date filter, attachments, duplicate
- * copies (same rule as the list badge / "Delete duplicates").
+ * copies (same rule as the list badge / "Delete duplicates"), unread messages.
  * range 'newer' = after the day in `from`, 'older' = before it, 'between' = `from` … `to` inclusive
  * (one open end allowed, swapped when reversed) — days in the local time zone.
  */
@@ -89,11 +89,12 @@ function _mvListOptsQs(o) {
   if (before) p.push(`before=${encodeURIComponent(before)}`);
   if (o.attachments) p.push('attachments=1');
   if (o.duplicates)  p.push('duplicates=1');
+  if (o.unread)      p.push('unread=1');
   if (o.threads)     p.push('threads=1');
   return p.map(x => `&${x}`).join('');
 }
 
-/** True when the options narrow the list down (date / attachment filter — not the order or grouping). */
+/** True when the options narrow the list down (date / attachment / duplicate / unread filter — not the order or grouping). */
 function _mvListFiltered(o) {
   return _mvListOptsQs({ ...o, sort: 'date', threads: false }) !== '';
 }
@@ -409,7 +410,7 @@ function _mvDefaultListOpts() {
   try { sort = localStorage.getItem(_MV_SORT_KEY) || 'date'; } catch { /* ignore */ }
   let threads = false;
   try { threads = localStorage.getItem(_MV_THREADS_KEY) === '1'; } catch { /* ignore */ }
-  return { sort: _MV_SORTS.includes(sort) ? sort : 'date', range: '', from: '', to: '', attachments: false, duplicates: false, loadAll: false, threads };
+  return { sort: _MV_SORTS.includes(sort) ? sort : 'date', range: '', from: '', to: '', attachments: false, duplicates: false, unread: false, loadAll: false, threads };
 }
 
 function _mvLoadLight() {
@@ -3533,6 +3534,7 @@ function _mvReadListOpts(pop) {
     to:          pop.querySelector('[data-mv-opts-to]').value,
     attachments: pop.querySelector('[data-mv-opts-att]').checked,
     duplicates:  pop.querySelector('[data-mv-opts-dup]').checked,
+    unread:      pop.querySelector('[data-mv-opts-unread]').checked,
     loadAll:     pop.querySelector('[data-mv-opts-all]').checked,
     threads:     pop.querySelector('[data-mv-opts-threads]').checked,
   };
@@ -3549,6 +3551,7 @@ function _mvSyncListOpts() {
   pop.querySelector('[data-mv-opts-to]').value    = _mvOpts.to;
   pop.querySelector('[data-mv-opts-att]').checked = _mvOpts.attachments;
   pop.querySelector('[data-mv-opts-dup]').checked = _mvOpts.duplicates;
+  pop.querySelector('[data-mv-opts-unread]').checked = _mvOpts.unread;
   pop.querySelector('[data-mv-opts-all]').checked = _mvOpts.loadAll;
   pop.querySelector('[data-mv-opts-threads]').checked = !!_mvOpts.threads;
   _mvSyncThreadBtns();
@@ -3701,7 +3704,7 @@ document.addEventListener('DOMContentLoaded', () => {
   document.getElementById('mailViewThreads').addEventListener('click', () => _mvApplyListOpts({ threads: !_mvOpts.threads }));
   document.getElementById('mailViewThreadsAll').addEventListener('click', _mvToggleAllThreads);
   optsPop.querySelector('[data-mv-opts-reset]').addEventListener('click', () => {
-    _mvApplyListOpts({ sort: 'date', range: '', from: '', to: '', attachments: false, duplicates: false, loadAll: false });
+    _mvApplyListOpts({ sort: 'date', range: '', from: '', to: '', attachments: false, duplicates: false, unread: false, loadAll: false });
   });
   document.addEventListener('pointerdown', e => {
     if (!optsPop.hidden && !e.target.closest('#mailViewListOptsPop, #mailViewListOpts')) _mvToggleListOpts(false);
