@@ -115,8 +115,22 @@ function _isOverlayHostPage() {
   return ROUTE === 'today' || ROUTE === 'board';
 }
 
+/** Full-screen mode of the calendar / mail view on phones (today.css .views-fs); per browser. */
+function _viewFs() {
+  try { return localStorage.getItem('view-fullscreen') === '1'; } catch { return false; }
+}
+
+function _setViewFs(on) {
+  try { localStorage.setItem('view-fullscreen', on ? '1' : '0'); } catch { /* ignore */ }
+  document.documentElement.classList.toggle('views-fs', on);
+  document.querySelectorAll('[data-view-fs]').forEach(b => {
+    b.setAttribute('aria-pressed', String(on));
+    b.title = on ? 'Exit full screen' : 'Full screen';
+  });
+}
+
 let _overlayHostReady = null;
-/** Prepare the overlays once — detail panel, config the views read from dashboard.js globals. */
+/** Prepare the overlays once — detail panel, full-screen icon, config the views read from dashboard.js globals. */
 function _initOverlayHost() {
   if (_overlayHostReady) return _overlayHostReady;
   const host = document.getElementById('dashboard');
@@ -125,6 +139,9 @@ function _initOverlayHost() {
   // The detail panel lives in #dashboard, which is only shown while a view is open
   document.body.appendChild(document.getElementById('dashboardDetail'));
   _wireDetailPanel();
+  // Phones: full-screen calendar / mail view (header icon), kept per browser — Today and board pages
+  _setViewFs(_viewFs());
+  document.querySelectorAll('[data-view-fs]').forEach(b => b.addEventListener('click', () => _setViewFs(!_viewFs())));
   _overlayHostReady = (async () => {
     try {
       const [cfg, recentFolders] = await Promise.all([

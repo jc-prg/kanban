@@ -4352,6 +4352,27 @@ test.describe('Today page — phone', () => {
     expect((await page.locator('#calView').boundingBox()).y).toBeGreaterThan(20);
   });
 
+  test('E-T-25b calendar / mail view full screen on phones works on board pages too', async ({ page }) => {
+    const state = { layouts: {} };
+    await mockApis(page, state);
+    await mockBoard(page, 'e2e-today', BOARD_TODAY, state);
+    await page.addInitScript(() => {
+      if (!sessionStorage.getItem('e2e-fs-reset')) { localStorage.removeItem('view-fullscreen'); sessionStorage.setItem('e2e-fs-reset', '1'); }
+    });
+    await page.goto('/board/e2e-today?cal=week');
+    const view = page.locator('#calView');
+    await expect(view).toBeVisible();
+    const fsBtn = view.locator('[data-view-fs]');
+    await fsBtn.click();
+    await expect(fsBtn).toHaveAttribute('aria-pressed', 'true');
+    const vp = page.viewportSize();
+    const fs = await view.boundingBox();
+    expect([Math.round(fs.x), Math.round(fs.y), Math.round(fs.width), Math.round(fs.height)]).toEqual([0, 0, vp.width, vp.height]);
+    await fsBtn.click();
+    await expect(fsBtn).toHaveAttribute('aria-pressed', 'false');
+    expect((await view.boundingBox()).y).toBeGreaterThan(20);
+  });
+
   test('E-T-22 detail panel stays inside the safe area (iPhone insets): centred, full screen below the status bar', async ({ page }) => {
     const state = { layouts: { sm: { columns: [{ width: 1 }], tiles: [{ id: 'attention', col: 0, order: 0, size: 'container' }] } } };
     await mockApis(page, state);

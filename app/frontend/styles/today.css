@@ -853,7 +853,7 @@ body.route-today { --today-page-bg: var(--page-bg); background: var(--today-page
 }
 
 /* Full-screen mode of the calendar / mail view (phones; header icon [data-view-fs], class views-fs on <html>,
-   per browser — today.js#_todaySetViewFs): the view covers the screen and the app header; its header runs under
+   per browser — dashboard.js#_setViewFs, Today and board pages): the view covers the screen and the app header; its header runs under
    the status bar (statusbar.css), the content keeps clear of the home indicator */
 .view-fs-btn { display: none; }
 @media (max-width: 639px), (max-height: 500px) {

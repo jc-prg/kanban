@@ -163,20 +163,6 @@ function _todayFmtTime(iso) {
 // Board names never contain '/' (a NUL separator would not survive an HTML attribute)
 function _todayCardKey(board, id) { return `${board}/${id}`; }
 
-/** Full-screen mode of the calendar / mail view on phones (today.css .views-fs); per browser. */
-function _todayViewFs() {
-  try { return localStorage.getItem('view-fullscreen') === '1'; } catch { return false; }
-}
-
-function _todaySetViewFs(on) {
-  try { localStorage.setItem('view-fullscreen', on ? '1' : '0'); } catch { /* ignore */ }
-  document.documentElement.classList.toggle('views-fs', on);
-  document.querySelectorAll('[data-view-fs]').forEach(b => {
-    b.setAttribute('aria-pressed', String(on));
-    b.title = on ? 'Exit full screen' : 'Full screen';
-  });
-}
-
 /** Short status message in the header (settings.js#flashIndicator is not global). */
 function _todayFlash(text) {
   const el = document.getElementById('dashboardFetchedAt');
@@ -290,9 +276,6 @@ async function initToday() {
     else closeMailView();
   });
   document.getElementById('dashboardRefreshBtn').addEventListener('click', _todayRefreshAll);
-  // Phones: full-screen calendar / mail view (header icon), kept per browser
-  _todaySetViewFs(_todayViewFs());
-  document.querySelectorAll('[data-view-fs]').forEach(b => b.addEventListener('click', () => _todaySetViewFs(!_todayViewFs())));
   // Edit button: last action of the Today bar (_todayRenderBar); the menu item covers phones and a hidden bar
   const menuEdit = document.getElementById('menuTodayEdit');
   menuEdit.style.display = '';
