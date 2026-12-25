@@ -14,9 +14,14 @@
 // than it was before the keyboard (_vpShrunk), re-lays out the page (body display toggled in one task — no
 // paint in between, scroll positions restored), then measures again.
 
-/** Missing height in CSS px — only for an iOS standalone app, only a plausible band (1–100 px). Pure. */
-function _vpGap({ standalone, ios, screenW, screenH, innerW, innerH }) {
-  if (!standalone || !ios) return 0;
+/**
+ * Missing height in CSS px — only for an iOS standalone app whose page runs under the status bar (safe-area top
+ * `safeTop` > 0, viewport-fit=cover), only a plausible band (1–100 px). Without cover iOS keeps the page below the
+ * status bar: the viewport is shorter than the screen by that bar on purpose — no gap (else overlays and the page
+ * reached below the screen and hid the editors' buttons). Pure.
+ */
+function _vpGap({ standalone, ios, safeTop, screenW, screenH, innerW, innerH }) {
+  if (!standalone || !ios || !(safeTop > 0)) return 0;
   // iOS reports screen.width / height in portrait regardless of the orientation
   const expected = innerW > innerH ? Math.min(screenW, screenH) : Math.max(screenW, screenH);
   const gap = Math.round(expected - innerH);
@@ -81,7 +86,8 @@ function _vpShrunk(tallest, now) {
     const m = measure();
     remember(m);
     const fixedH = m.fixed, dvhH = m.dvh;
-    const base = { standalone, ios, screenW: screen.width, screenH: screen.height, innerW: innerWidth };
+    const safeTop = standalone && ios ? probe('position:fixed;top:0;height:env(safe-area-inset-top,0px)') : 0;
+    const base = { standalone, ios, safeTop, screenW: screen.width, screenH: screen.height, innerW: innerWidth };
     const gap = _vpGap({ ...base, innerH: fixedH });
     const dvhGap = _vpGap({ ...base, innerH: dvhH });
     root.style.setProperty('--vp-gap', `${gap}px`);

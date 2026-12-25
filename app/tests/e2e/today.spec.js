@@ -4607,7 +4607,7 @@ test.describe('Today page — phone', () => {
     }
   });
 
-  test('E-T-85 phone focus mode: Markdown editor / textarea full screen above the keyboard, toolbar at the bottom, Undo / Done', async ({ page }) => {
+  test('E-T-85 phone focus mode: Markdown editor / textarea full screen above the keyboard, toolbar at the bottom (not in the dialog), Undo / Done', async ({ page }) => {
     const state = { layouts: { sm: { columns: [{ width: 1 }], tiles: [{ id: 'attention', col: 0, order: 0, size: 'container' }] } } };
     await mockApis(page, state);
     const board = JSON.parse(JSON.stringify(BOARD_TODAY));
@@ -4639,6 +4639,9 @@ test.describe('Today page — phone', () => {
         titleTop: Math.round(hdr.querySelector('.mfocus-title').getBoundingClientRect().top),
         toolbarIn: !!tools.querySelector('#cardDescToolbar'), focused: !!document.activeElement.closest('#cardDesc-mount') };
     });
+
+    // Phones: no formatting toolbar in the dialog — the focus mode brings its own
+    await expect(page.locator('#modal .modal-field-label-row #cardDescToolbar')).toBeHidden();
 
     // Tap on the preview → editor covers the screen: header, editor, formatting toolbar at the bottom
     await page.locator('#cardDesc-mount .cm-preview').tap();
@@ -4712,7 +4715,7 @@ test.describe('Today page — phone', () => {
     await expect(page.locator('.mfocus-header')).toHaveCount(0);
     await expect(page.locator('#modal .modal-field-label-row #cardDescToolbar')).toHaveCount(1);
     await expect(page.locator('.mfocus-hbtn')).toHaveCount(0);
-    await expect(page.locator('#cardDescToolbar [data-fmt="h2"]')).toBeVisible();
+    await expect(page.locator('#cardDescToolbar')).toBeHidden();   // phones: the toolbar only in the focus mode
     await expect(page.locator('#cardDesc-mount .cm-preview')).toBeVisible();
     expect(await page.evaluate(() => document.body.classList.contains('mfocus-open'))).toBe(false);
     await page.evaluate(() => { document.getElementById('modal').style.display = 'none'; });
